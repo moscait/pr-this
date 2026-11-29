@@ -5,6 +5,7 @@ import { configureProvider, decisionEngineConfig, prewarmContext, runContext, se
 import { RelevanceScorer } from './ai/relevance';
 import { BackgroundQueue, prewarmSessionFiles } from './ai/prewarm';
 import { StaticAnalysis } from './staticAnalysis';
+import { createSessionMetrics } from './codeMetrics';
 import { ChangesView, describeFilter } from './changesView';
 import { CommitMessages, isCommitMessageStyle, pickCommitMessageStyle, type CommitMessageStyle } from './commitMessage';
 import { cleanContext, type PrThisApi } from './api';
@@ -40,7 +41,8 @@ async function currentRoot(interactive: boolean): Promise<string | undefined> {
 export function activate(ctx: vscode.ExtensionContext): PrThisApi {
   const bg = new BackgroundQueue();
   const analysis = new StaticAnalysis();
-  ctx.subscriptions.push(analysis);
+  const codeMetrics = createSessionMetrics(ctx);
+  ctx.subscriptions.push(analysis, codeMetrics);
   const log = vscode.window.createOutputChannel('PR This', { log: true });
   ctx.subscriptions.push(log);
   const relevance = new RelevanceScorer(decisionEngineConfig, (level, message) => log[level](message));
@@ -134,23 +136,103 @@ export function activate(ctx: vscode.ExtensionContext): PrThisApi {
     await vscode.commands.executeCommand('setContext', 'prThis.commitsFiltered', view.filtered);
   };
 
-  /** Let the user set or change what the commit list is filtered by: message text and/or a file path. */
+  /** Let the user set or change what the commit list is filtered by. */
   const editCommitFilter = async () => {
     const current = view.filter;
     type Item = vscode.QuickPickItem & { field?: keyof CommitFilter; clear?: boolean };
     const items: Item[] = [
       { label: '$(comment) Commit message contains…', description: current.message ?? '', field: 'message' },
-      { label: '$(file) File name or path contains…', description: current.path ?? '', field: 'path' },
+      { label: '$(person) Author contains…', description: current.author ?? '', field: 'author' },
+      { label: '$(calendar) Since date…', description: current.since ?? '', field: 'since' },
+      { label: '$(calendar) Until date…', description: current.until ?? '', field: 'until' },
+      { label: '$(file) Include file patterns…', description: current.path ?? '', field: 'path' },
+      { label: '$(exclude) Exclude file patterns…', description: current.excludePath ?? '', field: 'excludePath' },
+      {
+        label: '$(arrow-up) Minimum files changed…',
+        description: current.minFiles !== undefined ? `≥ ${current.minFiles}` : '',
+        field: 'minFiles',
+      },
+      {
+        label: '$(arrow-down) Maximum files changed…',
+        description: current.maxFiles !== undefined ? `≤ ${current.maxFiles}` : '',
+        field: 'maxFiles',
+      },
+      {
+        label: '$(diff-added) Minimum lines changed…',
+        description: current.minLines !== undefined ? `≥ ${current.minLines}` : '',
+        field: 'minLines',
+      },
+      {
+        label: '$(diff-removed) Maximum lines changed…',
+        description: current.maxLines !== undefined ? `≤ ${current.maxLines}` : '',
+        field: 'maxLines',
+      },
     ];
     if (view.filtered) items.push({ label: '$(clear-all) Clear filter', clear: true });
-    const pick = await vscode.window.showQuickPick(items, { title: 'Filter commits', placeHolder: 'Search the whole history by…' });
+    const pick = await vscode.window.showQuickPick(items, { title: 'Filter commits', placeHolder: 'Narrow commits by…' });
     if (!pick) return;
     if (pick.clear) return applyCommitFilter({});
     const field = pick.field!;
+    if (field === 'minFiles' || field === 'maxFiles' || field === 'minLines' || field === 'maxLines') {
+      const isFiles = field === 'minFiles' || field === 'maxFiles';
+      const isMin = field === 'minFiles' || field === 'minLines';
+      const unit = isFiles ? 'files' : 'lines';
+      const other = isFiles ? (isMin ? current.maxFiles : current.minFiles) : isMin ? current.maxLines : current.minLines;
+      const raw = await vscode.window.showInputBox({
+        title: `${isMin ? 'Minimum' : 'Maximum'} ${unit} changed`,
+        prompt: `Leave empty to stop filtering by ${isMin ? 'minimum' : 'maximum'} ${isFiles ? 'file' : 'line'} count.`,
+        placeHolder: isFiles ? (isMin ? 'e.g. 2' : 'e.g. 10') : isMin ? 'e.g. 20' : 'e.g. 200',
+        value: current[field] !== undefined ? String(current[field]) : '',
+        validateInput: (v) => {
+          const t = v.trim();
+          if (!t) return undefined;
+          if (!/^\d+$/.test(t) || Number(t) < 1) return 'Enter a whole number (1 or greater), or leave empty to clear.';
+          const n = Number(t);
+          if (isMin && other !== undefined && n > other) return `Must be ≤ maximum ${unit} (${other}).`;
+          if (!isMin && other !== undefined && n < other) return `Must be ≥ minimum ${unit} (${other}).`;
+          return undefined;
+        },
+      });
+      if (raw === undefined) return;
+      const trimmed = raw.trim();
+      await applyCommitFilter({ ...current, [field]: trimmed ? Number(trimmed) : undefined });
+      return;
+    }
+    const prompts: Record<'message' | 'author' | 'since' | 'until' | 'path' | 'excludePath', { title: string; prompt: string; placeHolder: string }> = {
+      message: {
+        title: 'Commit message contains',
+        prompt: 'Case-insensitive, matched literally. Leave empty to stop filtering by message.',
+        placeHolder: 'e.g. fix login, JIRA-123',
+      },
+      author: {
+        title: 'Author contains',
+        prompt: 'Case-insensitive substring of author name or email. Leave empty to stop filtering by author.',
+        placeHolder: 'e.g. Jane, jane@example.com',
+      },
+      since: {
+        title: 'Commits on or after date',
+        prompt: 'ISO date (YYYY-MM-DD) or relative git date. Leave empty to clear.',
+        placeHolder: 'e.g. 2026-11-01, 7 days ago, yesterday',
+      },
+      until: {
+        title: 'Commits on or before date',
+        prompt: 'ISO date (YYYY-MM-DD) or relative git date. Leave empty to clear.',
+        placeHolder: 'e.g. 2026-11-30, yesterday',
+      },
+      path: {
+        title: 'Include file patterns',
+        prompt: 'Comma-separated globs or path substrings (case-insensitive). Leave empty to stop filtering.',
+        placeHolder: 'e.g. *.ts, src/ai/**, README',
+      },
+      excludePath: {
+        title: 'Exclude file patterns',
+        prompt: 'Comma-separated globs or path substrings to exclude (case-insensitive). Leave empty to stop excluding.',
+        placeHolder: 'e.g. *.md, *.test.ts, docs/**',
+      },
+    };
+    const meta = prompts[field];
     const value = await vscode.window.showInputBox({
-      title: field === 'message' ? 'Commit message contains' : 'File name or path contains',
-      prompt: `Case-insensitive, matched literally. Leave empty to stop filtering by ${field === 'message' ? 'message' : 'file'}.`,
-      placeHolder: field === 'message' ? 'e.g. fix login, JIRA-123' : 'e.g. README, src/ai, .tsx',
+      ...meta,
       value: current[field] ?? '',
     });
     if (value === undefined) return;
@@ -168,7 +250,7 @@ export function activate(ctx: vscode.ExtensionContext): PrThisApi {
         return;
       }
       for (const n of session.notices ?? []) void vscode.window.showWarningMessage(`PR This: ${n}`);
-      LensPanel.show(ctx, analyzer, bg, analysis, session, refresh, markOverviewCached);
+      LensPanel.show(ctx, analyzer, bg, analysis, codeMetrics.metrics, session, refresh, markOverviewCached);
     } catch (e) {
       vscode.window.showErrorMessage(`PR This: ${(e as Error).message}`);
     }
@@ -356,6 +438,7 @@ export function activate(ctx: vscode.ExtensionContext): PrThisApi {
         LensPanel.broadcastProvider(ctx.secrets);
         view.refresh();
       }
+      if (e.affectsConfiguration('prThis.metrics')) LensPanel.remeasure();
     }),
     vscode.window.onDidChangeActiveTextEditor(async () => {
       const prev = lastRoot;

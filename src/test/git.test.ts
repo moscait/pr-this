@@ -4,7 +4,7 @@ import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { commitFilterArgs, commitSession, gitBuffer, hasCommitFilter, listCommits, MAX_UNTRACKED, MAX_UNTRACKED_BYTES, rangeSession, workingSession, workingTreeMatchesRef } from '../core/git';
+import { commitFilterArgs, commitSession, gitBuffer, hasCommitFilter, listCommits, MAX_UNTRACKED, MAX_UNTRACKED_BYTES, rangeSession, splitFilePatterns, workingSession, workingTreeMatchesRef } from '../core/git';
 import { fileTable, overviewMessages } from '../ai/prompts';
 import type { ChangeSession, DiffFile } from '../shared/types';
 
@@ -204,20 +204,123 @@ test('listCommits: filters by message and by file name or directory, case-insens
   assert.deepEqual(await subjects({ path: 'src/billing' }), ['fix: invoice rounding (a*b)', 'feat: add billing']);
   assert.deepEqual(await subjects({ path: '/src/billing/' }), ['fix: invoice rounding (a*b)', 'feat: add billing']);
   assert.deepEqual(await subjects({ message: 'fix', path: 'invoice' }), ['fix: invoice rounding (a*b)']);
-  // Regex and glob characters are matched literally.
+  // Message is matched literally; bracketed filenames stay literal while glob wildcards expand.
   assert.deepEqual(await subjects({ message: '(a*b)' }), ['fix: invoice rounding (a*b)']);
   assert.deepEqual(await subjects({ path: '[beta]' }), ['docs: mention [beta] flag']);
-  assert.deepEqual(await subjects({ path: '*' }), []);
+  assert.equal((await subjects({ path: '*' })).length, 5);
   assert.deepEqual(await subjects({ message: 'nothing like this' }), []);
   // Whitespace-only fields are ignored.
-  assert.equal((await subjects({ message: '  ', path: ' ' })).length, 5);
+  assert.equal((await subjects({ message: '  ', path: ' ', excludePath: ' , ' })).length, 5);
+});
+
+test('listCommits: filters by include/exclude file patterns and min/max file counts', async () => {
+  const { dir, git, write } = repo('filter-patterns');
+  const commit = (msg: string, files: string[]) => {
+    for (const f of files) write(f, msg + '\n');
+    git('add', '-A');
+    git('commit', '-q', '-m', msg);
+  };
+  commit('docs only', ['README.md']);
+  commit('single ts', ['src/a.ts']);
+  commit('ts and md', ['src/b.ts', 'docs/guide.md']);
+  commit('tsx and test', ['src/ui/App.tsx', 'src/ui/App.test.tsx', 'docs/ui.md']);
+  commit('big refactor', ['src/a.ts', 'src/b.ts', 'src/c.ts', 'src/d.ts']);
+
+  const subjects = async (filter: Parameters<typeof listCommits>[3]) =>
+    (await listCommits(dir, 50, undefined, filter)).map((c) => c.subject);
+
+  // Include glob patterns (single, comma-separated, and brace expansion).
+  assert.deepEqual(await subjects({ path: '*.tsx' }), ['tsx and test']);
+  assert.deepEqual(await subjects({ path: '*.tsx, README.md' }), ['tsx and test', 'docs only']);
+  assert.deepEqual(await subjects({ path: '*.{ts,tsx}' }), ['big refactor', 'tsx and test', 'ts and md', 'single ts']);
+  assert.deepEqual(await subjects({ path: 'src/ui/**' }), ['tsx and test']);
+
+  // Exclude patterns (commits whose only changed files are excluded are dropped).
+  assert.deepEqual(await subjects({ excludePath: '*.md' }), ['big refactor', 'tsx and test', 'ts and md', 'single ts']);
+  assert.deepEqual(await subjects({ excludePath: '*.md, *.ts' }), ['tsx and test']);
+  assert.deepEqual(await subjects({ path: '*.tsx', excludePath: '*.test.tsx' }), ['tsx and test']);
+  assert.deepEqual(await subjects({ path: 'docs/**', excludePath: 'docs/guide.md, docs/ui.md' }), []);
+
+  // Min / max files changed.
+  assert.deepEqual(await subjects({ minFiles: 3 }), ['big refactor', 'tsx and test']);
+  assert.deepEqual(await subjects({ maxFiles: 1 }), ['single ts', 'docs only']);
+  assert.deepEqual(await subjects({ minFiles: 2, maxFiles: 3 }), ['tsx and test', 'ts and md']);
+
+  // Combined: file count + include/exclude + message.
+  assert.deepEqual(await subjects({ minFiles: 2, excludePath: '*.md' }), ['big refactor', 'tsx and test', 'ts and md']);
+  assert.deepEqual(await subjects({ minFiles: 2, maxFiles: 3, path: '*.ts' }), ['ts and md']);
+  assert.deepEqual(await subjects({ minFiles: 2, message: 'refactor' }), ['big refactor']);
+});
+
+test('listCommits: filters by author, date range, and lines changed', async () => {
+  const { dir, git, write } = repo('filter-meta-lines');
+  const commit = (msg: string, author: string, date: string, files: Record<string, string>) => {
+    for (const [f, content] of Object.entries(files)) write(f, content);
+    git('add', '-A');
+    execFileSync(
+      'git',
+      ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', msg, '--author', author, '--date', date],
+      { cwd: dir, env: { ...process.env, GIT_COMMITTER_DATE: date } },
+    );
+  };
+  commit('jan small', 'Alice <alice@example.com>', '2026-01-10T12:00:00Z', { 'a.ts': '1\n2\n' }); // 2 lines
+  commit('feb medium', 'Bob <bob@example.com>', '2026-02-15T12:00:00Z', { 'b.ts': '1\n2\n3\n4\n5\n' }); // 5 lines
+  commit('mar large', 'Alice <alice@example.com>', '2026-03-20T12:00:00Z', {
+    'a.ts': '1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n', // +8 lines
+    'c.ts': '1\n2\n3\n4\n', // +4 lines => 12 lines total
+  });
+
+  const subjects = async (filter: Parameters<typeof listCommits>[3]) =>
+    (await listCommits(dir, 50, undefined, filter)).map((c) => c.subject);
+
+  // Author (case-insensitive substring of name or email).
+  assert.deepEqual(await subjects({ author: 'alice' }), ['mar large', 'jan small']);
+  assert.deepEqual(await subjects({ author: 'BOB@example.com' }), ['feb medium']);
+
+  // Date range (bare YYYY-MM-DD inclusive of start and end day).
+  assert.deepEqual(await subjects({ since: '2026-02-01' }), ['mar large', 'feb medium']);
+  assert.deepEqual(await subjects({ until: '2026-02-15' }), ['feb medium', 'jan small']);
+  assert.deepEqual(await subjects({ since: '2026-02-01', until: '2026-02-28' }), ['feb medium']);
+
+  // Lines changed (additions + deletions).
+  assert.deepEqual(await subjects({ minLines: 5 }), ['mar large', 'feb medium']);
+  assert.deepEqual(await subjects({ maxLines: 5 }), ['feb medium', 'jan small']);
+  assert.deepEqual(await subjects({ minLines: 3, maxLines: 10 }), ['feb medium']);
+
+  // Combined: author + date + lines.
+  assert.deepEqual(await subjects({ author: 'alice', minLines: 5 }), ['mar large']);
+  assert.deepEqual(await subjects({ author: 'alice', since: '2026-01-01', until: '2026-01-31' }), ['jan small']);
 });
 
 test('commitFilterArgs: user text cannot become a git option', () => {
   assert.deepEqual(commitFilterArgs({}), []);
-  assert.equal(hasCommitFilter({ message: ' ', path: '/' }), false);
-  const args = commitFilterArgs({ message: '--output=/tmp/x', path: '--all' });
+  assert.deepEqual(splitFilePatterns('*.ts, *.{js,jsx}, /src/ai/'), ['*.ts', '*.{js,jsx}', 'src/ai']);
+  assert.equal(hasCommitFilter({ message: ' ', author: ' ', since: ' ', until: ' ', path: '/', excludePath: ' , ' }), false);
+  assert.equal(hasCommitFilter({ author: 'alice' }), true);
+  assert.equal(hasCommitFilter({ since: '2026-01-01' }), true);
+  assert.equal(hasCommitFilter({ until: '2026-01-31' }), true);
+  assert.equal(hasCommitFilter({ minFiles: 2 }), true);
+  assert.equal(hasCommitFilter({ maxFiles: 5 }), true);
+  assert.equal(hasCommitFilter({ minLines: 10 }), true);
+  assert.equal(hasCommitFilter({ maxLines: 100 }), true);
+  assert.equal(hasCommitFilter({ excludePath: '*.md' }), true);
+  const args = commitFilterArgs({
+    message: '--output=/tmp/x',
+    author: '--all',
+    since: '2026-01-01',
+    until: '2026-01-31',
+    path: '--all',
+    excludePath: '--stat',
+  });
   assert.ok(args.includes('--grep=--output=/tmp/x'));
+  assert.ok(args.includes('--author=--all'));
+  assert.ok(args.includes('--since=2026-01-01 00:00:00'));
+  assert.ok(args.includes('--until=2026-01-31 23:59:59'));
   const sep = args.indexOf('--');
-  assert.ok(sep > 0 && args.slice(sep + 1).every((a) => a.startsWith(':(glob,icase)')));
+  assert.ok(sep > 0 && args.slice(sep + 1).every((a) => a.startsWith(':(glob,icase')));
+  // Exclude-only adds '.' before :(exclude) pathspecs so git has a positive base.
+  const exOnly = commitFilterArgs({ excludePath: '*.md' });
+  const exSep = exOnly.indexOf('--');
+  assert.equal(exOnly[exSep + 1], '.');
+  assert.equal(exOnly[exSep + 2], ':(glob,icase,exclude)**/*.md');
 });

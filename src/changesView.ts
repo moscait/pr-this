@@ -36,11 +36,25 @@ function relTime(iso: string): string {
   return '';
 }
 
-/** One-line summary of an active filter, e.g. `message: "fix" · file: "src/ai"`. */
+/** One-line summary of an active filter, e.g. `author: "alice" · include: "*.ts" · files: 2–5`. */
 export function describeFilter(f: CommitFilter): string {
   const parts: string[] = [];
   if (f.message?.trim()) parts.push(`message: "${f.message.trim()}"`);
-  if (f.path?.trim()) parts.push(`file: "${f.path.trim()}"`);
+  if (f.author?.trim()) parts.push(`author: "${f.author.trim()}"`);
+  const since = f.since?.trim();
+  const until = f.until?.trim();
+  if (since && until) parts.push(`date: ${since}..${until}`);
+  else if (since) parts.push(`since: ${since}`);
+  else if (until) parts.push(`until: ${until}`);
+  if (f.path?.trim()) parts.push(`include: "${f.path.trim()}"`);
+  if (f.excludePath?.trim()) parts.push(`exclude: "${f.excludePath.trim()}"`);
+  const rangePart = (label: string, min?: number, max?: number) => {
+    if (min !== undefined && max !== undefined) parts.push(min === max ? `${label}: ${min}` : `${label}: ${min}–${max}`);
+    else if (min !== undefined) parts.push(`${label}: ≥${min}`);
+    else if (max !== undefined) parts.push(`${label}: ≤${max}`);
+  };
+  rangePart('files', f.minFiles, f.maxFiles);
+  rangePart('lines', f.minLines, f.maxLines);
   return parts.join(' · ');
 }
 
@@ -72,7 +86,19 @@ export class ChangesView implements vscode.TreeDataProvider<Node> {
   /** Replace the commit filter and redraw at once (no debounce: the user is waiting for the result). */
   setFilter(filter: CommitFilter): void {
     const clean = (s?: string) => s?.trim() || undefined;
-    this.commitFilter = { message: clean(filter.message), path: clean(filter.path) };
+    const bound = (n?: number) => (typeof n === 'number' && Number.isFinite(n) && n >= 0 ? Math.floor(n) : undefined);
+    this.commitFilter = {
+      message: clean(filter.message),
+      author: clean(filter.author),
+      since: clean(filter.since),
+      until: clean(filter.until),
+      path: clean(filter.path),
+      excludePath: clean(filter.excludePath),
+      minFiles: bound(filter.minFiles),
+      maxFiles: bound(filter.maxFiles),
+      minLines: bound(filter.minLines),
+      maxLines: bound(filter.maxLines),
+    };
     clearTimeout(this.timer);
     this.emitter.fire();
   }

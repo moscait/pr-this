@@ -2,7 +2,7 @@ import { execFile } from 'child_process';
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import type { ChangeSession, CommitInfo, DiffFile } from '../shared/types';
-import { isSecretPath, markExcluded, parseDiff, redactFileSecrets, redactSecrets } from './diff';
+import { globToRegExp, isSecretPath, markExcluded, parseDiff, redactFileSecrets, redactSecrets } from './diff';
 import { buildImageSide, isImagePath, MAX_PREVIEW_IMAGE_BYTES } from './image';
 
 export const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
@@ -189,42 +189,212 @@ function parseLog(out: string): CommitInfo[] {
     });
 }
 
-/** Narrows a commit listing. Both fields are plain, case-insensitive substrings; set fields must all match. */
+/** Narrows a commit listing. Set fields must all match. */
 export interface CommitFilter {
-  /** Text the commit message (subject or body) contains. */
+  /** Plain, case-insensitive substring the commit message (subject or body) contains. */
   message?: string;
-  /** Text a changed file's path contains, e.g. `README`, `src/ai`, `.tsx`. */
+  /** Plain, case-insensitive substring the commit author name or email contains. */
+  author?: string;
+  /** Only commits on or after this date (e.g. `2026-01-01`, `7 days ago`, `yesterday`). */
+  since?: string;
+  /** Only commits on or before this date (e.g. `2026-01-31`, `yesterday`). */
+  until?: string;
+  /** Comma-separated file patterns to include (globs like `*.ts, src/ai/**` or path substrings like `README`). */
   path?: string;
+  /** Comma-separated file patterns to exclude (globs like `*.md, docs/**` or path substrings). */
+  excludePath?: string;
+  /** Minimum number of files changed in a commit (inclusive). */
+  minFiles?: number;
+  /** Maximum number of files changed in a commit (inclusive). */
+  maxFiles?: number;
+  /** Minimum total lines changed (additions + deletions) in a commit (inclusive). */
+  minLines?: number;
+  /** Maximum total lines changed (additions + deletions) in a commit (inclusive). */
+  maxLines?: number;
 }
 
-/** Escape glob metacharacters so user text is matched literally inside a `:(glob)` pathspec. */
+/** Split a comma-separated pattern list without splitting inside `{a,b}` brace groups. */
+export function splitFilePatterns(raw?: string): string[] {
+  if (!raw) return [];
+  const out: string[] = [];
+  let cur = '';
+  let depth = 0;
+  for (let i = 0; i < raw.length; i++) {
+    const c = raw[i];
+    if (c === '{') depth++;
+    else if (c === '}' && depth > 0) depth--;
+    else if (c === ',' && depth === 0) {
+      const cleaned = cur.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+      if (cleaned) out.push(cleaned);
+      cur = '';
+      continue;
+    }
+    cur += c;
+  }
+  const last = cur.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+  if (last) out.push(last);
+  return out;
+}
+
+const isGlobPattern = (p: string) => /[*?{]/.test(p);
+
+/** Escape glob metacharacters so plain user text is matched literally inside a `:(glob)` pathspec. */
 const escapeGlob = (s: string) => s.replace(/[\\*?[\]]/g, '\\$&');
+
+/** Compile a single cleaned pattern (glob or substring) into a case-insensitive path matcher. */
+function compileFilePattern(pattern: string): (filePath: string) => boolean {
+  if (!isGlobPattern(pattern)) {
+    const needle = pattern.toLowerCase();
+    return (filePath) => filePath.toLowerCase().includes(needle);
+  }
+  const glob = pattern.includes('/') ? pattern : `**/${pattern}`;
+  const re = new RegExp(globToRegExp(glob).source, 'i');
+  return (filePath) => re.test(filePath);
+}
+
+function validFileBound(n?: number): number | undefined {
+  return typeof n === 'number' && Number.isFinite(n) && n >= 0 ? Math.floor(n) : undefined;
+}
+
+const BARE_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function formatDateBound(raw: string | undefined, edge: 'start' | 'end'): string | undefined {
+  const t = raw?.trim();
+  if (!t) return undefined;
+  return BARE_DATE_RE.test(t) ? `${t} ${edge === 'start' ? '00:00:00' : '23:59:59'}` : t;
+}
+
+/** Normalize a `--numstat` path, expanding git rename syntax like `src/{a.ts => b.ts}` to the new path. */
+function normalizeNumstatPath(raw: string): string {
+  const braced = raw.replace(/\{[^{}]* => ([^{}]*)\}/g, '$1').replace(/\/+/g, '/').replace(/^\/+/, '');
+  if (braced !== raw) return braced;
+  const arrow = raw.indexOf(' => ');
+  return arrow >= 0 ? raw.slice(arrow + 4) : raw;
+}
+
+function commitMetaFilterArgs(filter?: CommitFilter): string[] {
+  const args: string[] = [];
+  const message = filter?.message?.trim();
+  const author = filter?.author?.trim();
+  const since = formatDateBound(filter?.since, 'start');
+  const until = formatDateBound(filter?.until, 'end');
+  if (message || author) args.push('--regexp-ignore-case', '--fixed-strings');
+  if (message) args.push(`--grep=${message}`);
+  if (author) args.push(`--author=${author}`);
+  if (since) args.push(`--since=${since}`);
+  if (until) args.push(`--until=${until}`);
+  return args;
+}
 
 /** git log arguments for `filter`; the pathspecs, if any, come last after `--`. */
 export function commitFilterArgs(filter?: CommitFilter): string[] {
-  const args: string[] = [];
-  const message = filter?.message?.trim();
-  const p = filter?.path?.trim().replace(/^\/+|\/+$/g, '');
-  if (message) args.push('--regexp-ignore-case', '--fixed-strings', `--grep=${message}`);
-  if (p) {
-    const g = escapeGlob(p);
-    // The first pathspec matches a file whose path contains the text; the second, everything under a
-    // directory whose path does.
-    args.push('--', `:(glob,icase)**/*${g}*`, `:(glob,icase)**/*${g}*/**`);
+  const args = commitMetaFilterArgs(filter);
+
+  const includes = splitFilePatterns(filter?.path);
+  const excludes = splitFilePatterns(filter?.excludePath);
+  const specs: string[] = [];
+  const pushPattern = (p: string, exclude: boolean) => {
+    const magic = exclude ? ':(glob,icase,exclude)' : ':(glob,icase)';
+    if (isGlobPattern(p)) {
+      const g = p.includes('/') ? p : `**/${p}`;
+      specs.push(`${magic}${g}`);
+    } else {
+      const g = escapeGlob(p);
+      // The first pathspec matches a file whose path contains the text; the second, everything under a
+      // directory whose path does.
+      specs.push(`${magic}**/*${g}*`, `${magic}**/*${g}*/**`);
+    }
+  };
+  for (const p of includes) pushPattern(p, false);
+  if (excludes.length) {
+    // Git requires at least one positive pathspec before any :(exclude) pathspec.
+    if (!includes.length) specs.push('.');
+    for (const p of excludes) pushPattern(p, true);
   }
+  if (specs.length) args.push('--', ...specs);
   return args;
 }
 
 export function hasCommitFilter(filter?: CommitFilter): boolean {
-  return !!(filter?.message?.trim() || filter?.path?.trim().replace(/^\/+|\/+$/g, ''));
+  if (!filter) return false;
+  return !!(
+    filter.message?.trim() ||
+    filter.author?.trim() ||
+    filter.since?.trim() ||
+    filter.until?.trim() ||
+    splitFilePatterns(filter.path).length ||
+    splitFilePatterns(filter.excludePath).length ||
+    validFileBound(filter.minFiles) !== undefined ||
+    validFileBound(filter.maxFiles) !== undefined ||
+    validFileBound(filter.minLines) !== undefined ||
+    validFileBound(filter.maxLines) !== undefined
+  );
 }
+
+const LOG_WITH_FILES_FORMAT = '--format=%x1e%H%x1f%h%x1f%an%x1f%ae%x1f%aI%x1f%s%x1f%b%x1f';
 
 export async function listCommits(root: string, count: number, range?: string, filter?: CommitFilter): Promise<CommitInfo[]> {
   try {
-    const args = ['log', LOG_FORMAT, `-n${count}`];
+    const minFiles = validFileBound(filter?.minFiles);
+    const maxFiles = validFileBound(filter?.maxFiles);
+    const minLines = validFileBound(filter?.minLines);
+    const maxLines = validFileBound(filter?.maxLines);
+    const includes = splitFilePatterns(filter?.path);
+    const excludes = splitFilePatterns(filter?.excludePath);
+    const hasBraceGlob = [...includes, ...excludes].some((p) => p.includes('{'));
+    const needsFileScan =
+      minFiles !== undefined || maxFiles !== undefined || minLines !== undefined || maxLines !== undefined || hasBraceGlob;
+
+    if (!needsFileScan) {
+      const args = ['log', LOG_FORMAT, `-n${count}`];
+      if (range) args.push(range);
+      args.push(...commitFilterArgs(filter));
+      return parseLog(await git(root, args));
+    }
+
+    const scanLimit = Math.max(count * 20, 1000);
+    const args = ['log', LOG_WITH_FILES_FORMAT, '--numstat', `-n${scanLimit}`];
     if (range) args.push(range);
-    args.push(...commitFilterArgs(filter));
-    return parseLog(await git(root, args));
+    args.push(...commitMetaFilterArgs(filter));
+
+    const out = await git(root, args);
+    const includeMatchers = includes.map(compileFilePattern);
+    const excludeMatchers = excludes.map(compileFilePattern);
+    const matched: CommitInfo[] = [];
+
+    for (const rawRec of out.split('\x1e')) {
+      const rec = rawRec.replace(/^\n+/, '');
+      if (!rec.trim()) continue;
+      const [sha, shortSha, author, email, date, subject, body, statsBlock] = rec.split('\x1f');
+      if (!sha) continue;
+      const files: string[] = [];
+      let linesChanged = 0;
+      for (const line of (statsBlock ?? '').split('\n')) {
+        if (!line.trim()) continue;
+        const parts = line.split('\t');
+        if (parts.length < 3) continue;
+        const added = parts[0] === '-' ? 0 : parseInt(parts[0], 10);
+        const deleted = parts[1] === '-' ? 0 : parseInt(parts[1], 10);
+        if (Number.isFinite(added)) linesChanged += added;
+        if (Number.isFinite(deleted)) linesChanged += deleted;
+        files.push(normalizeNumstatPath(parts.slice(2).join('\t')));
+      }
+      if (minFiles !== undefined && files.length < minFiles) continue;
+      if (maxFiles !== undefined && files.length > maxFiles) continue;
+      if (minLines !== undefined && linesChanged < minLines) continue;
+      if (maxLines !== undefined && linesChanged > maxLines) continue;
+      if (includeMatchers.length || excludeMatchers.length) {
+        const hasMatch = files.some(
+          (fp) =>
+            (!includeMatchers.length || includeMatchers.some((m) => m(fp))) &&
+            !excludeMatchers.some((m) => m(fp)),
+        );
+        if (!hasMatch) continue;
+      }
+      matched.push({ sha, shortSha, author, email, date, subject, body: (body ?? '').trim() });
+      if (matched.length >= count) break;
+    }
+    return matched;
   } catch {
     return []; // no commits yet
   }
