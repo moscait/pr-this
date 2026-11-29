@@ -257,10 +257,11 @@ test('listCommits: filters by author, date range, and lines changed', async () =
   const commit = (msg: string, author: string, date: string, files: Record<string, string>) => {
     for (const [f, content] of Object.entries(files)) write(f, content);
     git('add', '-A');
-    execFileSync('git', ['commit', '-q', '-m', msg, '--author', author, '--date', date], {
-      cwd: dir,
-      env: { ...process.env, GIT_COMMITTER_DATE: date },
-    });
+    execFileSync(
+      'git',
+      ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', msg, '--author', author, '--date', date],
+      { cwd: dir, env: { ...process.env, GIT_COMMITTER_DATE: date } },
+    );
   };
   commit('jan small', 'Alice <alice@example.com>', '2026-01-10T12:00:00Z', { 'a.ts': '1\n2\n' }); // 2 lines
   commit('feb medium', 'Bob <bob@example.com>', '2026-02-15T12:00:00Z', { 'b.ts': '1\n2\n3\n4\n5\n' }); // 5 lines
