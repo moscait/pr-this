@@ -4,6 +4,12 @@ All notable changes to PR This are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-11-28
+
+### Changed
+
+- Updated extension Marketplace description and README highlights to cover opt-in code metrics and expanded commit history filtering.
+
 ## [0.6.0] - 2026-11-28
 
 ### Added

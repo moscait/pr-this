@@ -24,6 +24,8 @@ Inspired by [PR Lens](https://github.com/coldteadotai/pr-lens), built natively b
   - **Level 2 (Files)**: File cards grouped by component or folder with status badges, +/- bars, and intent summaries.
   - **Level 3 (Lines)**: Side-by-side file tree and hunk-by-hunk AI commentary highlighting potential bugs and edge cases.
 - **Static Analysis on Changed Lines**: problems your language extensions and linters report (TypeScript, ESLint, Pylance, …) on the lines a change adds, shown at every level and passed to the AI. See [Static analysis](#static-analysis).
+- **Opt-In Code Metrics**: deterministic before/after cyclomatic complexity, nesting depth, parameter count, function length, and line counts for Java, JavaScript, TypeScript, and C# using tree-sitter. See [Code metrics](#code-metrics).
+- **Commit History Filtering**: search the full git history in the Changes view by commit message, author, date range (`since` / `until`), include/exclude file patterns (globs, brace groups, or path substrings), and minimum/maximum files or lines changed — or right-click any file/folder in the Explorer or editor tab and choose **Show Commits Touching This Path**.
 - **Any Git Change Scope**:
   - Uncommitted working changes (staged + unstaged + untracked).
   - Individual commits (browse commit history or right-click from VS Code Timeline).
@@ -101,7 +103,7 @@ This compiles the webview bundle via Vite into `dist/webview/` and the extension
 ```bash
 npm run package
 ```
-This generates `pr-this-0.1.0.vsix` in the project root directory.
+This generates `pr-this-<version>.vsix` in the project root directory.
 
 #### 4. Run Tests & Typecheck (Optional)
 ```bash
