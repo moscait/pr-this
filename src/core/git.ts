@@ -4,8 +4,11 @@ import * as path from 'path';
 import type { ChangeSession, CommitInfo, DiffFile } from '../shared/types';
 import { globToRegExp, isSecretPath, markExcluded, parseDiff, redactFileSecrets, redactSecrets } from './diff';
 import { buildImageSide, isImagePath, MAX_PREVIEW_IMAGE_BYTES } from './image';
+import { decodeTextBuffer, decodeUtf16Buffer, diffLinesToHunks, MAX_UTF16_BYTES, MAX_UTF16_FILES } from './utf16';
 
 export const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
+/** Sentinel ref indicating the git index (staged content) when reading blobs. */
+const INDEX_REF = ':0';
 /** Maximum number of image files to inspect metadata for in a session. */
 export const MAX_IMAGE_FILES = 100;
 /** Untracked files read for a working-tree session; the rest are named in a notice. */
@@ -147,6 +150,87 @@ async function populateImages(
   return undefined;
 }
 
+async function readBlobRef(
+  root: string,
+  ref: string | undefined,
+  relPath: string,
+  maxBytes: number,
+): Promise<Buffer | undefined> {
+  if (ref === EMPTY_TREE) return undefined;
+  try {
+    if (ref) {
+      const spec = ref === INDEX_REF ? `:0:${relPath}` : `${ref}:${relPath}`;
+      const sizeStr = (await git(root, ['cat-file', '-s', spec])).trim();
+      const size = parseInt(sizeStr, 10);
+      if (!Number.isFinite(size) || size > maxBytes) return undefined;
+      return await gitBuffer(root, ['show', spec]);
+    }
+    const full = path.join(root, relPath);
+    const stat = await fs.lstat(full);
+    if (stat.isSymbolicLink() || !stat.isFile() || stat.size > maxBytes) return undefined;
+    return await fs.readFile(full);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Git marks UTF-16 text files (such as SSMS "Unicode" `.sql` scripts, which are UTF-16 LE with BOM)
+ * as binary because of NUL bytes. Inspect non-image, non-excluded binary files and synthesize real
+ * unified diff hunks in memory when UTF-16 text is detected.
+ */
+async function populateUtf16Diffs(
+  root: string,
+  leftRef: string,
+  rightRef: string | undefined,
+  files: DiffFile[],
+  exclude: string[],
+  sendSecretFiles: boolean,
+): Promise<void> {
+  const excludeRes = exclude.map(globToRegExp);
+  const candidates = files
+    .filter((f) => {
+      if (!f.binary || f.excluded) return false;
+      const paths = f.oldPath ? [f.path, f.oldPath] : [f.path];
+      if (paths.some(isImagePath)) return false;
+      if (!sendSecretFiles && paths.some(isSecretPath)) return false;
+      if (paths.some((p) => excludeRes.some((r) => r.test(p)))) return false;
+      return true;
+    })
+    .slice(0, MAX_UTF16_FILES);
+  if (!candidates.length) return;
+
+  await mapLimit(candidates, 4, async (f) => {
+    const oldP = f.oldPath ?? f.path;
+    const needBefore = f.status !== 'added' && leftRef !== EMPTY_TREE;
+    const needAfter = f.status !== 'deleted';
+    const [beforeBuf, afterBuf] = await Promise.all([
+      needBefore ? readBlobRef(root, leftRef, oldP, MAX_UTF16_BYTES) : Promise.resolve(undefined),
+      needAfter ? readBlobRef(root, rightRef, f.path, MAX_UTF16_BYTES) : Promise.resolve(undefined),
+    ]);
+    if ((needBefore && !beforeBuf) || (needAfter && !afterBuf)) return;
+
+    const before = beforeBuf ? decodeTextBuffer(beforeBuf) : undefined;
+    const after = afterBuf ? decodeTextBuffer(afterBuf) : undefined;
+    if ((beforeBuf && !before) || (afterBuf && !after)) return;
+
+    const enc =
+      after && after.encoding !== 'utf-8'
+        ? after.encoding
+        : before && before.encoding !== 'utf-8'
+          ? before.encoding
+          : undefined;
+    if (!enc) return;
+
+    const { hunks, additions, deletions } = diffLinesToHunks(before?.text, after?.text);
+    f.binary = false;
+    f.hunks = hunks;
+    f.additions = additions;
+    f.deletions = deletions;
+    f.encoding = enc;
+  });
+}
+
 export async function findRepoRoot(dir: string): Promise<string | undefined> {
   try {
     return (await git(dir, ['rev-parse', '--show-toplevel'])).trim() || undefined;
@@ -170,10 +254,11 @@ export async function exactRepoRoot(dir: string): Promise<string | undefined> {
   }
 }
 
-/** The content of `relPath` in commit `sha` (a full SHA), as text. */
+/** The content of `relPath` in commit `sha` (a full SHA), as text (decodes UTF-16 BOM when present). */
 export async function fileAtCommit(root: string, sha: string, relPath: string): Promise<string> {
   if (!/^[0-9a-f]{40}$/i.test(sha)) throw new Error(`Not a commit SHA: ${sha}`);
-  return git(root, ['cat-file', 'blob', `${sha}:${relPath}`]);
+  const buf = await runGit(root, ['cat-file', 'blob', `${sha}:${relPath}`], { encoding: 'buffer' });
+  return decodeUtf16Buffer(buf)?.text ?? buf.toString('utf8');
 }
 
 const LOG_FORMAT = '--format=%H%x1f%h%x1f%an%x1f%ae%x1f%aI%x1f%s%x1f%b%x1e';
@@ -463,9 +548,17 @@ async function finish(
   exclude: string[],
   sendSecretFiles: boolean,
   extraFiles: DiffFile[] = [],
-  options?: { images?: boolean },
+  options?: { images?: boolean; staged?: boolean },
 ): Promise<ChangeSession> {
   const files = [...parseDiff(diffText), ...extraFiles];
+  await populateUtf16Diffs(
+    base.repoRoot,
+    base.leftRef,
+    options?.staged ? INDEX_REF : base.rightRef,
+    files,
+    exclude,
+    sendSecretFiles,
+  );
   markExcluded(files, exclude, { sendSecretFiles });
   const notices = base.notices ? [...base.notices] : [];
   if (options?.images !== false) {

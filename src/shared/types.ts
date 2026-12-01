@@ -69,6 +69,8 @@ export interface DiffFile {
   hunks: DiffHunk[];
   /** Present for graphic files (.svg, .png, .jpg, .webp, .gif, .ico, .bmp, .avif) with dimensions and byte sizes. */
   image?: ImageDiff;
+  /** Set when git marked the file binary because it is UTF-16 (e.g. SSMS Unicode .sql scripts) and PR This decoded it. */
+  encoding?: 'utf-16le' | 'utf-16be';
   /** Static code analysis diagnostics detected on modified lines in this file. */
   diagnostics?: DiffDiagnostic[];
   diagnosticsStatus?: DiagnosticsStatus;

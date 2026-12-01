@@ -81,6 +81,14 @@ export function LinesLevel({ state, dispatch }: { state: State; dispatch: Dispat
                 <StatusBadge status={file.status} />
                 <FileName file={file} />
                 <DiffBar add={file.additions} del={file.deletions} />
+                {file.encoding && (
+                  <span
+                    className="encoding-pill"
+                    title={`Decoded from ${file.encoding.toUpperCase()} (treated as binary by git)`}
+                  >
+                    {file.encoding.toUpperCase()}
+                  </span>
+                )}
                 <DiagnosticPills diagnostics={shownDiagnostics(file)} />
                 <MetricsBadge file={file} />
               </div>
@@ -123,7 +131,15 @@ export function LinesLevel({ state, dispatch }: { state: State; dispatch: Dispat
 
             {file.image && <ImagePreviewCard image={state.images[file.path] ?? file.image} />}
             {file.binary && !file.image && <p className="muted center">Binary file — no textual diff.</p>}
-            {!file.binary && !file.hunks.length && !file.image && <p className="muted center">{file.excludedReason ? `Not shown: ${file.excludedReason}.` : 'No content changes.'}</p>}
+            {!file.binary && !file.hunks.length && !file.image && (
+              <p className="muted center">
+                {file.excludedReason
+                  ? `Not shown: ${file.excludedReason}.`
+                  : file.encoding
+                    ? `Encoding change only (${file.encoding.toUpperCase()}) — no textual changes.`
+                    : 'No content changes.'}
+              </p>
+            )}
 
             {file.hunks.map((h) => (
               <Hunk key={h.index} file={file} hunk={h} note={noteFor(h)} showNote={notes} pending={!d && detail?.status !== 'error'} />

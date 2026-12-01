@@ -230,7 +230,9 @@ export class Analyzer {
           ? 'Binary file — no textual diff.'
           : f.excluded
             ? `Not sent to the AI: ${f.excludedReason ?? 'excluded'}.`
-            : 'No content changes (mode change or rename only).';
+            : f.encoding
+              ? `Encoding change only (${f.encoding.toUpperCase()}) — no textual changes.`
+              : 'No content changes (mode change or rename only).';
       return { path: f.path, narrative, hunks: [] };
     }
     const listeners = new Set<NonNullable<Opts['onProgress']>>();
