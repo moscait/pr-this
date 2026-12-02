@@ -1,4 +1,5 @@
 import { randomBytes } from 'crypto';
+import * as fs from 'fs/promises';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { isExternalRoot, refUri } from './refContent';
@@ -393,12 +394,31 @@ export class LensPanel {
     return resolved.startsWith(root + path.sep);
   }
 
+  /**
+   * The working-tree file for `rel`, or undefined when a symlink (the file itself or a folder on its path)
+   * leads outside the repository. A missing file is allowed: there is nothing to follow.
+   */
+  private async workingFileUri(rel: string): Promise<vscode.Uri | undefined> {
+    const full = path.join(this.session.repoRoot, rel);
+    try {
+      const [root, real] = await Promise.all([fs.realpath(this.session.repoRoot), fs.realpath(full)]);
+      if (!real.startsWith(root + path.sep)) {
+        vscode.window.setStatusBarMessage(`$(warning) ${rel} is a link to a file outside the repository, so it was not opened`, 5000);
+        return undefined;
+      }
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') return undefined;
+    }
+    return vscode.Uri.file(full);
+  }
+
   private async openDiff(rel: string): Promise<void> {
     const f = this.session.files.find((x) => x.path === rel);
     if (!f || !this.isSafeRepoPath(f.path) || (f.oldPath && !this.isSafeRepoPath(f.oldPath))) return;
     await vscode.extensions.getExtension('vscode.git')?.activate();
     const s = this.session;
-    const right = s.rightRef ? this.gitUri(f.path, s.rightRef) : vscode.Uri.file(path.join(s.repoRoot, f.path));
+    const right = s.rightRef ? this.gitUri(f.path, s.rightRef) : await this.workingFileUri(f.path);
+    if (!right) return;
     const title = `${path.basename(f.path)} (${s.scope.kind === 'working' ? 'Working Tree' : (s.rightRef ?? '').slice(0, 7)})`;
     if (f.status === 'added' || s.leftRef === EMPTY_TREE) {
       await vscode.commands.executeCommand('vscode.open', right, { preview: true });
@@ -419,10 +439,11 @@ export class LensPanel {
     if (!this.isSafeRepoPath(targetRel)) return;
     const s = this.session;
     await vscode.extensions.getExtension('vscode.git')?.activate();
-    let uri: vscode.Uri;
+    let uri: vscode.Uri | undefined;
     if (side === 'old') uri = this.gitUri(targetRel, s.leftRef);
     else if (s.rightRef) uri = this.gitUri(f.path, s.rightRef);
-    else uri = vscode.Uri.file(path.join(s.repoRoot, f.path));
+    else uri = await this.workingFileUri(f.path);
+    if (!uri) return;
     const sel = line ? new vscode.Range(line - 1, 0, line - 1, 0) : undefined;
     await vscode.window.showTextDocument(uri, { selection: sel, preview: true, viewColumn: vscode.ViewColumn.Beside });
   }
@@ -439,7 +460,7 @@ export class LensPanel {
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${w.cspSource} data:; style-src ${w.cspSource} 'unsafe-inline'; font-src ${w.cspSource}; script-src 'nonce-${nonce}' ${w.cspSource}; connect-src ${w.cspSource};">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${w.cspSource} data:; style-src ${w.cspSource} 'nonce-${nonce}'; font-src ${w.cspSource}; script-src 'nonce-${nonce}' ${w.cspSource}; connect-src ${w.cspSource};">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <link rel="stylesheet" href="${css}">
 <title>Change Lens</title>

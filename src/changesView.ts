@@ -12,7 +12,7 @@ type Node =
   | { kind: 'header'; label: string }
   | { kind: 'filter'; filter: CommitFilter }
   | { kind: 'commit'; commit: CommitInfo; cached: boolean }
-  | { kind: 'empty'; label: string };
+  | { kind: 'empty'; label: string; error?: boolean };
 
 function relTime(iso: string): string {
   const s = (Date.now() - new Date(iso).getTime()) / 1000;
@@ -114,7 +114,13 @@ export class ChangesView implements vscode.TreeDataProvider<Node> {
     if (!el) {
       const count = await countWorkingChanges(root);
       const filtered = this.filtered;
-      const commits = await listCommits(root, settings().commitCount, undefined, filtered ? this.commitFilter : undefined);
+      let commits: CommitInfo[] = [];
+      let listError: string | undefined;
+      try {
+        commits = await listCommits(root, settings().commitCount, undefined, filtered ? this.commitFilter : undefined);
+      } catch (e) {
+        listError = `Couldn't list commits: ${(e as Error).message.split('\n')[0]}`;
+      }
       if (commits.length) this.onCommitsListed?.(root, commits);
       return [
         ...(count ? [{ kind: 'working', count } as Node] : []),
@@ -123,7 +129,7 @@ export class ChangesView implements vscode.TreeDataProvider<Node> {
         ...(filtered ? [{ kind: 'filter', filter: this.filter } as Node] : []),
         ...(commits.length
           ? commits.map((c) => ({ kind: 'commit', commit: c, cached: !!this.isCommitCached?.(root, c.sha) }) as Node)
-          : [{ kind: 'empty', label: filtered ? 'No commits match the filter' : 'No commits yet' } as Node]),
+          : [{ kind: 'empty', label: listError ?? (filtered ? 'No commits match the filter' : 'No commits yet'), error: !!listError } as Node]),
       ];
     }
     if (el.kind === 'working' && this.commitMessages && this.commitMessagesOn()) {
@@ -186,8 +192,14 @@ export class ChangesView implements vscode.TreeDataProvider<Node> {
         t.tooltip = 'Searching all history. Click to change the filter.';
         return t;
       }
-      case 'empty':
-        return new vscode.TreeItem(n.label);
+      case 'empty': {
+        const t = new vscode.TreeItem(n.label);
+        if (n.error) {
+          t.iconPath = new vscode.ThemeIcon('error', new vscode.ThemeColor('list.errorForeground'));
+          t.tooltip = n.label;
+        }
+        return t;
+      }
       case 'commit': {
         const c = n.commit;
         const t = new vscode.TreeItem(c.subject || '(no message)');

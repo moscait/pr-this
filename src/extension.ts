@@ -268,7 +268,11 @@ export function activate(ctx: vscode.ExtensionContext): PrThisApi {
   };
 
   const pickCommitSha = async (root: string): Promise<string | undefined> => {
-    const commits = await listCommits(root, 200);
+    // The picker still accepts a pasted SHA when the list can't be read.
+    const commits = await listCommits(root, 200).catch((e: Error) => {
+      vscode.window.showWarningMessage(`PR This: couldn't list commits: ${e.message.split('\n')[0]}`);
+      return [];
+    });
     type Item = vscode.QuickPickItem & { sha: string };
     const baseItems: Item[] = commits.map((c) => ({
       label: c.subject,

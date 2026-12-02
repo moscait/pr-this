@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { MotionConfig } from 'framer-motion';
 import { App } from './App';
 import './styles.css';
 
@@ -43,8 +44,14 @@ class ErrorBoundary extends Component<Props, State> {
   }
 }
 
+// The page's CSP allows no inline styles, so the <style> framer-motion adds for popLayout exits needs
+// the script nonce. Browsers hide the nonce attribute after load, but keep the `nonce` property.
+const nonce = document.querySelector<HTMLScriptElement>('script[nonce]')?.nonce || undefined;
+
 createRoot(document.getElementById('root')!).render(
   <ErrorBoundary>
-    <App />
+    <MotionConfig nonce={nonce}>
+      <App />
+    </MotionConfig>
   </ErrorBoundary>,
 );
