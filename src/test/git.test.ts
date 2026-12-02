@@ -324,3 +324,19 @@ test('commitFilterArgs: user text cannot become a git option', () => {
   assert.equal(exOnly[exSep + 1], '.');
   assert.equal(exOnly[exSep + 2], ':(glob,icase,exclude)**/*.md');
 });
+
+test('listCommits: an empty repository lists nothing, while real git failures are reported', async () => {
+  const empty = repo('list-empty');
+  assert.deepEqual(await listCommits(empty.dir, 50), []);
+  assert.deepEqual(await listCommits(empty.dir, 50, undefined, { minFiles: 1 }), []);
+
+  const { dir, git, write } = repo('list-error');
+  write('a.txt', 'a\n');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'first');
+  await assert.rejects(listCommits(dir, 50, 'no-such-ref..HEAD'));
+  // A corrupt HEAD commit must not read as "no commits yet".
+  const sha = git('rev-parse', 'HEAD').trim();
+  fs.rmSync(path.join(dir, '.git', 'objects', sha.slice(0, 2), sha.slice(2)), { force: true });
+  await assert.rejects(listCommits(dir, 50));
+});

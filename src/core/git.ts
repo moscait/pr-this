@@ -480,8 +480,21 @@ export async function listCommits(root: string, count: number, range?: string, f
       if (matched.length >= count) break;
     }
     return matched;
+  } catch (e) {
+    // A repository with no commits yet has nothing to list. Any other failure (a malformed date in the
+    // filter, a broken range, git itself failing) is reported, so it is not mistaken for "no matches".
+    if (!range && (await isUnborn(root))) return [];
+    throw e;
+  }
+}
+
+/** True when HEAD names no commit at all (a new repository), as opposed to one git can't read. */
+async function isUnborn(root: string): Promise<boolean> {
+  try {
+    await git(root, ['rev-parse', '--verify', '--quiet', 'HEAD']);
+    return false;
   } catch {
-    return []; // no commits yet
+    return true;
   }
 }
 
