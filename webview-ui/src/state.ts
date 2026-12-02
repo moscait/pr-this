@@ -1,4 +1,4 @@
-import type { ChangeSession, ChatTurn, FileDetail, HostMessage, ImageDiff, Overview, ProviderInfo } from '../../src/shared/types';
+import type { ChangeSession, ChatTurn, FileDetail, HostMessage, ImageDiff, LogicLanguage, Overview, ProviderInfo } from '../../src/shared/types';
 
 export type Level = 0 | 1 | 2 | 3;
 export const LEVELS: { id: Level; label: string; hint: string }[] = [
@@ -33,6 +33,8 @@ export interface State {
   ask: AskState;
   /** The user dismissed the hint to turn LogicDistillery on; it stays hidden for the life of the panel. */
   logicHintDismissed?: boolean;
+  /** Languages LogicDistillery is turned on for; undefined until the host says. */
+  logicLanguages?: LogicLanguage[];
 }
 
 export const initialState: State = {
@@ -116,6 +118,8 @@ export function reducer(s: State, a: Action): State {
         componentFilter: a.component === null ? undefined : (a.component ?? s.componentFilter),
       };
     }
+    case 'logic:config':
+      return { ...s, logicLanguages: a.languages };
     case 'dismissLogicHint':
       return { ...s, logicHintDismissed: true };
     case 'selectFile':

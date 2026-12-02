@@ -598,3 +598,21 @@ button.crumb:hover { background: var(--card-hover); color: var(--fg); }
 .logic-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .nav-spinner.inline { display: inline-block; vertical-align: -1px; margin-right: 4px; }
 .hunk { scroll-margin-top: 12px; }
+
+/* LogicDistillery's mark: its own palette (copper still, teal drop), in colour only while it is in use. */
+.ld-mark { --ld-ink: #1b2225; --ld-copper: #b45f2c; --ld-drop: #2b7f72; flex: none; vertical-align: -2px; overflow: visible; }
+body.vscode-dark .ld-mark, body.vscode-high-contrast:not(.vscode-high-contrast-light) .ld-mark { --ld-ink: #f2f4f1; --ld-copper: #d9834c; --ld-drop: #56b5a4; }
+.ld-mark .ld-ink { stroke: var(--ld-ink); }
+.ld-mark .ld-copper { fill: var(--ld-copper); }
+.ld-mark .ld-drop { fill: var(--ld-drop); stroke: none; }
+.ld-mark.ld-off, .ld-mark.ld-idle { --ld-ink: var(--muted); --ld-copper: transparent; opacity: 0.75; }
+.ld-mark.ld-off .ld-drop, .ld-mark.ld-idle .ld-drop { fill: none; stroke: var(--muted); }
+.ld-mark.ld-error { --ld-copper: transparent; }
+.ld-mark.ld-error .ld-drop { fill: var(--c-warn); }
+.ld-mark.ld-working .ld-drop { animation: ld-drip 1.3s ease-in infinite; transform-box: fill-box; transform-origin: 50% 0; }
+@keyframes ld-drip { 0% { transform: translateY(-14px) scale(0.6); opacity: 0; } 35% { opacity: 1; } 100% { transform: translateY(0) scale(1); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .ld-mark.ld-working .ld-drop { animation: none; } }
+.ld-status { position: relative; }
+.ld-status-off, .ld-status-idle { opacity: 0.85; }
+.ld-tag, .logic-pill { gap: 4px; }
+.ld-tag { display: inline-flex; align-items: center; vertical-align: 1px; }

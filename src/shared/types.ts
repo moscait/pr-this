@@ -298,6 +298,8 @@ export type HostMessage =
   | { type: 'file:diagnostics'; path: string; diagnostics: DiffDiagnostic[]; status?: DiagnosticsStatus }
   | { type: 'file:metrics'; path: string; metrics?: FileMetricsResult; status: MetricsStatus; note?: string }
   | { type: 'file:logic'; path: string; logic?: FileLogic; status?: LogicStatus; note?: string }
+  /** Languages the user turned LogicDistillery on for (`prThis.logic.languages`). */
+  | { type: 'logic:config'; languages: LogicLanguage[] }
   | { type: 'ask:chunk'; id: string; text: string }
   | { type: 'ask:done'; id: string }
   | { type: 'ask:error'; id: string; message: string };

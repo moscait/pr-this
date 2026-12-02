@@ -1,8 +1,61 @@
 import { useState, type Dispatch } from 'react';
-import type { ChangedRule, DiffFile, LineSpan } from '../../../src/shared/types';
+import type { ChangedRule, DiffFile, LineSpan, LogicLanguage } from '../../../src/shared/types';
 import { hunkForRule, isCosmetic, logicLanguageOf, logicPillText, LOGIC_LANGUAGE_LABELS } from '../../../src/shared/logic';
 import type { Action, State } from '../state';
 import { send } from '../vscode';
+
+export type LdState = 'working' | 'on' | 'idle' | 'error' | 'off';
+
+/**
+ * LogicDistillery's mark (its copper still), simplified to read at 12-16 px. In colour while LogicDistillery is
+ * describing this change; grey and hollow when it is off or has nothing to describe.
+ */
+export function LdMark({ size = 14, state = 'on' }: { size?: number; state?: LdState }) {
+  return (
+    <svg className={`ld-mark ld-${state}`} width={size} height={size} viewBox="0 0 128 128" aria-hidden="true" focusable="false">
+      <path className="ld-ink" d="M44 26C46 10 82 19 99 25c15 5 15 32 0 34-11 2-11-10 0-9 15 2 15 33 0 35-11 1-11-10 0-9 13 2 11 24 11 26" fill="none" strokeWidth="9" strokeLinecap="round" strokeLinejoin="round" />
+      <path className="ld-ink" d="M34 102v14M54 102v14" fill="none" strokeWidth="9" strokeLinecap="round" />
+      <path className="ld-copper ld-ink" d="M44 22c-9 6-13 12-13 18a13 9 0 0 0 26 0c0-6-4-12-13-18z" strokeWidth="7" strokeLinejoin="round" />
+      <path className="ld-copper ld-ink" d="M18 102V74a26 26 0 0 1 52 0v28z" strokeWidth="8" strokeLinejoin="round" />
+      <path className="ld-drop" d="M110 100c0 0-8 10-8 15a8 8 0 0 0 16 0c0-5-8-15-8-15z" strokeWidth="6" />
+    </svg>
+  );
+}
+
+/** Whether LogicDistillery is in use for this change, from the files' logic status and the languages turned on. */
+export function ldStatus(files: DiffFile[], languages: LogicLanguage[] | undefined): { state: LdState; text: string } {
+  const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  const langs = (fs: DiffFile[]) =>
+    [...new Set(fs.map((f) => logicLanguageOf(f.path)).filter((l): l is LogicLanguage => !!l))].map((l) => LOGIC_LANGUAGE_LABELS[l]).join(', ');
+  const pending = files.filter((f) => f.logicStatus === 'pending');
+  const ready = files.filter((f) => f.logicStatus === 'ready');
+  const failed = files.filter((f) => f.logicStatus === 'unavailable');
+  const off = files.filter((f) => f.logicStatus === 'off');
+  const local = 'It works locally, without an AI model.';
+  if (pending.length) return { state: 'working', text: `LogicDistillery is describing ${plural(pending.length, 'file')} (${langs(pending)}). ${local}` };
+  if (ready.length) {
+    const extra = failed.length ? ` ${plural(failed.length, 'file')} couldn't be described.` : '';
+    return { state: 'on', text: `LogicDistillery described the rules in ${plural(ready.length, 'file')} (${langs(ready)}).${extra} ${local}` };
+  }
+  if (failed.length) return { state: 'error', text: `LogicDistillery couldn't describe ${plural(failed.length, 'file')}: ${failed[0].logicNote ?? 'unknown error'}` };
+  const on = languages?.map((l) => LOGIC_LANGUAGE_LABELS[l]).join(', ');
+  if (on) {
+    const hint = off.length ? ` It could also describe ${langs(off)} files here.` : '';
+    return { state: 'idle', text: `LogicDistillery is on for ${on}, but no file in this change is in those languages.${hint} Click to choose languages.` };
+  }
+  const could = off.length ? ` It could describe the ${langs(off)} files in this change.` : '';
+  return { state: 'off', text: `LogicDistillery is off.${could} Click to choose languages.` };
+}
+
+/** Header button: LogicDistillery's mark, in colour when it is in use for this change. Opens the setting. */
+export function LogicStatusButton({ state }: { state: State }) {
+  const { state: ld, text } = ldStatus(state.session?.files ?? [], state.logicLanguages);
+  return (
+    <button className={`icon-btn ld-status ld-status-${ld}`} title={text} aria-label={text} onClick={() => send({ type: 'openLogicSettings' })}>
+      <LdMark size={16} state={ld} />
+    </button>
+  );
+}
 
 /** Shown on every logic fact, so it is never mistaken for the AI's text. */
 const FACT_TOOLTIP = 'Worked out from the code by LogicDistillery, without an AI model.';
@@ -27,6 +80,7 @@ export function LogicBadge({ file }: { file: DiffFile }) {
       className={`logic-pill ${cosmetic ? 'cosmetic' : ''}`}
       title={`${cosmetic ? 'Only layout or comments changed: the logic is the same.' : `Rules this change touches: ${text}.`} ${FACT_TOOLTIP}`}
     >
+      <LdMark size={11} />
       {text}
     </span>
   );
@@ -122,6 +176,7 @@ export function FileLogicPanel({ file, state, dispatch }: { file: DiffFile; stat
       <h2 className="card-title">
         Logic changes{' '}
         <span className="ld-tag" title={`${FACT_TOOLTIP} Distiller ${l.distiller}.`}>
+          <LdMark size={11} />
           LogicDistillery
         </span>
       </h2>
