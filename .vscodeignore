@@ -13,5 +13,6 @@ eslint.config.mjs
 tsconfig.json
 .gitignore
 RELEASING.md
+docs/**
 *.vsix
 .claude/**
