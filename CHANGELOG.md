@@ -2,6 +2,18 @@
 
 All notable changes to PR This are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.7.2] - 2026-12-01
+
+### Fixed
+
+- The Changes view and the commit picker report a failure to list commits (for example a corrupt repository) instead of showing it as "No commits yet" or "No commits match the filter".
+
+### Security
+
+- The Change Lens panel's Content Security Policy no longer allows inline styles; the animation styles it needs are allowed by nonce.
+- Opening a working-tree file from the Change Lens no longer follows a symbolic link that leads outside the repository.
+- Updated the development dependency `cross-spawn` to 7.1.2 (GHSA-ghv9-86vm-4v8m). It is not part of the packaged extension.
+
 ## [0.7.1] - 2026-12-01
 
 ### Changed
@@ -85,6 +97,7 @@ All notable changes to PR This are listed here. The format follows [Keep a Chang
 
 - First release: explain uncommitted changes, a commit, or a branch comparison at four zoom levels (intent, architecture, files, lines), with review Q&A and Markdown export, using Ollama, LM Studio, OpenAI-compatible servers, OpenAI, Anthropic, or Gemini.
 
+[0.7.2]: https://github.com/moscait/pr-this/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/moscait/pr-this/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/moscait/pr-this/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/moscait/pr-this/compare/v0.6.0...v0.6.1
