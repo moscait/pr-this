@@ -15,7 +15,7 @@ Phase 1 is in [draft PR #26](https://github.com/moscait/pr-this/pull/26). This t
 | Session pass: distill both sides, cache, `changed_rules` | 1 | In review | RuleIR cached by distiller version + blob SHA. Shares `core/sides.ts` with metrics. UTF-16 T-SQL decoded. #26 |
 | Types, protocol, `prThis.logic.languages` setting | 1 | In review | `DiffFile.logic`, `file:logic`, webview state, setting. #26 |
 | UI: rule cards (Lines), logic pills and Cosmetic (Files) | 1 | In review | Checked under the panel CSP in headless Chrome. #26 |
-| File prompt uses changed rules | 1 | Not started | |
+| File prompt uses changed rules | 1 | In review | File and Ask prompts; facts capped at a quarter of the diff budget; explanations wait up to 15 s for facts. #26 |
 | LogicDistillery v0.1.1: per-rule pseudocode, manifest ABI fix | 1 (LogicDistillery) | Done | [LogicDistillery#19](https://github.com/moscait/LogicDistillery/pull/19), released in [v0.1.1](https://github.com/moscait/logic-distillery-releases/releases/tag/v0.1.1). |
 | LogicDistillery: JavaScript adapter and module | 1 (LogicDistillery) | Done | [LogicDistillery#20](https://github.com/moscait/LogicDistillery/pull/20), released in [v0.1.2](https://github.com/moscait/logic-distillery-releases/releases/tag/v0.1.2). `.js`, `.mjs`, `.cjs`, `.jsx`; ABI 2; `distiller.mjs` unchanged. |
 | Overview grounding + cosmetic-only weighting | 2 | Not started | |
@@ -179,7 +179,21 @@ Rules changed in src/Pricing.cs (worked out from the code, not by a model):
 ```
 
 The system prompt gains one sentence: treat the logic block as the authoritative list of what changed, and say so if
-the diff seems to disagree. Reformatted rules are listed by name only, without pseudocode.
+the diff seems to disagree. Reformatted rules are listed by name only, without pseudocode. A file whose changes are all
+cosmetic says so in one line.
+
+As built (`logicFacts` and `filePromptBudget` in `src/ai/prompts.ts`):
+
+- The block and the extra sentence appear only when a file has facts, so prompts for every other file, and their
+  cached explanations, are unchanged.
+- The facts may use at most a quarter of the file's diff budget (`prThis.maxDiffChars`), and the diff gets what is
+  left, so the prompt stays within its usual size. Past that share, the remaining rules are listed by name only, with a
+  note that their pseudocode was left out.
+- The facts are part of the file explanation's cache key, so an explanation written without them isn't reused once
+  they exist.
+- Explaining a file (interactive, pre-warmed or an Ask about it) waits for that file's logic pass, at most 15 seconds,
+  the way it already waits for diagnostics. If the facts aren't ready by then, the explanation goes ahead without
+  them.
 
 **Overview prompt (phase 2).** Two changes, both used only when the diff is too big for `prThis.maxDiffChars`:
 

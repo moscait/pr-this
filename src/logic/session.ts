@@ -110,7 +110,13 @@ export interface DistillOptions {
   signal?: AbortSignal;
 }
 
+/** Longest an explanation waits for a file's logic facts before going ahead without them. */
+export const SETTLE_TIMEOUT_MS = 15_000;
+
 export class SessionLogic {
+  /** Files the current pass hasn't finished, so an explanation can wait for their facts. */
+  private waiting = new Map<DiffFile, Waiter>();
+
   constructor(
     private readonly distiller: LogicDistiller,
     private readonly cache: RuleIrCache,
@@ -119,6 +125,49 @@ export class SessionLogic {
   /** Describe the rules each applicable file's change touches, updating the files in place. */
   async distill(session: ChangeSession, opts: DistillOptions): Promise<void> {
     const files = session.files.filter((f) => logicApplies(f, opts.enabled));
+    // Registered before the first await, so an explanation requested right after this call still waits.
+    const mine = new Map<DiffFile, Waiter>();
+    for (const f of files) {
+      let resolve!: () => void;
+      const done = new Promise<void>((r) => (resolve = r));
+      mine.set(f, { done, resolve });
+      this.waiting.set(f, mine.get(f)!); // an older pass's waiter was resolved when that pass was cancelled
+    }
+    const release = (f: DiffFile) => {
+      const w = mine.get(f);
+      w?.resolve();
+      if (w && this.waiting.get(f) === w) this.waiting.delete(f);
+    };
+    try {
+      await this.distillFiles(session, files, opts, release);
+    } finally {
+      for (const f of files) release(f);
+    }
+  }
+
+  /**
+   * Waits until the current pass has finished `f` (facts ready or unavailable), at most `timeoutMs`. Returns at once
+   * for a file no pass is working on.
+   */
+  async settled(f: DiffFile, signal?: AbortSignal, timeoutMs = SETTLE_TIMEOUT_MS): Promise<void> {
+    const w = this.waiting.get(f);
+    if (!w || signal?.aborted) return;
+    let timer: NodeJS.Timeout | undefined;
+    let onAbort: (() => void) | undefined;
+    await Promise.race([
+      w.done,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, timeoutMs);
+        onAbort = resolve;
+        signal?.addEventListener('abort', onAbort, { once: true });
+      }),
+    ]);
+    clearTimeout(timer);
+    if (onAbort) signal?.removeEventListener('abort', onAbort);
+  }
+
+  private async distillFiles(session: ChangeSession, files: DiffFile[], opts: DistillOptions, release: (f: DiffFile) => void): Promise<void> {
+    const failOpts = { ...opts, release };
     for (const f of session.files) {
       if (files.includes(f)) continue;
       // `off` lets the UI suggest turning the language on; files LogicDistillery can't describe show nothing.
@@ -142,7 +191,7 @@ export class SessionLogic {
     try {
       sides = await sessionSides(session, files, MAX_DISTILL_BYTES);
     } catch (e) {
-      for (const f of files) this.fail(f, `Couldn't read the file versions from git: ${(e as Error).message}`, opts);
+      for (const f of files) this.fail(f, `Couldn't read the file versions from git: ${(e as Error).message}`, failOpts);
       return;
     }
 
@@ -154,7 +203,7 @@ export class SessionLogic {
       const lang = logicLanguageOf(f.path)!;
       const failed = failedLanguages.get(lang);
       if (failed) {
-        this.fail(f, failed, opts);
+        this.fail(f, failed, failOpts);
         continue;
       }
       const { before, after } = sides.get(f)!;
@@ -173,7 +222,7 @@ export class SessionLogic {
         const beforeIr = await ir(before, f.oldPath ?? f.path);
         const afterIr = await ir(after, f.path);
         if (beforeIr === undefined && afterIr === undefined) {
-          this.fail(f, 'Neither version of the file could be read.', opts);
+          this.fail(f, 'Neither version of the file could be read.', failOpts);
           continue;
         }
         const hunks = f.hunks.map((h) => ({ old_start: h.oldStart, old_lines: h.oldLines, new_start: h.newStart, new_lines: h.newLines }));
@@ -183,28 +232,35 @@ export class SessionLogic {
         f.logicStatus = 'ready';
         f.logicNote = undefined;
         opts.onChange(f);
+        release(f);
       } catch (err) {
         if (opts.signal?.aborted) return;
         if (err instanceof FileError || err instanceof BlobTooLargeError) {
-          this.fail(f, err instanceof BlobTooLargeError ? TOO_LARGE : err.message, opts);
+          this.fail(f, err instanceof BlobTooLargeError ? TOO_LARGE : err.message, failOpts);
         } else if (err instanceof LogicModuleError) {
           const message = `${LOGIC_LANGUAGE_LABELS[lang]} logic unavailable: ${err.message}`;
           failedLanguages.set(lang, message);
-          this.fail(f, message, opts);
+          this.fail(f, message, failOpts);
         } else {
           // A file LogicDistillery can't handle (or a crash, after which the worker restarts) affects only this file.
-          this.fail(f, `Couldn't describe the logic: ${(err as Error).message}`, opts);
+          this.fail(f, `Couldn't describe the logic: ${(err as Error).message}`, failOpts);
         }
       }
     }
   }
 
-  private fail(f: DiffFile, note: string, opts: DistillOptions): void {
+  private fail(f: DiffFile, note: string, opts: DistillOptions & { release?: (f: DiffFile) => void }): void {
     f.logic = undefined;
     f.logicStatus = 'unavailable';
     f.logicNote = note;
     opts.onChange(f);
+    opts.release?.(f);
   }
+}
+
+interface Waiter {
+  done: Promise<void>;
+  resolve: () => void;
 }
 
 /** A problem with one file only (too large, not text), never a reason to stop other files. */

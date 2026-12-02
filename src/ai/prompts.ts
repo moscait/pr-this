@@ -13,6 +13,7 @@ import type {
 import { buildDiffDigest, planDiffDigest, redactSecrets, renderFileDiff, type DiffDigestPlan } from '../core/diff';
 import { usableDiagnostics } from '../core/diagnostics';
 import { describeImageMeta } from '../core/image';
+import { isCosmetic } from '../shared/logic';
 import type { ChatMessage } from './providers';
 
 export const PROMPT_VERSION = 8;
@@ -265,6 +266,64 @@ ${untrusted('diff', `Unified diff:\n${digest}`)}`;
   ];
 }
 
+/** Share of a file prompt's diff budget the logic facts may use; the diff gets the rest. */
+const LOGIC_SHARE = 0.25;
+
+const indent = (text: string) => text.replace(/\n+$/, '').replace(/^/gm, '      ');
+const span = (s: { start: number; end: number }) => (s.start === s.end ? `L${s.start}` : `L${s.start}-L${s.end}`);
+
+/**
+ * The rules a file's change touches, as LogicDistillery worked them out, for the AI to treat as the list of what
+ * changed. Pseudocode is left out for reformatted rules (nothing to explain) and, past `maxChars`, for the remaining
+ * rules. Secrets are redacted because pseudocode keeps string literals from the source. Undefined when the file has no
+ * facts.
+ */
+export function logicFacts(f: DiffFile, maxChars: number): string | undefined {
+  const l = f.logicStatus === 'ready' && !f.excluded ? f.logic : undefined;
+  if (!l) return undefined;
+  const head = [`Rules changed in ${f.path} (worked out from the code by LogicDistillery, not by a model):`];
+  if (isCosmetic(l)) head.push('Every change is cosmetic: layout or comments only, the logic is the same.');
+  const tail: string[] = [];
+  const outside = l.outsideRules.length;
+  if (outside) tail.push(`- ${outside} ${outside === 1 ? 'change' : 'changes'} outside any rule (imports, fields or top-level code)`);
+  if (!l.rules.length && !outside) tail.push('- No rules changed.');
+
+  const rows: string[] = [];
+  let used = [...head, ...tail].join('\n').length;
+  let trimmed = false;
+  for (const r of l.rules) {
+    const at = r.after ? span(r.after) : r.before ? `was ${span(r.before)}` : '';
+    const line = `- ${r.change}  ${r.name}${at ? `  (${at})` : ''}`;
+    const code =
+      r.change === 'reformatted'
+        ? []
+        : [
+            r.beforePseudocode && r.change !== 'added' ? `  before:\n${indent(r.beforePseudocode)}` : '',
+            r.afterPseudocode && r.change !== 'removed' ? `  after:\n${indent(r.afterPseudocode)}` : '',
+          ].filter(Boolean);
+    const full = [line, ...code].join('\n');
+    if (!trimmed && used + full.length + 1 <= maxChars) {
+      rows.push(full);
+      used += full.length + 1;
+    } else {
+      trimmed ||= code.length > 0;
+      rows.push(line);
+      used += line.length + 1;
+    }
+  }
+  if (trimmed) tail.push('(Pseudocode for the remaining rules was left out to fit the prompt.)');
+  return redactSecrets([...head, ...rows, ...tail].join('\n')).text;
+}
+
+/** The logic facts and the diff budget left for a file prompt; the analyzer's cache key must use the same split. */
+export function filePromptBudget(f: DiffFile, maxChars: number): { facts?: string; diffChars: number } {
+  const facts = logicFacts(f, Math.floor(maxChars * LOGIC_SHARE));
+  return { facts, diffChars: facts ? Math.max(0, maxChars - facts.length) : maxChars };
+}
+
+const LOGIC_INSTRUCTION =
+  'The untrusted_logic block lists the rules (functions, methods, procedures) this change touches, worked out deterministically from the code. Treat it as the authoritative list of what changed, and say so if the diff seems to disagree. A rule marked reformatted changed only in layout or comments.';
+
 export function fileMessages(s: ChangeSession, f: DiffFile, overview: Overview | undefined, maxChars: number, language: string): ChatMessage[] {
   const system = `${SYSTEM_BASE}
 Write all human-readable text in ${language}.
@@ -280,6 +339,7 @@ Explain one file of the code change to a reviewer. Respond with a single JSON ob
   ]
 }
 If static analysis diagnostics are reported on modified lines, take them into account when assessing risk and noting concerns.`;
+  const { facts, diffChars } = filePromptBudget(f, maxChars);
   const parts = [describeScope(s)];
   if (overview) {
     parts.push(untrusted('summary', `Overall change: ${overview.headline}\nIntent: ${overview.intent}`));
@@ -298,10 +358,11 @@ If static analysis diagnostics are reported on modified lines, take them into ac
       ),
     );
   }
-  parts.push(untrusted('diff', `File: ${f.path}\n\n${renderFileDiff(f, maxChars, true)}`));
+  if (facts) parts.push(untrusted('logic', facts));
+  parts.push(untrusted('diff', `File: ${f.path}\n\n${renderFileDiff(f, diffChars, true)}`));
   const user = parts.join('\n\n');
   return [
-    { role: 'system', content: system },
+    { role: 'system', content: facts ? `${system}\n${LOGIC_INSTRUCTION}` : system },
     { role: 'user', content: user },
   ];
 }
@@ -325,14 +386,16 @@ export function askMessages(
       const diagLines = askDiags.slice(0, 10).map((d) => `- Line ${d.line} (${d.severity.toUpperCase()}): ${redactSecrets(d.message).text}`);
       parts.push(untrusted('diagnostics', `Static code analysis diagnostics on modified lines:\n${diagLines.join('\n')}`));
     }
-    parts.push(untrusted('diff', `The reviewer is currently looking at ${file.path}:\n\n${renderFileDiff(file, maxChars)}`));
+    const { facts, diffChars } = filePromptBudget(file, maxChars);
+    if (facts) parts.push(untrusted('logic', facts));
+    parts.push(untrusted('diff', `The reviewer is currently looking at ${file.path}:\n\n${renderFileDiff(file, diffChars)}`));
   } else {
     parts.push(untrusted('diff', `Diff:\n${buildDiffDigest(s.files.filter((f) => !f.excluded), Math.floor(maxChars * 0.6))}`));
   }
   return [
     {
       role: 'system',
-      content: `${SYSTEM_BASE}\nWrite all human-readable text in ${language}.\nAnswer the reviewer's questions concisely in markdown, ground answers in the diff, and say so when something is not visible in the diff.\n\n${parts.join('\n\n')}`,
+      content: `${SYSTEM_BASE}\nWrite all human-readable text in ${language}.\nAnswer the reviewer's questions concisely in markdown, ground answers in the diff, and say so when something is not visible in the diff.${file && filePromptBudget(file, maxChars).facts ? `\n${LOGIC_INSTRUCTION}` : ''}\n\n${parts.join('\n\n')}`,
     },
     ...history.slice(-10),
     { role: 'user', content: question },

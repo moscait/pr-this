@@ -334,7 +334,11 @@ export class LensPanel {
         return prewarmContext(this.ctx.secrets);
       },
       3,
-      (file, signal) => this.analysis.prepare(session, [file], { signal, onChange: (f) => this.postDiagnostics(f) }),
+      async (file, signal) => {
+        await this.analysis.prepare(session, [file], { signal, onChange: (f) => this.postDiagnostics(f) });
+        // Explain with the file's logic facts when they are on their way (bounded wait; see SessionLogic.settled).
+        await this.logic.settled(file, signal);
+      },
     );
   }
 
@@ -351,6 +355,7 @@ export class LensPanel {
         async () => {
           // Usually settled already (analysis starts when the panel opens); waits at most a few seconds otherwise.
           await this.analysis.prepare(session, [f], { signal: ctl.signal, onChange: (x) => this.postDiagnostics(x) }).catch(() => undefined);
+          await this.logic.settled(f, ctl.signal);
           const { cfg, maxChars, language } = await runContext(this.ctx.secrets);
           let last = 0;
           return this.analyzer.fileDetail(session, f, this.overview, cfg, {
@@ -403,6 +408,7 @@ export class LensPanel {
       await this.bg.runInteractive(async () => {
         const { cfg, maxChars, language } = await runContext(this.ctx.secrets);
         const file = p ? this.session.files.find((f) => f.path === p) : undefined;
+        if (file) await this.logic.settled(file, ctl.signal);
         await this.analyzer.ask(this.session, this.overview, file, history, q, cfg, {
           maxChars,
           language,

@@ -13,6 +13,7 @@ import {
   type CommitMessageStyle,
   FILE_DETAIL_JSON_SCHEMA,
   fileMessages,
+  filePromptBudget,
   normalizeFileDetail,
   normalizeOverview,
   OVERVIEW_JSON_SCHEMA,
@@ -205,7 +206,10 @@ export class Analyzer {
    * cached file explanations. `hasFileDetail` and `fileDetail` must share it so pre-warmed results are found.
    */
   private fileKey(f: DiffFile, cfg: ProviderConfig, o: Pick<Opts, 'maxChars' | 'language'>): string {
-    return this.key('file', cfg, o.language, renderFileDiff(f, o.maxChars, true), diagnosticsDigest(f));
+    const { facts, diffChars } = filePromptBudget(f, o.maxChars);
+    // Facts are appended only when present, so keys for files without them are unchanged.
+    const extra = facts ? `${diagnosticsDigest(f)}\u0000logic\u0000${facts}` : diagnosticsDigest(f);
+    return this.key('file', cfg, o.language, renderFileDiff(f, diffChars, true), extra);
   }
 
   async fileDetail(s: ChangeSession, f: DiffFile, overview: Overview | undefined, cfg: ProviderConfig, o: Opts): Promise<FileDetail> {
