@@ -5,17 +5,17 @@ are now made here, alongside the code.
 
 ## Status
 
-Phase 1 is in [draft PR #26](https://github.com/moscait/pr-this/pull/26). This table is updated as each milestone merges.
+Phase 1 shipped in PR This 0.8.0 ([PR #26](https://github.com/moscait/pr-this/pull/26)). This table is updated as each milestone merges.
 
 | Milestone | Phase | Status | PR / notes |
 | --- | --- | --- | --- |
 | Design doc (this page) | 0 | Done | |
-| Pinned module list + download store | 1 | In review | Pins LogicDistillery v0.1.2, including JavaScript. The shared `PinnedStore` backs both the metrics grammars and the modules. #26 |
-| Distiller worker thread | 1 | In review | `dist/logicWorker.js`. A timeout restarts the worker; cancelling drops the answer. Tested with the real modules. #26 |
-| Session pass: distill both sides, cache, `changed_rules` | 1 | In review | RuleIR cached by distiller version + blob SHA. Shares `core/sides.ts` with metrics. UTF-16 T-SQL decoded. #26 |
-| Types, protocol, `prThis.logic.languages` setting | 1 | In review | `DiffFile.logic`, `file:logic`, webview state, setting. #26 |
-| UI: rule cards (Lines), logic pills and Cosmetic (Files) | 1 | In review | Checked under the panel CSP in headless Chrome. #26 |
-| File prompt uses changed rules | 1 | In review | File and Ask prompts; facts capped at a quarter of the diff budget; explanations wait up to 15 s for facts. #26 |
+| Pinned module list + download store | 1 | Released (0.8.0) | Pins LogicDistillery v0.1.2, including JavaScript. The shared `PinnedStore` backs both the metrics grammars and the modules. #26 |
+| Distiller worker thread | 1 | Released (0.8.0) | `dist/logicWorker.js`. A timeout restarts the worker; cancelling drops the answer. Tested with the real modules. #26 |
+| Session pass: distill both sides, cache, `changed_rules` | 1 | Released (0.8.0) | RuleIR cached by distiller version + blob SHA. Shares `core/sides.ts` with metrics. UTF-16 T-SQL decoded. #26 |
+| Types, protocol, `prThis.logic.languages` setting | 1 | Released (0.8.0) | `DiffFile.logic`, `file:logic`, webview state, setting. #26 |
+| UI: rule cards (Lines), logic pills and Cosmetic (Files) | 1 | Released (0.8.0) | Checked under the panel CSP in headless Chrome. The LogicDistillery mark in the header shows whether it is in use. #26 |
+| File prompt uses changed rules | 1 | Released (0.8.0) | File and Ask prompts; facts capped at a quarter of the diff budget; explanations wait up to 15 s for facts. #26 |
 | LogicDistillery v0.1.1: per-rule pseudocode, manifest ABI fix | 1 (LogicDistillery) | Done | [LogicDistillery#19](https://github.com/moscait/LogicDistillery/pull/19), released in [v0.1.1](https://github.com/moscait/logic-distillery-releases/releases/tag/v0.1.1). |
 | LogicDistillery: JavaScript adapter and module | 1 (LogicDistillery) | Done | [LogicDistillery#20](https://github.com/moscait/LogicDistillery/pull/20), released in [v0.1.2](https://github.com/moscait/logic-distillery-releases/releases/tag/v0.1.2). `.js`, `.mjs`, `.cjs`, `.jsx`; ABI 2; `distiller.mjs` unchanged. |
 | Overview grounding + cosmetic-only weighting | 2 | Not started | |

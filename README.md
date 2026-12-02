@@ -25,6 +25,7 @@ Inspired by [PR Lens](https://github.com/coldteadotai/pr-lens), built natively b
   - **Level 3 (Lines)**: Side-by-side file tree and hunk-by-hunk AI commentary highlighting potential bugs and edge cases.
 - **Static Analysis on Changed Lines**: problems your language extensions and linters report (TypeScript, ESLint, Pylance, …) on the lines a change adds, shown at every level and passed to the AI. See [Static analysis](#static-analysis).
 - **Opt-In Code Metrics**: deterministic before/after cyclomatic complexity, nesting depth, parameter count, function length, and line counts for Java, JavaScript, TypeScript, and C# using tree-sitter. See [Code metrics](#code-metrics).
+- **Opt-In Logic Changes (LogicDistillery)**: which functions and methods (rules) a change added, removed, changed the logic of, or only reformatted, with before/after pseudocode, for Java, Python, JavaScript, TypeScript, C# and T-SQL. Worked out locally, without an AI model, and given to the AI as facts. See [Logic changes](#logic-changes).
 - **Commit History Filtering**: search the full git history in the Changes view by commit message, author, date range (`since` / `until`), include/exclude file patterns (globs, brace groups, or path substrings), and minimum/maximum files or lines changed — or right-click any file/folder in the Explorer or editor tab and choose **Show Commits Touching This Path**.
 - **Any Git Change Scope**:
   - Uncommitted working changes (staged + unstaged + untracked).
@@ -217,6 +218,23 @@ Opt-in, deterministic metrics for **Java, JavaScript, TypeScript and C#**, measu
 - The first time a language is used, its parser (0.4–5 MB) is downloaded once from that grammar's official GitHub release and checked against a SHA-256 checksum pinned in the extension. A file that does not match is never loaded. Parsers are stored in `globalStorageUri/grammars`.
 - Files over 1 MB, binary files and files that commonly hold secrets are not measured. A file with syntax errors is still measured, with a note that the numbers may be off.
 
+## Logic changes
+
+Opt-in, deterministic descriptions of the **rules** (functions, methods, procedures) a change touches, from [LogicDistillery](https://github.com/moscait/logic-distillery-releases). Supported languages: **Java, Python, JavaScript, TypeScript, C# and T-SQL**. Turn languages on with `prThis.logic.languages` in your user settings, for example `["java", "tsql"]`, or click the LogicDistillery mark (a small still) in the Change Lens header. It is off by default.
+
+**Where to find it**
+- **Header**: the LogicDistillery mark is in colour while LogicDistillery is describing or has described this change, and grey and hollow when it is off or no file is in a language you turned on. Hover it for details; click it to choose languages.
+- **Files**: a pill on each file card, such as `2 rules changed · 1 reformatted`. *Cosmetic* marks a file whose changes are layout or comments only.
+- **Lines**: a *Logic changes* card listing each rule that was added, removed, had its logic changed or was only reformatted, with a link to its hunk and before/after pseudocode.
+- **AI explanations**: file explanations and Ask use the changed rules as facts, so the AI is told which rules really changed and which only moved or were reformatted.
+
+**How it works**
+- Both versions of each file are distilled on this machine in a worker thread, so the editor stays responsive. Older versions come straight from git.
+- Results are cached by distiller version and the file content's git hash in `globalStorageUri/logic`. A version of a file is only ever distilled once.
+- The first time a language is used, its LogicDistillery module (1–11 MB) is downloaded once from LogicDistillery's GitHub releases and checked against a SHA-256 checksum pinned in PR This. A file that does not match is never loaded. Modules are stored in `globalStorageUri/logic-distillery`.
+- PR This does not include LogicDistillery. Its modules are free to use under LogicDistillery's own license, which does not allow redistributing them, so they are downloaded rather than bundled.
+- Files over 1 MB and binary files are not distilled.
+
 ---
 
 ## Keyboard Shortcuts
@@ -251,6 +269,7 @@ Opt-in, deterministic metrics for **Java, JavaScript, TypeScript and C#**, measu
 | `prThis.commitMessages` | `"background"` | User (`machine`) | Commit message suggestions under Uncommitted changes: `background`, `onClick`, or `off`. |
 | `prThis.backgroundPrewarm` | `"local"` | User (`machine`) | Pre-compute explanations in the background while idle: `local` only for providers that keep code on this machine, `always` for every provider (this spends cloud API calls on changes you may never open), or `off`. Can only be set in user settings. |
 | `prThis.metrics.languages` | `[]` | User (`machine`) | Languages to measure [code metrics](#code-metrics) for: any of `java`, `javascript`, `typescript`, `csharp`. A language's parser is downloaded the first time it is used. Can only be set in user settings. |
+| `prThis.logic.languages` | `[]` | User (`machine`) | Languages to describe [logic changes](#logic-changes) for with LogicDistillery: any of `java`, `python`, `javascript`, `typescript`, `csharp`, `tsql`. A language's module is downloaded the first time it is used. Can only be set in user settings. |
 | `prThis.staticAnalysis` | `"openFiles"` | Workspace | Show problems language extensions report on changed lines: `openFiles` opens changed files in the background so they get analysed, `reportedOnly` uses only what is already reported (usually just files open in an editor), `off` turns it off. |
 
 ---
@@ -291,6 +310,10 @@ if (api?.version === 1) await api.reviewRange(clonePath, lastSeenSha, 'origin/ma
   - Measured entirely on this machine; no code, file name or metric is sent anywhere.
   - The only network request is a one-time download of each enabled language's parser from `github.com/tree-sitter`, verified against a pinned SHA-256 checksum before it is used.
   - Results (numbers and function names) are cached in `globalStorageUri/metrics`. Delete that folder to remove them.
+- **Logic changes** (off unless you turn on `prThis.logic.languages`):
+  - Distilled entirely on this machine; LogicDistillery reads no files and makes no network requests. The rules it finds are sent to your AI provider only as part of the explanations you ask for, like the diff itself.
+  - The only network request is a one-time download of each enabled language's module from `github.com/moscait/logic-distillery-releases`, verified against a pinned SHA-256 checksum before it is used.
+  - Results (rule names, line ranges and pseudocode) are cached in `globalStorageUri/logic`. Delete that folder to remove them.
 - **Credentials & Workspace Isolation**:
   - API keys are stored in OS-backed VS Code `SecretStorage` (scoped per origin for `openaiCompatible` and `llmGateway` servers).
-  - Security-sensitive settings (`prThis.provider`, `prThis.model`, `prThis.baseUrl`, `prThis.maxDiffChars`, `prThis.sendSecretFiles`, `prThis.backgroundPrewarm`, and `prThis.metrics.languages`) are `machine`-scoped and cannot be overridden by a repository's `.vscode/settings.json`.
+  - Security-sensitive settings (`prThis.provider`, `prThis.model`, `prThis.baseUrl`, `prThis.maxDiffChars`, `prThis.sendSecretFiles`, `prThis.backgroundPrewarm`, `prThis.metrics.languages` and `prThis.logic.languages`) are `machine`-scoped and cannot be overridden by a repository's `.vscode/settings.json`.

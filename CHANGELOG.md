@@ -2,6 +2,13 @@
 
 All notable changes to PR This are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.8.0] - 2026-12-02
+
+### Added
+
+- Opt-in logic changes from [LogicDistillery](https://github.com/moscait/logic-distillery-releases) for Java, Python, JavaScript, TypeScript, C# and T-SQL: which rules (functions, methods, procedures) a change added, removed, changed the logic of, or only reformatted, worked out on this machine without an AI model. They appear as a *Logic changes* card with before/after pseudocode at the Lines level, as a rule pill on each file card (*Cosmetic* when only layout or comments changed), and as facts in the file and Ask prompts. Turn languages on with `prThis.logic.languages` (user settings only). Each language's module is downloaded once on first use and checked against a pinned checksum; PR This does not bundle LogicDistillery.
+- The LogicDistillery mark in the Change Lens header shows whether it is in use for the change: in colour when it is, grey when it is off or has nothing to describe. Click it to choose languages.
+
 ## [0.7.2] - 2026-12-01
 
 ### Fixed
@@ -97,6 +104,7 @@ All notable changes to PR This are listed here. The format follows [Keep a Chang
 
 - First release: explain uncommitted changes, a commit, or a branch comparison at four zoom levels (intent, architecture, files, lines), with review Q&A and Markdown export, using Ollama, LM Studio, OpenAI-compatible servers, OpenAI, Anthropic, or Gemini.
 
+[0.8.0]: https://github.com/moscait/pr-this/compare/v0.7.2...v0.8.0
 [0.7.2]: https://github.com/moscait/pr-this/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/moscait/pr-this/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/moscait/pr-this/compare/v0.6.1...v0.7.0
