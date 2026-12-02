@@ -2,6 +2,12 @@
 
 All notable changes to PR This are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.7.1] - 2026-12-01
+
+### Changed
+
+- Relicensed the project from MIT to the Apache License, Version 2.0 (`Apache-2.0`).
+
 ## [0.7.0] - 2026-12-01
 
 ### Added
@@ -79,6 +85,7 @@ All notable changes to PR This are listed here. The format follows [Keep a Chang
 
 - First release: explain uncommitted changes, a commit, or a branch comparison at four zoom levels (intent, architecture, files, lines), with review Q&A and Markdown export, using Ollama, LM Studio, OpenAI-compatible servers, OpenAI, Anthropic, or Gemini.
 
+[0.7.1]: https://github.com/moscait/pr-this/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/moscait/pr-this/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/moscait/pr-this/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/moscait/pr-this/compare/v0.5.0...v0.6.0
