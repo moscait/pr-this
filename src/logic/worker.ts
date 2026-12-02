@@ -1,0 +1,77 @@
+// Worker thread that runs LogicDistillery's WebAssembly modules, so distilling a large file never blocks the extension
+// host. Built on its own as dist/logicWorker.js. It does no I/O: the host hands it verified bytes.
+
+import { parentPort } from 'worker_threads';
+import type { LoadResult, WorkerRequest, WorkerResponse } from './protocol';
+
+interface Distiller {
+  info(): { abi_version: number; default_distiller_version?: string };
+  distill(request: { file_path: string; source_code: string }): Record<string, unknown>;
+  query(request: Record<string, unknown>): Record<string, unknown>;
+}
+type LoadDistiller = (wasm: Uint8Array) => Promise<Distiller>;
+
+const distillers = new Map<string, Promise<Distiller>>();
+let loader: { source: string; load: Promise<LoadDistiller> } | undefined;
+
+/** Imports the loader from its verified source, never from a file that could change after it was checked. */
+function loaderFrom(source: string): Promise<LoadDistiller> {
+  if (loader?.source !== source) {
+    const url = `data:text/javascript;base64,${Buffer.from(source, 'utf8').toString('base64')}`;
+    loader = { source, load: import(url).then((m: { loadDistiller: LoadDistiller }) => m.loadDistiller) };
+  }
+  return loader.load;
+}
+
+function distiller(language: string): Promise<Distiller> {
+  const d = distillers.get(language);
+  if (!d) throw new Error(`The ${language} module is not loaded.`);
+  return d;
+}
+
+/** LogicDistillery answers `{status: 'error', error, detail}` instead of throwing. */
+function unwrap(r: Record<string, unknown>): Record<string, unknown> {
+  if (r.status === 'ok') return r;
+  const detail = typeof r.detail === 'string' && r.detail ? `: ${r.detail}` : '';
+  throw new Error(`${String(r.error ?? 'LogicDistillery failed')}${detail}`);
+}
+
+async function handle(req: WorkerRequest): Promise<unknown> {
+  switch (req.op) {
+    case 'load': {
+      const load = loaderFrom(req.loader);
+      const p = load.then((f) => f(req.wasm));
+      distillers.set(req.language, p);
+      p.catch(() => distillers.get(req.language) === p && distillers.delete(req.language));
+      const info = (await p).info();
+      return { abiVersion: info.abi_version, distillerVersion: info.default_distiller_version ?? '' } satisfies LoadResult;
+    }
+    case 'distill': {
+      const r = unwrap((await distiller(req.language)).distill({ file_path: req.filePath, source_code: req.source }));
+      if (typeof r.rule_ir_json !== 'string') throw new Error('LogicDistillery returned no RuleIR.');
+      return r.rule_ir_json;
+    }
+    case 'changedRules': {
+      const d = await distiller(req.language);
+      const r = unwrap(
+        d.query({
+          op: 'changed_rules',
+          ...(req.before !== undefined ? { before: JSON.parse(req.before) } : {}),
+          ...(req.after !== undefined ? { after: JSON.parse(req.after) } : {}),
+          hunks: req.hunks,
+        }),
+      );
+      return r.result;
+    }
+  }
+}
+
+const port = parentPort;
+if (port) {
+  port.on('message', (req: WorkerRequest) => {
+    handle(req).then(
+      (result) => port.postMessage({ id: req.id, ok: true, result } satisfies WorkerResponse),
+      (e: unknown) => port.postMessage({ id: req.id, ok: false, error: e instanceof Error ? e.message : String(e) } satisfies WorkerResponse),
+    );
+  });
+}

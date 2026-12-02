@@ -1,0 +1,200 @@
+import { useState, type Dispatch } from 'react';
+import type { ChangedRule, DiffFile, LineSpan, LogicLanguage } from '../../../src/shared/types';
+import { hunkForRule, isCosmetic, logicLanguageOf, logicPillText, LOGIC_LANGUAGE_LABELS } from '../../../src/shared/logic';
+import type { Action, State } from '../state';
+import { send } from '../vscode';
+
+export type LdState = 'working' | 'on' | 'idle' | 'error' | 'off';
+
+/**
+ * LogicDistillery's mark (its copper still), simplified to read at 12-16 px. In colour while LogicDistillery is
+ * describing this change; grey and hollow when it is off or has nothing to describe.
+ */
+export function LdMark({ size = 14, state = 'on' }: { size?: number; state?: LdState }) {
+  return (
+    <svg className={`ld-mark ld-${state}`} width={size} height={size} viewBox="0 0 128 128" aria-hidden="true" focusable="false">
+      <path className="ld-ink" d="M44 26C46 10 82 19 99 25c15 5 15 32 0 34-11 2-11-10 0-9 15 2 15 33 0 35-11 1-11-10 0-9 13 2 11 24 11 26" fill="none" strokeWidth="9" strokeLinecap="round" strokeLinejoin="round" />
+      <path className="ld-ink" d="M34 102v14M54 102v14" fill="none" strokeWidth="9" strokeLinecap="round" />
+      <path className="ld-copper ld-ink" d="M44 22c-9 6-13 12-13 18a13 9 0 0 0 26 0c0-6-4-12-13-18z" strokeWidth="7" strokeLinejoin="round" />
+      <path className="ld-copper ld-ink" d="M18 102V74a26 26 0 0 1 52 0v28z" strokeWidth="8" strokeLinejoin="round" />
+      <path className="ld-drop" d="M110 100c0 0-8 10-8 15a8 8 0 0 0 16 0c0-5-8-15-8-15z" strokeWidth="6" />
+    </svg>
+  );
+}
+
+/** Whether LogicDistillery is in use for this change, from the files' logic status and the languages turned on. */
+export function ldStatus(files: DiffFile[], languages: LogicLanguage[] | undefined): { state: LdState; text: string } {
+  const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  const langs = (fs: DiffFile[]) =>
+    [...new Set(fs.map((f) => logicLanguageOf(f.path)).filter((l): l is LogicLanguage => !!l))].map((l) => LOGIC_LANGUAGE_LABELS[l]).join(', ');
+  const pending = files.filter((f) => f.logicStatus === 'pending');
+  const ready = files.filter((f) => f.logicStatus === 'ready');
+  const failed = files.filter((f) => f.logicStatus === 'unavailable');
+  const off = files.filter((f) => f.logicStatus === 'off');
+  const local = 'It works locally, without an AI model.';
+  if (pending.length) return { state: 'working', text: `LogicDistillery is describing ${plural(pending.length, 'file')} (${langs(pending)}). ${local}` };
+  if (ready.length) {
+    const extra = failed.length ? ` ${plural(failed.length, 'file')} couldn't be described.` : '';
+    return { state: 'on', text: `LogicDistillery described the rules in ${plural(ready.length, 'file')} (${langs(ready)}).${extra} ${local}` };
+  }
+  if (failed.length) return { state: 'error', text: `LogicDistillery couldn't describe ${plural(failed.length, 'file')}: ${failed[0].logicNote ?? 'unknown error'}` };
+  const on = languages?.map((l) => LOGIC_LANGUAGE_LABELS[l]).join(', ');
+  if (on) {
+    const hint = off.length ? ` It could also describe ${langs(off)} files here.` : '';
+    return { state: 'idle', text: `LogicDistillery is on for ${on}, but no file in this change is in those languages.${hint} Click to choose languages.` };
+  }
+  const could = off.length ? ` It could describe the ${langs(off)} files in this change.` : '';
+  return { state: 'off', text: `LogicDistillery is off.${could} Click to choose languages.` };
+}
+
+/** Header button: LogicDistillery's mark, in colour when it is in use for this change. Opens the setting. */
+export function LogicStatusButton({ state }: { state: State }) {
+  const { state: ld, text } = ldStatus(state.session?.files ?? [], state.logicLanguages);
+  return (
+    <button className={`icon-btn ld-status ld-status-${ld}`} title={text} aria-label={text} onClick={() => send({ type: 'openLogicSettings' })}>
+      <LdMark size={16} state={ld} />
+    </button>
+  );
+}
+
+/** Shown on every logic fact, so it is never mistaken for the AI's text. */
+const FACT_TOOLTIP = 'Worked out from the code by LogicDistillery, without an AI model.';
+
+const KIND_LABEL: Record<ChangedRule['change'], string> = {
+  added: 'added',
+  removed: 'removed',
+  modified: 'logic changed',
+  reformatted: 'reformatted',
+};
+
+const lines = (s: LineSpan) => (s.start === s.end ? `L${s.start}` : `L${s.start}–${s.end}`);
+
+/** Rule-change pill for a file card and the file header; nothing until the facts are ready. */
+export function LogicBadge({ file }: { file: DiffFile }) {
+  const l = file.logicStatus === 'ready' ? file.logic : undefined;
+  if (!l) return null;
+  const cosmetic = isCosmetic(l);
+  const text = logicPillText(l);
+  return (
+    <span
+      className={`logic-pill ${cosmetic ? 'cosmetic' : ''}`}
+      title={`${cosmetic ? 'Only layout or comments changed: the logic is the same.' : `Rules this change touches: ${text}.`} ${FACT_TOOLTIP}`}
+    >
+      <LdMark size={11} />
+      {text}
+    </span>
+  );
+}
+
+function RuleRow({ file, rule }: { file: DiffFile; rule: ChangedRule }) {
+  const [open, setOpen] = useState(false);
+  const hunk = hunkForRule(file, rule);
+  const at = rule.after ?? rule.before;
+  const go = () => {
+    const el = hunk && document.getElementById(`hunk-${hunk.index}`);
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    else if (at) send({ type: 'openFile', path: file.path, line: at.start, side: rule.after ? 'new' : 'old' });
+  };
+  const hasCode = !!(rule.beforePseudocode || rule.afterPseudocode);
+  // A reformatted rule reads the same before and after, so one side is enough.
+  const sides =
+    rule.change === 'reformatted'
+      ? [{ label: 'Pseudocode', text: rule.afterPseudocode ?? rule.beforePseudocode }]
+      : [
+          { label: 'Before', text: rule.beforePseudocode },
+          { label: 'After', text: rule.afterPseudocode },
+        ].filter((x) => x.text);
+  return (
+    <li className={`rule-row rule-${rule.change}`}>
+      <div className="rule-head">
+        <span className={`fn-kind ${rule.change}`}>{KIND_LABEL[rule.change]}</span>
+        <button className="link mono rule-name" onClick={go} title={hunk ? `Show hunk ${hunk.index}` : 'Open in the editor'}>
+          {rule.name}
+        </button>
+        <span className="muted small mono">
+          {rule.after ? lines(rule.after) : rule.before ? `was ${lines(rule.before)}` : ''}
+        </span>
+        {hasCode && (
+          <button className="btn ghost small rule-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+            {open ? 'Hide pseudocode' : 'Pseudocode'}
+          </button>
+        )}
+      </div>
+      {open && (
+        <div className={`pseudo-grid ${sides.length > 1 ? 'two-col' : 'one-col'}`}>
+          {sides.map((x) => (
+            <div key={x.label} className={`pseudo-side pseudo-${x.label.toLowerCase()}`}>
+              <div className="pseudo-label">{x.label}</div>
+              <pre className="pseudo">{x.text}</pre>
+            </div>
+          ))}
+        </div>
+      )}
+    </li>
+  );
+}
+
+/** The Lines-level card of rules a file's change touches, or the file's logic state (downloading, unavailable, off). */
+export function FileLogicPanel({ file, state, dispatch }: { file: DiffFile; state: State; dispatch: Dispatch<Action> }) {
+  const status = file.logicStatus;
+  if (!status) return null;
+  if (status === 'off') {
+    if (state.logicHintDismissed) return null;
+    const lang = logicLanguageOf(file.path);
+    return (
+      <div className="diag-status-note logic-hint muted small">
+        <span>
+          LogicDistillery can show which rules this change touches{lang ? ` in ${LOGIC_LANGUAGE_LABELS[lang]} files` : ''}, worked out locally without an AI
+          model.
+        </span>
+        <button className="link" onClick={() => send({ type: 'openLogicSettings' })}>
+          Turn it on
+        </button>
+        <button className="link" onClick={() => dispatch({ type: 'dismissLogicHint' })}>
+          Dismiss
+        </button>
+      </div>
+    );
+  }
+  if (status !== 'ready' || !file.logic) {
+    return (
+      <div className={`diag-status-note muted small ${status === 'pending' ? 'pending' : 'stale'}`}>
+        {status === 'pending' ? (
+          <>
+            <span className="nav-spinner inline" /> {file.logicNote ?? 'Describing the logic…'}
+          </>
+        ) : (
+          `Logic facts unavailable: ${file.logicNote ?? 'unknown error'}`
+        )}
+      </div>
+    );
+  }
+  const l = file.logic;
+  const outside = l.outsideRules.length;
+  return (
+    <section className="card logic-card">
+      <h2 className="card-title">
+        Logic changes{' '}
+        <span className="ld-tag" title={`${FACT_TOOLTIP} Distiller ${l.distiller}.`}>
+          <LdMark size={11} />
+          LogicDistillery
+        </span>
+      </h2>
+      {isCosmetic(l) && <p className="small logic-cosmetic">Only layout or comments changed: the logic is the same.</p>}
+      {l.rules.length > 0 ? (
+        <ul className="rule-list">
+          {l.rules.map((r) => (
+            <RuleRow key={`${r.change}:${r.name}`} file={file} rule={r} />
+          ))}
+        </ul>
+      ) : (
+        <p className="muted small">No rule's logic changed.</p>
+      )}
+      {outside > 0 && (
+        <p className="muted small">
+          Also changed outside any rule (imports, fields or top-level code): {outside} {outside === 1 ? 'place' : 'places'}.
+        </p>
+      )}
+    </section>
+  );
+}

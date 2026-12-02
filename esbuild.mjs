@@ -9,6 +9,16 @@ const watch = args.includes('--watch');
 // have; its CommonJS build works when bundled.
 const alias = { 'web-tree-sitter': './node_modules/web-tree-sitter/web-tree-sitter.cjs' };
 
+// LogicDistillery runs in its own worker thread (see src/logic/worker.ts).
+const workerOptions = {
+  entryPoints: ['src/logic/worker.ts'],
+  bundle: true,
+  format: 'cjs',
+  platform: 'node',
+  target: 'node18',
+  logLevel: 'warning',
+};
+
 if (args.includes('--tests')) {
   await esbuild.build({
     entryPoints: ['src/test/*.test.ts'],
@@ -21,8 +31,17 @@ if (args.includes('--tests')) {
     alias,
     logLevel: 'warning',
   });
+  // Outside dist-test, so `node --test` doesn't run it as a test file.
+  await esbuild.build({ ...workerOptions, outfile: 'dist-test-worker/logicWorker.js' });
   process.exit(0);
 }
+
+const workerCtx = await esbuild.context({
+  ...workerOptions,
+  outfile: 'dist/logicWorker.js',
+  sourcemap: !production,
+  minify: production,
+});
 
 const ctx = await esbuild.context({
   entryPoints: ['src/extension.ts'],
@@ -43,8 +62,8 @@ mkdirSync('dist', { recursive: true });
 copyFileSync('node_modules/web-tree-sitter/web-tree-sitter.wasm', 'dist/web-tree-sitter.wasm');
 
 if (watch) {
-  await ctx.watch();
+  await Promise.all([ctx.watch(), workerCtx.watch()]);
 } else {
-  await ctx.rebuild();
-  await ctx.dispose();
+  await Promise.all([ctx.rebuild(), workerCtx.rebuild()]);
+  await Promise.all([ctx.dispose(), workerCtx.dispose()]);
 }

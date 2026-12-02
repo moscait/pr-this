@@ -4,6 +4,7 @@
 src/**
 webview-ui/**
 dist-test/**
+dist-test-worker/**
 node_modules/**
 **/*.map
 **/*.ts
@@ -12,5 +13,6 @@ eslint.config.mjs
 tsconfig.json
 .gitignore
 RELEASING.md
+docs/**
 *.vsix
 .claude/**

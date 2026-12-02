@@ -15,6 +15,8 @@ import { buildImageSide } from './core/image';
 import type { StaticAnalysis } from './staticAnalysis';
 import type { SessionMetrics } from './metrics/session';
 import { enabledMetricsLanguages } from './codeMetrics';
+import type { SessionLogic } from './logic/session';
+import { enabledLogicLanguages } from './codeLogic';
 
 /** A webview panel showing one change session at all zoom levels. */
 export class LensPanel {
@@ -28,6 +30,7 @@ export class LensPanel {
   private askCtl = new Map<string, AbortController>();
   private disposables: vscode.Disposable[] = [];
   private metricsCtl?: AbortController;
+  private logicCtl?: AbortController;
 
   static show(
     ctx: vscode.ExtensionContext,
@@ -35,6 +38,7 @@ export class LensPanel {
     bg: BackgroundQueue,
     analysis: StaticAnalysis,
     metrics: SessionMetrics,
+    logic: SessionLogic,
     session: ChangeSession,
     refresh = false,
     onOverviewCached?: (session: ChangeSession) => void,
@@ -51,12 +55,17 @@ export class LensPanel {
       retainContextWhenHidden: true,
       localResourceRoots: [vscode.Uri.joinPath(ctx.extensionUri, 'dist', 'webview'), vscode.Uri.joinPath(ctx.extensionUri, 'media')],
     });
-    LensPanel.panels.set(session.id, new LensPanel(ctx, analyzer, bg, analysis, metrics, panel, session, onOverviewCached));
+    LensPanel.panels.set(session.id, new LensPanel(ctx, analyzer, bg, analysis, metrics, logic, panel, session, onOverviewCached));
   }
 
   /** Measure open sessions again, e.g. after the user turned metrics on or off for a language. */
   static remeasure(): void {
     for (const p of LensPanel.panels.values()) void p.prepareMetrics();
+  }
+
+  /** Describe open sessions' logic again, e.g. after the user turned LogicDistillery on or off for a language. */
+  static redistill(): void {
+    for (const p of LensPanel.panels.values()) void p.prepareLogic();
   }
 
   static broadcastProvider(secrets: vscode.SecretStorage): void {
@@ -75,6 +84,7 @@ export class LensPanel {
     private readonly bg: BackgroundQueue,
     private readonly analysis: StaticAnalysis,
     private readonly metrics: SessionMetrics,
+    private readonly logic: SessionLogic,
     private readonly panel: vscode.WebviewPanel,
     private session: ChangeSession,
     private onOverviewCached?: (session: ChangeSession) => void,
@@ -84,6 +94,7 @@ export class LensPanel {
     panel.webview.onDidReceiveMessage((raw: unknown) => this.onMessage(raw), null, this.disposables);
     void this.prepareDiagnostics();
     void this.prepareMetrics();
+    void this.prepareLogic();
     vscode.languages.onDidChangeDiagnostics(
       (e) => {
         if (this.disposed) return;
@@ -154,6 +165,32 @@ export class LensPanel {
     }
   }
 
+  private postLogic(f: DiffFile): void {
+    if (this.session.files.includes(f)) {
+      this.post({ type: 'file:logic', path: f.path, logic: f.logic, status: f.logicStatus, note: f.logicNote });
+    }
+  }
+
+  /** Describe the business rules each change touches, for files in a language the user turned LogicDistillery on for. */
+  private async prepareLogic(): Promise<void> {
+    this.logicCtl?.abort();
+    const ctl = (this.logicCtl = new AbortController());
+    const session = this.session;
+    const enabled = enabledLogicLanguages();
+    this.post({ type: 'logic:config', languages: [...enabled] });
+    try {
+      await this.logic.distill(session, {
+        enabled,
+        signal: ctl.signal,
+        onChange: (f) => {
+          if (!ctl.signal.aborted && this.session === session) this.postLogic(f);
+        },
+      });
+    } catch {
+      /* logic facts are best-effort */
+    }
+  }
+
   private post(m: HostMessage): void {
     if (this.disposed) return;
     try {
@@ -172,6 +209,7 @@ export class LensPanel {
     this.session = s;
     void this.prepareDiagnostics();
     void this.prepareMetrics();
+    void this.prepareLogic();
     this.overview = undefined;
     this.post({ type: 'session', session: s });
     void this.runOverview(false);
@@ -187,6 +225,7 @@ export class LensPanel {
     switch (m.type) {
       case 'ready':
         this.post({ type: 'session', session: this.session });
+        this.post({ type: 'logic:config', languages: [...enabledLogicLanguages()] });
         void this.sendProvider(this.ctx.secrets);
         // 'ready' can arrive more than once (handshake retry, webview reload). Never abort an
         // in-flight run for it: local models can spend minutes on prompt processing.
@@ -214,6 +253,9 @@ export class LensPanel {
           LensPanel.broadcastProvider(this.ctx.secrets);
           if (!this.overview) void this.runOverview(false);
         }
+        break;
+      case 'openLogicSettings':
+        await vscode.commands.executeCommand('workbench.action.openSettings', 'prThis.logic.languages');
         break;
       case 'copyMarkdown':
         if (this.overview) {
@@ -295,7 +337,11 @@ export class LensPanel {
         return prewarmContext(this.ctx.secrets);
       },
       3,
-      (file, signal) => this.analysis.prepare(session, [file], { signal, onChange: (f) => this.postDiagnostics(f) }),
+      async (file, signal) => {
+        await this.analysis.prepare(session, [file], { signal, onChange: (f) => this.postDiagnostics(f) });
+        // Explain with the file's logic facts when they are on their way (bounded wait; see SessionLogic.settled).
+        await this.logic.settled(file, signal);
+      },
     );
   }
 
@@ -312,6 +358,7 @@ export class LensPanel {
         async () => {
           // Usually settled already (analysis starts when the panel opens); waits at most a few seconds otherwise.
           await this.analysis.prepare(session, [f], { signal: ctl.signal, onChange: (x) => this.postDiagnostics(x) }).catch(() => undefined);
+          await this.logic.settled(f, ctl.signal);
           const { cfg, maxChars, language } = await runContext(this.ctx.secrets);
           let last = 0;
           return this.analyzer.fileDetail(session, f, this.overview, cfg, {
@@ -364,6 +411,7 @@ export class LensPanel {
       await this.bg.runInteractive(async () => {
         const { cfg, maxChars, language } = await runContext(this.ctx.secrets);
         const file = p ? this.session.files.find((f) => f.path === p) : undefined;
+        if (file) await this.logic.settled(file, ctl.signal);
         await this.analyzer.ask(this.session, this.overview, file, history, q, cfg, {
           maxChars,
           language,
@@ -478,6 +526,7 @@ export class LensPanel {
     LensPanel.panels.delete(this.session.id);
     this.overviewCtl?.abort();
     this.metricsCtl?.abort();
+    this.logicCtl?.abort();
     for (const c of this.fileCtl.values()) c.abort();
     for (const c of this.askCtl.values()) c.abort();
     this.disposables.forEach((d) => d.dispose());

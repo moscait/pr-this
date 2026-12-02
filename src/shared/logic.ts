@@ -1,0 +1,61 @@
+// Logic facts helpers shared by the extension host and the webview (no Node APIs here).
+
+import type { ChangedRule, DiffFile, DiffHunk, FileLogic, LogicLanguage } from './types';
+
+export const LOGIC_LANGUAGE_LABELS: Record<LogicLanguage, string> = {
+  java: 'Java',
+  python: 'Python',
+  javascript: 'JavaScript',
+  typescript: 'TypeScript',
+  csharp: 'C#',
+  tsql: 'T-SQL',
+};
+
+const EXTENSIONS: Record<string, LogicLanguage> = {
+  java: 'java',
+  py: 'python',
+  js: 'javascript',
+  mjs: 'javascript',
+  cjs: 'javascript',
+  jsx: 'javascript',
+  ts: 'typescript',
+  tsx: 'typescript',
+  cs: 'csharp',
+  sql: 'tsql',
+};
+
+/** The LogicDistillery language for a file path, if any module reads it. */
+export function logicLanguageOf(p: string): LogicLanguage | undefined {
+  const name = p.slice(p.lastIndexOf('/') + 1).toLowerCase();
+  if (name.endsWith('.d.ts')) return undefined;
+  const dot = name.lastIndexOf('.');
+  return dot > 0 ? EXTENSIONS[name.slice(dot + 1)] : undefined;
+}
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/** True when every rule the change touches was only reformatted, and nothing outside a rule changed. */
+export function isCosmetic(l: FileLogic): boolean {
+  return l.rules.length > 0 && l.rules.every((r) => r.change === 'reformatted') && l.outsideRules.length === 0;
+}
+
+/** Short text for a file's logic pill, e.g. "2 rules changed · 1 reformatted" or "Cosmetic". */
+export function logicPillText(l: FileLogic): string {
+  if (isCosmetic(l)) return 'Cosmetic';
+  const changed = l.rules.filter((r) => r.change !== 'reformatted').length;
+  const reformatted = l.rules.length - changed;
+  const parts = [changed ? `${plural(changed, 'rule')} changed` : '', reformatted ? `${reformatted} reformatted` : ''].filter(Boolean);
+  if (parts.length) return parts.join(' · ');
+  return l.outsideRules.length ? 'Outside rules only' : 'No rules changed';
+}
+
+const overlaps = (start: number, count: number, from: number, to: number) => count > 0 && start <= to && start + count - 1 >= from;
+
+/** The first hunk that touches a rule, on either side of the change. */
+export function hunkForRule(file: Pick<DiffFile, 'hunks'>, r: ChangedRule): DiffHunk | undefined {
+  return file.hunks.find(
+    (h) =>
+      (r.after && overlaps(h.newStart, h.newLines, r.after.start, r.after.end)) ||
+      (r.before && overlaps(h.oldStart, h.oldLines, r.before.start, r.before.end)),
+  );
+}

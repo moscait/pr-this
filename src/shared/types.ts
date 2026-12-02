@@ -79,6 +79,11 @@ export interface DiffFile {
   metricsStatus?: MetricsStatus;
   /** Why metrics are unavailable, shown to the user. */
   metricsNote?: string;
+  /** Business rules the change touches, from LogicDistillery; only for languages the user turned logic facts on for. */
+  logic?: FileLogic;
+  logicStatus?: LogicStatus;
+  /** Why logic facts are unavailable, shown to the user. */
+  logicNote?: string;
   /** Listed in the UI but not sent to the AI (lock files, generated code, secrets, …). */
   excluded?: boolean;
   /** Why the file is not sent to the AI, shown to the user and in the prompt. */
@@ -123,6 +128,53 @@ export interface FileMetricsResult {
   language: MetricsLanguage;
   before?: FileMetrics;
   after?: FileMetrics;
+}
+
+/** Languages LogicDistillery can describe (setting `prThis.logic.languages`). */
+export type LogicLanguage = 'java' | 'python' | 'javascript' | 'typescript' | 'csharp' | 'tsql';
+
+/**
+ * `pending`: being distilled (the module may be downloading); `unavailable`: see `logicNote`; `off`: LogicDistillery
+ * reads the file's language, but the user hasn't turned it on.
+ */
+export type LogicStatus = 'pending' | 'ready' | 'unavailable' | 'off';
+
+/** 1-based, inclusive line range. */
+export interface LineSpan {
+  start: number;
+  end: number;
+}
+
+/**
+ * One rule (function, method, procedure, …) the change touches. `reformatted` means only layout or comments changed:
+ * the logic is the same.
+ */
+export interface ChangedRule {
+  /** Qualified where the language has classes, e.g. `Invoice.total`. */
+  name: string;
+  change: 'added' | 'removed' | 'modified' | 'reformatted';
+  before?: LineSpan;
+  after?: LineSpan;
+  /** What the rule does, as deterministic pseudocode, before and after the change. */
+  beforePseudocode?: string;
+  afterPseudocode?: string;
+}
+
+/** Changed line ranges, in diff-hunk terms. */
+export interface HunkSpan {
+  oldStart: number;
+  oldLines: number;
+  newStart: number;
+  newLines: number;
+}
+
+export interface FileLogic {
+  language: LogicLanguage;
+  /** LogicDistillery's distiller version the facts come from. */
+  distiller: string;
+  rules: ChangedRule[];
+  /** Changes outside any rule (imports, fields, top-level statements). */
+  outsideRules: HunkSpan[];
 }
 
 export type ChangeScope =
@@ -245,6 +297,9 @@ export type HostMessage =
   | { type: 'file:image'; path: string; image: ImageDiff }
   | { type: 'file:diagnostics'; path: string; diagnostics: DiffDiagnostic[]; status?: DiagnosticsStatus }
   | { type: 'file:metrics'; path: string; metrics?: FileMetricsResult; status: MetricsStatus; note?: string }
+  | { type: 'file:logic'; path: string; logic?: FileLogic; status?: LogicStatus; note?: string }
+  /** Languages the user turned LogicDistillery on for (`prThis.logic.languages`). */
+  | { type: 'logic:config'; languages: LogicLanguage[] }
   | { type: 'ask:chunk'; id: string; text: string }
   | { type: 'ask:done'; id: string }
   | { type: 'ask:error'; id: string; message: string };
@@ -259,4 +314,6 @@ export type WebviewMessage =
   | { type: 'ask'; id: string; history: ChatTurn[]; question: string; path?: string }
   | { type: 'cancelAsk'; id: string }
   | { type: 'configureProvider' }
-  | { type: 'copyMarkdown' };
+  | { type: 'copyMarkdown' }
+  /** Open the `prThis.logic.languages` setting. */
+  | { type: 'openLogicSettings' };

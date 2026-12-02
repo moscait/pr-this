@@ -1,4 +1,4 @@
-import type { ChangeSession, ChatTurn, FileDetail, HostMessage, ImageDiff, Overview, ProviderInfo } from '../../src/shared/types';
+import type { ChangeSession, ChatTurn, FileDetail, HostMessage, ImageDiff, LogicLanguage, Overview, ProviderInfo } from '../../src/shared/types';
 
 export type Level = 0 | 1 | 2 | 3;
 export const LEVELS: { id: Level; label: string; hint: string }[] = [
@@ -31,6 +31,10 @@ export interface State {
   selectedFile?: string;
   componentFilter?: string;
   ask: AskState;
+  /** The user dismissed the hint to turn LogicDistillery on; it stays hidden for the life of the panel. */
+  logicHintDismissed?: boolean;
+  /** Languages LogicDistillery is turned on for; undefined until the host says. */
+  logicLanguages?: LogicLanguage[];
 }
 
 export const initialState: State = {
@@ -49,7 +53,8 @@ export type Action =
   | { type: 'setComponentFilter'; id?: string }
   | { type: 'askOpen'; open: boolean }
   | { type: 'askStart'; id: string; question: string }
-  | { type: 'askClear' };
+  | { type: 'askClear' }
+  | { type: 'dismissLogicHint' };
 
 export function reducer(s: State, a: Action): State {
   switch (a.type) {
@@ -98,6 +103,11 @@ export function reducer(s: State, a: Action): State {
       const files = s.session.files.map((f) => (f.path === a.path ? { ...f, metrics: a.metrics, metricsStatus: a.status, metricsNote: a.note } : f));
       return { ...s, session: { ...s.session, files } };
     }
+    case 'file:logic': {
+      if (!s.session) return s;
+      const files = s.session.files.map((f) => (f.path === a.path ? { ...f, logic: a.logic, logicStatus: a.status, logicNote: a.note } : f));
+      return { ...s, session: { ...s.session, files } };
+    }
     case 'zoom': {
       if (a.level === s.level && !a.file && a.component === undefined) return s;
       return {
@@ -108,6 +118,10 @@ export function reducer(s: State, a: Action): State {
         componentFilter: a.component === null ? undefined : (a.component ?? s.componentFilter),
       };
     }
+    case 'logic:config':
+      return { ...s, logicLanguages: a.languages };
+    case 'dismissLogicHint':
+      return { ...s, logicHintDismissed: true };
     case 'selectFile':
       return { ...s, selectedFile: a.path };
     case 'setComponentFilter':

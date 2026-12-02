@@ -3,6 +3,7 @@ import { useCallback, useEffect, useReducer, useRef } from 'react';
 import type { HostMessage } from '../../src/shared/types';
 import { initialState, reducer, LEVELS, type Level, type State } from './state';
 import { persisted, send } from './vscode';
+import { LogicStatusButton } from './components/Logic';
 import { ZoomRail } from './components/ZoomRail';
 import { OverviewLevel } from './components/OverviewLevel';
 import { ArchitectureLevel } from './components/ArchitectureLevel';
@@ -125,6 +126,7 @@ export function App() {
               <span className="provider-model">{p.model}</span>
             </button>
           )}
+          <LogicStatusButton state={state} />
           <button className="icon-btn" title="Copy summary as Markdown (for PR descriptions)" disabled={!o} onClick={() => send({ type: 'copyMarkdown' })}>
             <Icon.copy size={14} />
           </button>
