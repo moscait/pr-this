@@ -5,6 +5,7 @@ import type { ChangedRule, DiffFile, DiffHunk, FileLogic, LogicLanguage } from '
 export const LOGIC_LANGUAGE_LABELS: Record<LogicLanguage, string> = {
   java: 'Java',
   python: 'Python',
+  javascript: 'JavaScript',
   typescript: 'TypeScript',
   csharp: 'C#',
   tsql: 'T-SQL',
@@ -13,6 +14,10 @@ export const LOGIC_LANGUAGE_LABELS: Record<LogicLanguage, string> = {
 const EXTENSIONS: Record<string, LogicLanguage> = {
   java: 'java',
   py: 'python',
+  js: 'javascript',
+  mjs: 'javascript',
+  cjs: 'javascript',
+  jsx: 'javascript',
   ts: 'typescript',
   tsx: 'typescript',
   cs: 'csharp',

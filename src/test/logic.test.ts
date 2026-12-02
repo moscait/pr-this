@@ -81,7 +81,10 @@ test('logicLanguageOf maps the extensions LogicDistillery reads', () => {
   assert.equal(logicLanguageOf('types.d.ts'), undefined);
   assert.equal(logicLanguageOf('Program.cs'), 'csharp');
   assert.equal(logicLanguageOf('proc.sql'), 'tsql');
-  assert.equal(logicLanguageOf('a.js'), undefined);
+  assert.equal(logicLanguageOf('a.js'), 'javascript');
+  assert.equal(logicLanguageOf('lib/x.CJS'), 'javascript');
+  assert.equal(logicLanguageOf('App.jsx'), 'javascript');
+  assert.equal(logicLanguageOf('a.json'), undefined);
 });
 
 test('rulePseudocode drops the trailing newline and treats empty as absent', () => {
@@ -109,7 +112,7 @@ test('LogicModuleStore refuses a module that does not match its pin', async () =
     const bytes = LOGIC_FILES.loader.bytes;
     const fake = (async () => new Response(new Uint8Array(bytes))) as typeof fetch;
     await assert.rejects(new LogicModuleStore(dir, fake).load('loader'), (e: Error) => e instanceof LogicModuleError && /checksum/.test(e.message));
-    assert.equal(fs.existsSync(path.join(dir, 'v0.1.1', 'distiller.mjs')), false);
+    assert.equal(fs.existsSync(path.join(dir, 'v0.1.2', 'distiller.mjs')), false);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -309,4 +312,20 @@ test('hunkForRule finds the hunk on either side, including pure deletions', () =
   assert.equal(hunkForRule(file, { name: 'b', change: 'modified', before: { start: 18, end: 25 }, after: { start: 18, end: 22 } })?.index, 2);
   assert.equal(hunkForRule(file, { name: 'c', change: 'added', after: { start: 37, end: 40 } })?.index, 3);
   assert.equal(hunkForRule(file, { name: 'd', change: 'reformatted', before: { start: 60, end: 61 }, after: { start: 60, end: 61 } }), undefined);
+});
+
+test('WorkerDistiller: the real JavaScript module describes a CommonJS export', async () => {
+  const d = new WorkerDistiller(workerPath, new LogicModuleStore(moduleDir));
+  try {
+    const before = 'const RATE = 2;\nexports.lateFee = function lateFee(amount, days) {\n  return amount * RATE;\n};\n';
+    const after = 'const RATE = 2;\nexports.lateFee = function lateFee(amount, days = 0) {\n  if (days <= 5) return 0;\n  return amount * RATE;\n};\n';
+    const [a, b] = await Promise.all([d.distill('javascript', 'fees.cjs', before), d.distill('javascript', 'fees.cjs', after)]);
+    const r = toFileLogic('javascript', d.distillerVersion, await d.changedRules('javascript', a, b, [{ old_start: 2, old_lines: 2, new_start: 2, new_lines: 3 }]));
+    const fee = r.rules.find((x) => /lateFee$/.test(x.name));
+    assert.equal(fee?.change, 'modified');
+    assert.match(fee!.afterPseudocode!, /IF days <= 5 THEN\n\s+RETURN 0/);
+    assert.doesNotMatch(fee!.beforePseudocode!, /IF/);
+  } finally {
+    d.dispose();
+  }
 });

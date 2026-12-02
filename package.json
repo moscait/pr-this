@@ -454,6 +454,7 @@
             "enum": [
               "java",
               "python",
+              "javascript",
               "typescript",
               "csharp",
               "tsql"
@@ -461,6 +462,7 @@
             "enumDescriptions": [
               "Java (.java)",
               "Python (.py)",
+              "JavaScript (.js, .mjs, .cjs, .jsx)",
               "TypeScript (.ts, .tsx)",
               "C# (.cs)",
               "T-SQL (.sql)"

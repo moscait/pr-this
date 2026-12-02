@@ -131,7 +131,7 @@ export interface FileMetricsResult {
 }
 
 /** Languages LogicDistillery can describe (setting `prThis.logic.languages`). */
-export type LogicLanguage = 'java' | 'python' | 'typescript' | 'csharp' | 'tsql';
+export type LogicLanguage = 'java' | 'python' | 'javascript' | 'typescript' | 'csharp' | 'tsql';
 
 /**
  * `pending`: being distilled (the module may be downloading); `unavailable`: see `logicNote`; `off`: LogicDistillery

@@ -7,7 +7,7 @@ import { PinnedStore, type PinnedFile } from '../core/pinned';
 import type { LogicLanguage } from '../shared/types';
 
 /** The release the pins below come from. */
-export const LOGIC_RELEASE = '0.1.1';
+export const LOGIC_RELEASE = '0.1.2';
 /** What the release's modules report as `default_distiller_version`; results are cached per distiller version. */
 export const DISTILLER_VERSION = '1.4.0';
 /** The module ABI the loader and modules speak. */
@@ -24,14 +24,15 @@ const pin = (file: string, sha256: string, bytes: number): PinnedFile => ({ file
  */
 export const LOGIC_FILES: Record<LogicFileId, PinnedFile> = {
   loader: pin('distiller.mjs', '2003235603c543794322c28ede71ba9380bdcae86505003212e13dc07741ce46', 5417),
-  java: pin('logic-distillery-java.wasm', 'dea4a9e3fc94a6fafc8d35e8f510241a7f1ff096500f91a81e6598c3775e26ee', 1361803),
-  python: pin('logic-distillery-python.wasm', 'ac689e6a0f34abc27a364299278da4dd8cc24d460e3865f4eb72672be8272727', 1387935),
-  typescript: pin('logic-distillery-typescript.wasm', '98cd9b52ee9db2f31576729f7f2c77f0f67218367020802b9da03d28d9f0f08a', 3787706),
-  csharp: pin('logic-distillery-csharp.wasm', 'b3e75369396e334db6da3bf3e2d225b7403b300b7491ac789af348446409dcf7', 8262581),
-  tsql: pin('logic-distillery-tsql.wasm', 'bb16a1c7d77c0206fdb07b4ea0faa870d585b72d7ee913c8b1edf030894a87c6', 11315187),
+  java: pin('logic-distillery-java.wasm', '6b804f081dbe7e1538e9b5a61543d51005a6c2a1eb74d26d605f636aa543c0a2', 1361803),
+  python: pin('logic-distillery-python.wasm', '2f34fe95adea27f551da8f7b1771c9cc44d22200f430a0267246282b68e73874', 1387935),
+  javascript: pin('logic-distillery-javascript.wasm', 'b18d5c9d02f7469819779d7ccf364a2b037ddcd1f03b50cc9b14e54808941917', 1355620),
+  typescript: pin('logic-distillery-typescript.wasm', 'a32607b208d9b9e0ea7694cde763a9d684570a63f0785f74d172c72b4ec4499f', 3788788),
+  csharp: pin('logic-distillery-csharp.wasm', 'c45f5a34a126c865dc2ed5302e827ccf19551dbc712abafb9e75bfc357e491d5', 8262581),
+  tsql: pin('logic-distillery-tsql.wasm', 'b1be71e6bf214d6aac3ff91f7ca85b417c8243fc0474743fd73ca00eadb9e513', 11315203),
 };
 
-export const LOGIC_LANGUAGES: readonly LogicLanguage[] = ['java', 'python', 'typescript', 'csharp', 'tsql'];
+export const LOGIC_LANGUAGES: readonly LogicLanguage[] = ['java', 'python', 'javascript', 'typescript', 'csharp', 'tsql'];
 
 export { LOGIC_LANGUAGE_LABELS, logicLanguageOf } from '../shared/logic';
 
