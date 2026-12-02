@@ -4,6 +4,7 @@
 src/**
 webview-ui/**
 dist-test/**
+dist-test-worker/**
 node_modules/**
 **/*.map
 **/*.ts

@@ -2,20 +2,18 @@
 // A given file content always gives the same metrics, so a result is computed once per machine and reused by every
 // commit, branch comparison and (later) trend that contains that version of the file.
 
-import { createHash } from 'crypto';
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import { isSecretPath } from '../core/diff';
-import { EMPTY_TREE, git } from '../core/git';
+import { BlobTooLargeError, sessionSides, type Side } from '../core/sides';
 import type { ChangeSession, DiffFile, FileMetrics, FileMetricsResult, MetricsLanguage } from '../shared/types';
 import { MAX_MEASURE_BYTES, MetricsEngine, MetricsError } from './engine';
 import { GRAMMARS, GrammarError, LANGUAGE_LABELS, languageOf, type GrammarId } from './grammars';
 import { METRICS_VERSION } from './measure';
 
-/** The id git gives this content as a blob: the same as `git hash-object`, without starting a process. */
-export function gitBlobSha(content: Buffer): string {
-  return createHash('sha1').update(`blob ${content.length}\0`).update(content).digest('hex');
-}
+export { gitBlobSha } from '../core/sides';
+
+const TOO_LARGE = 'The file is too large to measure (over 1 MB).';
 
 const MEMORY_LIMIT = 2000;
 
@@ -69,20 +67,6 @@ export function metricsApply(f: DiffFile, enabled: ReadonlySet<MetricsLanguage>)
   return !!lang && enabled.has(lang.language) && !f.binary && !isSecretPath(f.path) && !(f.oldPath && isSecretPath(f.oldPath));
 }
 
-/** Blob ids of `paths` at `ref`, in one git call; paths missing at that ref are left out. */
-async function blobsAt(root: string, ref: string, paths: string[]): Promise<Map<string, string>> {
-  const out = new Map<string, string>();
-  if (!paths.length || ref === EMPTY_TREE) return out;
-  const list = await git(root, ['--literal-pathspecs', 'ls-tree', '-z', ref, '--', ...paths]);
-  for (const entry of list.split('\0')) {
-    const m = /^\d+ blob ([0-9a-f]{40,64})\t(.*)$/s.exec(entry);
-    if (m) out.set(m[2], m[1]);
-  }
-  return out;
-}
-
-type Side = { sha: string; read: () => Promise<Buffer> } | { missing: true } | { error: string };
-
 export interface MeasureOptions {
   enabled: ReadonlySet<MetricsLanguage>;
   /** Called whenever a file's `metrics`, `metricsStatus` or `metricsNote` changes. */
@@ -113,19 +97,13 @@ export class SessionMetrics {
       opts.onChange(f);
     }
 
-    const root = session.repoRoot;
-    const beforePaths = files.filter((f) => f.status !== 'added').map((f) => f.oldPath ?? f.path);
-    const afterPaths = files.filter((f) => f.status !== 'deleted').map((f) => f.path);
-    let before: Map<string, string>;
-    let after = new Map<string, string>();
+    let sides: Map<DiffFile, { before: Side; after: Side }>;
     try {
-      before = await blobsAt(root, session.leftRef, beforePaths);
-      if (session.rightRef) after = await blobsAt(root, session.rightRef, afterPaths);
+      sides = await sessionSides(session, files, MAX_MEASURE_BYTES);
     } catch (e) {
       for (const f of files) this.fail(f, `Couldn't read the file versions from git: ${(e as Error).message}`, opts);
       return;
     }
-    const fromGit = (sha: string): Side => ({ sha, read: () => readBlob(root, sha) });
 
     // A grammar that failed to download fails every file in its language the same way: try it once per run.
     const failedGrammars = new Map<GrammarId, string>();
@@ -137,20 +115,11 @@ export class SessionMetrics {
         this.fail(f, failed, opts);
         continue;
       }
-      const beforeSide: Side =
-        f.status === 'added' ? { missing: true } : before.has(f.oldPath ?? f.path) ? fromGit(before.get(f.oldPath ?? f.path)!) : { missing: true };
-      const afterSide: Side =
-        f.status === 'deleted'
-          ? { missing: true }
-          : session.rightRef
-            ? after.has(f.path)
-              ? fromGit(after.get(f.path)!)
-              : { missing: true }
-            : await workingSide(root, f.path);
+      const { before: beforeSide, after: afterSide } = sides.get(f)!;
       try {
         const result: FileMetricsResult = { language: lang.language };
         for (const [key, side] of [['before', beforeSide], ['after', afterSide]] as const) {
-          if ('error' in side) throw new MetricsError(side.error);
+          if ('tooLarge' in side) throw new MetricsError(TOO_LARGE);
           if ('missing' in side) continue;
           let m = await this.cache.get(lang.grammar, side.sha);
           if (!m) {
@@ -163,7 +132,8 @@ export class SessionMetrics {
         f.metricsStatus = 'ready';
         f.metricsNote = undefined;
         opts.onChange(f);
-      } catch (e) {
+      } catch (err) {
+        const e = err instanceof BlobTooLargeError ? new MetricsError(TOO_LARGE) : err;
         const message =
           e instanceof GrammarError
             ? `${LANGUAGE_LABELS[lang.language]} parser unavailable: ${e.message}`
@@ -181,25 +151,5 @@ export class SessionMetrics {
     f.metricsStatus = 'unavailable';
     f.metricsNote = note;
     opts.onChange(f);
-  }
-}
-
-async function readBlob(root: string, sha: string): Promise<Buffer> {
-  const size = Number((await git(root, ['cat-file', '-s', sha])).trim());
-  if (size > MAX_MEASURE_BYTES) throw new MetricsError('The file is too large to measure (over 1 MB).');
-  return Buffer.from(await git(root, ['cat-file', 'blob', sha]), 'utf8');
-}
-
-/** The working-tree side: the file on disk now. Symlinks are not followed. */
-async function workingSide(root: string, rel: string): Promise<Side> {
-  const full = path.join(root, rel);
-  try {
-    const st = await fs.lstat(full);
-    if (st.isSymbolicLink() || !st.isFile()) return { missing: true };
-    if (st.size > MAX_MEASURE_BYTES) return { error: 'The file is too large to measure (over 1 MB).' };
-    const content = await fs.readFile(full);
-    return { sha: gitBlobSha(content), read: async () => content };
-  } catch {
-    return { missing: true };
   }
 }

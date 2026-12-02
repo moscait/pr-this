@@ -1,21 +1,15 @@
 // Tree-sitter grammars for code metrics, downloaded on first use and verified against pinned checksums.
 // The extension ships without them so it stays small; nothing is downloaded until the user turns a language on.
 
-import { createHash } from 'crypto';
-import * as fs from 'fs/promises';
 import * as path from 'path';
+import { PinnedStore, type PinnedFile } from '../core/pinned';
 import type { MetricsLanguage } from '../shared/types';
 
 export type GrammarId = 'java' | 'javascript' | 'typescript' | 'tsx' | 'c_sharp';
 
-export interface GrammarSource {
+export interface GrammarSource extends PinnedFile {
   /** Grammar release the file comes from. */
   version: string;
-  /** File name in the release and in the cache. */
-  file: string;
-  url: string;
-  sha256: string;
-  bytes: number;
 }
 
 const release = (repo: string, version: string, file: string) =>
@@ -91,74 +85,14 @@ export function languageOf(filePath: string): { language: MetricsLanguage; gramm
   return EXTENSIONS[path.posix.extname(lower)];
 }
 
-const sha256 = (buf: Uint8Array) => createHash('sha256').update(buf).digest('hex');
-
 export class GrammarError extends Error {}
 
 /**
  * Downloads grammars into `dir` once and hands out their bytes. A cached file is checked against its checksum each
  * time it is loaded, so a damaged or replaced file is downloaded again instead of being run.
  */
-export class GrammarStore {
-  private inflight = new Map<GrammarId, Promise<Uint8Array>>();
-
-  constructor(
-    private readonly dir: string,
-    private readonly fetchImpl: typeof fetch = fetch,
-  ) {}
-
-  /** The grammar's bytes, downloading it if it is not cached yet. */
-  load(id: GrammarId): Promise<Uint8Array> {
-    let p = this.inflight.get(id);
-    if (!p) {
-      p = this.loadOnce(id).finally(() => this.inflight.delete(id));
-      this.inflight.set(id, p);
-    }
-    return p;
-  }
-
-  /** True when the grammar is already downloaded (it is not verified here). */
-  async cached(id: GrammarId): Promise<boolean> {
-    try {
-      await fs.access(path.join(this.dir, GRAMMARS[id].file));
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  private async loadOnce(id: GrammarId): Promise<Uint8Array> {
-    const src = GRAMMARS[id];
-    const file = path.join(this.dir, src.file);
-    try {
-      const buf = new Uint8Array(await fs.readFile(file));
-      if (sha256(buf) === src.sha256) return buf;
-      await fs.rm(file, { force: true });
-    } catch {
-      /* not cached yet */
-    }
-    const buf = await this.download(src);
-    await fs.mkdir(this.dir, { recursive: true });
-    const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
-    await fs.writeFile(tmp, buf);
-    await fs.rename(tmp, file);
-    return buf;
-  }
-
-  private async download(src: GrammarSource): Promise<Uint8Array> {
-    let res: Response;
-    try {
-      res = await this.fetchImpl(src.url, { signal: AbortSignal.timeout(60_000) });
-    } catch (e) {
-      throw new GrammarError(`Couldn't download the parser (${(e as Error).message}). Check your network connection.`);
-    }
-    if (!res.ok) throw new GrammarError(`Couldn't download the parser: the server returned ${res.status}.`);
-    const declared = Number(res.headers.get('content-length'));
-    if (declared && declared !== src.bytes) throw new GrammarError('The downloaded parser is not the expected size, so it was not used.');
-    const buf = new Uint8Array(await res.arrayBuffer());
-    if (buf.length !== src.bytes || sha256(buf) !== src.sha256) {
-      throw new GrammarError("The downloaded parser doesn't match its pinned checksum, so it was not used.");
-    }
-    return buf;
+export class GrammarStore extends PinnedStore<GrammarId> {
+  constructor(dir: string, fetchImpl: typeof fetch = fetch) {
+    super(dir, GRAMMARS, 'parser', (message) => new GrammarError(message), fetchImpl);
   }
 }
