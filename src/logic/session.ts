@@ -8,7 +8,8 @@ import { BlobTooLargeError, sessionSides, type Side } from '../core/sides';
 import { decodeTextBuffer } from '../core/utf16';
 import type { ChangeSession, ChangedRule, DiffFile, FileLogic, LogicLanguage } from '../shared/types';
 import type { LogicDistiller } from './client';
-import { LOGIC_LANGUAGE_LABELS, LogicModuleError, logicLanguageOf } from './modules';
+import { formatBytes } from '../shared/format';
+import { LOGIC_FILES, LOGIC_LANGUAGE_LABELS, LogicModuleError, logicLanguageOf } from './modules';
 import type { LdChangedRules, LdSpan } from './protocol';
 
 /** Files larger than this are not distilled. */
@@ -61,17 +62,20 @@ export class RuleIrCache {
   }
 }
 
-/** True when logic facts apply: text in a language the user turned on, and a file that may be sent to the AI. */
-export function logicApplies(f: DiffFile, enabled: ReadonlySet<LogicLanguage>): boolean {
-  const lang = logicLanguageOf(f.path);
+/** True when LogicDistillery could describe the file: text in a language it reads, and a file that may be sent to the AI. */
+export function logicEligible(f: DiffFile): boolean {
   return (
-    !!lang &&
-    enabled.has(lang) &&
+    !!logicLanguageOf(f.path) &&
     (!f.binary || !!f.encoding) &&
     !f.excluded &&
     !isSecretPath(f.path) &&
     !(f.oldPath && isSecretPath(f.oldPath))
   );
+}
+
+/** True when logic facts apply: an eligible file in a language the user turned on. */
+export function logicApplies(f: DiffFile, enabled: ReadonlySet<LogicLanguage>): boolean {
+  return logicEligible(f) && enabled.has(logicLanguageOf(f.path)!);
 }
 
 /** One rule's pseudocode, without the newline LogicDistillery ends every line with. */
@@ -116,14 +120,21 @@ export class SessionLogic {
   async distill(session: ChangeSession, opts: DistillOptions): Promise<void> {
     const files = session.files.filter((f) => logicApplies(f, opts.enabled));
     for (const f of session.files) {
-      if (files.includes(f) || !f.logicStatus) continue;
-      f.logic = f.logicStatus = f.logicNote = undefined;
+      if (files.includes(f)) continue;
+      // `off` lets the UI suggest turning the language on; files LogicDistillery can't describe show nothing.
+      const status = logicEligible(f) ? 'off' : undefined;
+      if (f.logicStatus === status) continue;
+      f.logic = f.logicNote = undefined;
+      f.logicStatus = status;
       opts.onChange(f);
     }
     if (!files.length) return;
     for (const f of files) {
       f.logicStatus = 'pending';
-      f.logicNote = (await this.distiller.isDownloaded(logicLanguageOf(f.path)!)) ? undefined : 'Downloading LogicDistillery…';
+      const lang = logicLanguageOf(f.path)!;
+      f.logicNote = (await this.distiller.isDownloaded(lang))
+        ? undefined
+        : `Downloading the ${LOGIC_LANGUAGE_LABELS[lang]} LogicDistillery module (${formatBytes(LOGIC_FILES[lang].bytes)})…`;
       opts.onChange(f);
     }
 

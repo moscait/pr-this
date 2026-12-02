@@ -7,6 +7,7 @@ import { Icon } from './Icons';
 import { inline } from './Markdown';
 import { DiagnosticPills, shownDiagnostics } from './Diagnostics';
 import { MetricsBadge } from './Metrics';
+import { LogicBadge } from './Logic';
 
 type GroupBy = 'component' | 'folder' | 'none';
 
@@ -108,6 +109,7 @@ export function FilesLevel({ state, dispatch }: { state: State; dispatch: Dispat
                     <DiffBar add={f.additions} del={f.deletions} />
                     <DiagnosticPills diagnostics={shownDiagnostics(f)} />
                     <MetricsBadge file={f} />
+                    <LogicBadge file={f} />
                     <span className="hunks muted small">
                       {f.hunks.length} hunk{f.hunks.length === 1 ? '' : 's'}
                     </span>

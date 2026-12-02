@@ -13,6 +13,7 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
     case 'regenerate':
     case 'configureProvider':
     case 'copyMarkdown':
+    case 'openLogicSettings':
       return { type: m.type };
     case 'explainFile':
       if (typeof m.path !== 'string' || !m.path || m.path.length > MAX_PATH_CHARS) return undefined;

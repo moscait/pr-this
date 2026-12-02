@@ -251,6 +251,9 @@ export class LensPanel {
           if (!this.overview) void this.runOverview(false);
         }
         break;
+      case 'openLogicSettings':
+        await vscode.commands.executeCommand('workbench.action.openSettings', 'prThis.logic.languages');
+        break;
       case 'copyMarkdown':
         if (this.overview) {
           await vscode.env.clipboard.writeText(overviewToMarkdown(this.session, this.overview));

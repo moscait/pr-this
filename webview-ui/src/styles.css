@@ -358,7 +358,8 @@ button.crumb:hover { background: var(--card-hover); color: var(--fg); }
 .file-card:hover .zoom-arrow { opacity: 1; transform: none; }
 .file-card-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .file-card-summary { font-size: 12.5px; color: color-mix(in srgb, var(--fg) 85%, var(--bg)); min-height: 2.6em; }
-.file-card-foot { display: flex; align-items: center; gap: 10px; }
+.file-card-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.file-card-foot .hunks { white-space: nowrap; }
 .zoom-arrow { margin-left: auto; color: var(--accent); opacity: 0; transform: translateX(-4px); transition: all 0.15s; }
 .st-border-added { --st: var(--c-add); }
 .st-border-modified { --st: var(--c-mod); }
@@ -571,3 +572,29 @@ button.crumb:hover { background: var(--card-hover); color: var(--fg); }
 .fn-kind.removed { color: var(--c-del); border-color: color-mix(in srgb, var(--c-del) 45%, transparent); }
 .fn-kind.over { color: var(--c-risk); border-color: color-mix(in srgb, var(--c-risk) 45%, transparent); }
 .mono { font-family: var(--mono); }
+
+/* Logic facts (LogicDistillery): neutral, labeled, and kept apart from the AI's text. */
+.logic-pill { display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; color: var(--muted); border: 1px dashed var(--border); white-space: nowrap; }
+.logic-pill.cosmetic { color: var(--c-info); border-color: color-mix(in srgb, var(--c-info) 45%, transparent); background: color-mix(in srgb, var(--c-info) 10%, transparent); }
+.logic-card { margin-bottom: 16px; border-style: dashed; }
+.ld-tag { margin-left: 6px; padding: 0 6px; border-radius: 999px; border: 1px solid var(--border); font-size: 10px; letter-spacing: 0.02em; text-transform: none; font-weight: 500; }
+.logic-cosmetic { margin: 0 0 10px; color: var(--c-info); }
+.rule-list { list-style: none; margin: 0; padding: 0; }
+.rule-row { padding: 6px 0; border-bottom: 1px solid color-mix(in srgb, var(--border) 50%, transparent); }
+.rule-row:last-child { border-bottom: 0; }
+.rule-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.rule-head .rule-toggle { margin-left: auto; padding: 1px 8px; font-size: 11px; }
+.logic-card .link, .logic-hint .link { background: none; border: 0; padding: 0; color: var(--link); cursor: pointer; font: inherit; text-align: left; }
+.logic-card .link:hover, .logic-hint .link:hover { text-decoration: underline; }
+.rule-removed .rule-name { text-decoration: line-through; }
+.fn-kind.modified { color: var(--c-mod); border-color: color-mix(in srgb, var(--c-mod) 45%, transparent); }
+.fn-kind.reformatted { color: var(--c-info); border-color: color-mix(in srgb, var(--c-info) 45%, transparent); }
+.pseudo-grid { display: grid; gap: 8px; margin-top: 8px; }
+.pseudo-grid.two-col { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+.pseudo-label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin-bottom: 3px; }
+.pseudo { margin: 0; padding: 8px 10px; border-radius: 6px; background: var(--vscode-textCodeBlock-background, var(--card-hover)); font-family: var(--mono); font-size: 12px; line-height: 1.45; overflow-x: auto; white-space: pre; }
+.pseudo-before .pseudo { border-left: 3px solid color-mix(in srgb, var(--c-del) 55%, transparent); }
+.pseudo-after .pseudo { border-left: 3px solid color-mix(in srgb, var(--c-add) 55%, transparent); }
+.logic-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.nav-spinner.inline { display: inline-block; vertical-align: -1px; margin-right: 4px; }
+.hunk { scroll-margin-top: 12px; }

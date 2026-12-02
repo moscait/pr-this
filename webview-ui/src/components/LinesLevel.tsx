@@ -9,6 +9,7 @@ import { Markdown, inline } from './Markdown';
 import { send } from '../vscode';
 import { DiagnosticPills, describeCounts, countDiagnostics, shownDiagnostics, statusText } from './Diagnostics';
 import { FileMetricsPanel, MetricsBadge } from './Metrics';
+import { FileLogicPanel, LogicBadge } from './Logic';
 
 const MAX_LINES_PER_HUNK = 400;
 
@@ -91,6 +92,7 @@ export function LinesLevel({ state, dispatch }: { state: State; dispatch: Dispat
                 )}
                 <DiagnosticPills diagnostics={shownDiagnostics(file)} />
                 <MetricsBadge file={file} />
+                <LogicBadge file={file} />
               </div>
               <div className="file-head-actions">
                 <button className={`btn ghost ${notes ? 'on' : ''}`} onClick={() => setNotes(!notes)} title="Toggle AI notes">
@@ -109,6 +111,7 @@ export function LinesLevel({ state, dispatch }: { state: State; dispatch: Dispat
             {file.oldPath && <div className="rename-note muted small">Renamed from {file.oldPath}</div>}
             {statusText(file) && <div className={`diag-status-note muted small ${file.diagnosticsStatus}`}>{statusText(file)}</div>}
             <FileMetricsPanel file={file} />
+            <FileLogicPanel file={file} state={state} dispatch={dispatch} />
 
             <section className="narrative card">
               {d ? (
@@ -208,7 +211,7 @@ function Hunk({ file, hunk, note, showNote, pending }: { file: DiffFile; hunk: D
   const [expanded, setExpanded] = useState(false);
   const lines = expanded ? hunk.lines : hunk.lines.slice(0, MAX_LINES_PER_HUNK);
   return (
-    <section className="hunk">
+    <section className="hunk" id={`hunk-${hunk.index}`}>
       <AnimatePresence initial={false}>
         {showNote && (note || pending) && (
           <motion.div

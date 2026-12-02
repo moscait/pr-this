@@ -133,8 +133,11 @@ export interface FileMetricsResult {
 /** Languages LogicDistillery can describe (setting `prThis.logic.languages`). */
 export type LogicLanguage = 'java' | 'python' | 'typescript' | 'csharp' | 'tsql';
 
-/** `pending`: being distilled (the module may be downloading); `unavailable`: see `logicNote`. */
-export type LogicStatus = 'pending' | 'ready' | 'unavailable';
+/**
+ * `pending`: being distilled (the module may be downloading); `unavailable`: see `logicNote`; `off`: LogicDistillery
+ * reads the file's language, but the user hasn't turned it on.
+ */
+export type LogicStatus = 'pending' | 'ready' | 'unavailable' | 'off';
 
 /** 1-based, inclusive line range. */
 export interface LineSpan {
@@ -309,4 +312,6 @@ export type WebviewMessage =
   | { type: 'ask'; id: string; history: ChatTurn[]; question: string; path?: string }
   | { type: 'cancelAsk'; id: string }
   | { type: 'configureProvider' }
-  | { type: 'copyMarkdown' };
+  | { type: 'copyMarkdown' }
+  /** Open the `prThis.logic.languages` setting. */
+  | { type: 'openLogicSettings' };

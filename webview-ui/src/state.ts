@@ -31,6 +31,8 @@ export interface State {
   selectedFile?: string;
   componentFilter?: string;
   ask: AskState;
+  /** The user dismissed the hint to turn LogicDistillery on; it stays hidden for the life of the panel. */
+  logicHintDismissed?: boolean;
 }
 
 export const initialState: State = {
@@ -49,7 +51,8 @@ export type Action =
   | { type: 'setComponentFilter'; id?: string }
   | { type: 'askOpen'; open: boolean }
   | { type: 'askStart'; id: string; question: string }
-  | { type: 'askClear' };
+  | { type: 'askClear' }
+  | { type: 'dismissLogicHint' };
 
 export function reducer(s: State, a: Action): State {
   switch (a.type) {
@@ -113,6 +116,8 @@ export function reducer(s: State, a: Action): State {
         componentFilter: a.component === null ? undefined : (a.component ?? s.componentFilter),
       };
     }
+    case 'dismissLogicHint':
+      return { ...s, logicHintDismissed: true };
     case 'selectFile':
       return { ...s, selectedFile: a.path };
     case 'setComponentFilter':

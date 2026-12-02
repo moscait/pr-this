@@ -33,28 +33,7 @@ export const LOGIC_FILES: Record<LogicFileId, PinnedFile> = {
 
 export const LOGIC_LANGUAGES: readonly LogicLanguage[] = ['java', 'python', 'typescript', 'csharp', 'tsql'];
 
-export const LOGIC_LANGUAGE_LABELS: Record<LogicLanguage, string> = {
-  java: 'Java',
-  python: 'Python',
-  typescript: 'TypeScript',
-  csharp: 'C#',
-  tsql: 'T-SQL',
-};
-
-const EXTENSIONS: Record<string, LogicLanguage> = {
-  '.java': 'java',
-  '.py': 'python',
-  '.ts': 'typescript',
-  '.tsx': 'typescript',
-  '.cs': 'csharp',
-  '.sql': 'tsql',
-};
-
-/** The LogicDistillery language for a file path, if any module reads it. */
-export function logicLanguageOf(p: string): LogicLanguage | undefined {
-  if (p.endsWith('.d.ts')) return undefined;
-  return EXTENSIONS[path.extname(p).toLowerCase()];
-}
+export { LOGIC_LANGUAGE_LABELS, logicLanguageOf } from '../shared/logic';
 
 export class LogicError extends Error {}
 

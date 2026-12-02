@@ -155,8 +155,8 @@ test('SessionLogic: both sides of a commit, hunks, renames, files it skips, and 
     assert.ok(fake.distilled.some((d) => d.filePath === 'old.py') && fake.distilled.some((d) => d.filePath === 'renamed.py'));
     assert.equal(byPath.get('New.java')!.logic?.rules[0].change, 'added');
     assert.equal(byPath.get('Gone.cs')!.logic?.rules[0].change, 'removed');
-    // TypeScript was not turned on, and a secrets file is never distilled.
-    assert.equal(byPath.get('app.ts')!.logicStatus, undefined);
+    // TypeScript was not turned on (the UI may suggest it), and a secrets file is never distilled.
+    assert.equal(byPath.get('app.ts')!.logicStatus, 'off');
     assert.equal(byPath.get('.env.sql')!.logicStatus, undefined);
     assert.ok(!fake.distilled.some((d) => d.filePath === '.env.sql'));
     assert.ok(changes.includes('Calc.java:pending') && changes.includes('Calc.java:ready'));
@@ -171,7 +171,8 @@ test('SessionLogic: both sides of a commit, hunks, renames, files it skips, and 
     const again = await commitSession(dir, 'HEAD', []);
     await distilled(again, ['java', 'python'], logic);
     const { byPath: off } = await distilled(again, ['python'], logic);
-    assert.equal(off.get('Calc.java')!.logicStatus, undefined);
+    assert.equal(off.get('Calc.java')!.logicStatus, 'off');
+    assert.equal(off.get('Calc.java')!.logic, undefined);
     assert.equal(off.get('renamed.py')!.logicStatus, 'ready');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -272,4 +273,40 @@ test('WorkerDistiller: a request that takes too long is stopped with a reason', 
   } finally {
     ok.dispose();
   }
+});
+
+// ---------------------------------------------------------------------------
+// Shared helpers used by the webview
+
+import { hunkForRule, isCosmetic, logicPillText } from '../shared/logic';
+import type { ChangedRule, FileLogic } from '../shared/types';
+
+const fl = (rules: Partial<ChangedRule>[], outside = 0): FileLogic => ({
+  language: 'java',
+  distiller: '1.4.0',
+  rules: rules.map((r, i) => ({ name: `r${i}`, change: 'modified', ...r })),
+  outsideRules: Array.from({ length: outside }, () => ({ oldStart: 1, oldLines: 1, newStart: 1, newLines: 1 })),
+});
+
+test('logicPillText and isCosmetic', () => {
+  assert.equal(logicPillText(fl([{}, { change: 'added' }, { change: 'reformatted' }])), '2 rules changed · 1 reformatted');
+  assert.equal(logicPillText(fl([{}])), '1 rule changed');
+  assert.equal(logicPillText(fl([{ change: 'reformatted' }, { change: 'reformatted' }])), 'Cosmetic');
+  assert.equal(isCosmetic(fl([{ change: 'reformatted' }])), true);
+  // An import or field change outside every rule is not cosmetic.
+  assert.equal(isCosmetic(fl([{ change: 'reformatted' }], 1)), false);
+  assert.equal(logicPillText(fl([{ change: 'reformatted' }], 1)), '1 reformatted');
+  assert.equal(logicPillText(fl([], 2)), 'Outside rules only');
+  assert.equal(logicPillText(fl([])), 'No rules changed');
+});
+
+test('hunkForRule finds the hunk on either side, including pure deletions', () => {
+  const h = (index: number, oldStart: number, oldLines: number, newStart: number, newLines: number) =>
+    ({ index, header: '', oldStart, oldLines, newStart, newLines, lines: [] });
+  const file = { hunks: [h(1, 3, 2, 3, 2), h(2, 20, 3, 20, 0), h(3, 40, 0, 37, 4)] };
+  assert.equal(hunkForRule(file, { name: 'a', change: 'modified', before: { start: 2, end: 5 }, after: { start: 2, end: 5 } })?.index, 1);
+  // Lines only deleted from the rule: the new side has no lines in that hunk.
+  assert.equal(hunkForRule(file, { name: 'b', change: 'modified', before: { start: 18, end: 25 }, after: { start: 18, end: 22 } })?.index, 2);
+  assert.equal(hunkForRule(file, { name: 'c', change: 'added', after: { start: 37, end: 40 } })?.index, 3);
+  assert.equal(hunkForRule(file, { name: 'd', change: 'reformatted', before: { start: 60, end: 61 }, after: { start: 60, end: 61 } }), undefined);
 });
