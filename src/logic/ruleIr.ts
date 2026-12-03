@@ -56,14 +56,6 @@ export class RuleIrCache {
 /** The file's content isn't text, so it can't be distilled. */
 export class NotTextError extends Error {}
 
-/**
- * The path LogicDistillery is told. Its TypeScript module picks a grammar by extension and refuses `.mts` and `.cts`,
- * which use the same grammar as `.ts`.
- */
-export function distillPath(filePath: string): string {
-  return filePath.replace(/\.[cm]ts$/i, '.ts');
-}
-
 /** Rejects when `signal` aborts, without cancelling `p`: another pass may still be waiting for it. */
 function abortable<T>(p: Promise<T>, signal?: AbortSignal): Promise<T> {
   if (!signal) return p;
@@ -101,7 +93,7 @@ export class RuleIrSource {
       p = (async () => {
         const text = decodeTextBuffer(await read());
         if (!text) throw new NotTextError("The file isn't readable text.");
-        const out = await this.distiller.distill(language, distillPath(filePath), text.text);
+        const out = await this.distiller.distill(language, filePath, text.text);
         await this.cache.set(version, language, sha, out);
         return out;
       })().finally(() => this.inflight.delete(key));
