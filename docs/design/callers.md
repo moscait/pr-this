@@ -12,6 +12,7 @@ of the [LogicDistillery integration](logic-distillery.md#phased-plan).
 | Callers pass: distill candidates, `callers` per rule | Released (1.0.0) | `findCallers`, run by `SessionLogic.distill` when the Change Lens asks; a new worker op `callers` |
 | Rule cards show callers (Lines) | Released (1.0.0) | `CallersRow` in `Logic.tsx`; links open the caller at that side of the change |
 | File and Ask prompts include callers | Released (1.0.0) | In `logicFacts`, so the overview's stand-in rules carry them too |
+| Supertypes followed, so inherited calls resolve | Built | `filesDeclaring`, `typeNames` in `src/logic/callers.ts`; see [Supertypes](#supertypes) |
 | LogicDistillery: `callers` for several names at once | Not started | Optional; see [Asks of LogicDistillery](#asks-of-logicdistillery) |
 
 ## Summary
@@ -88,7 +89,26 @@ git grep -l -w -F -e lateFee -e waive -- '*.java'                # uncommitted c
 
 What this misses: a call through a subtype whose file doesn't mention the name (`class Late extends Fees {}` and a call
 `late.lateFee()`), where the resolver needs `Late`'s supertypes. That call comes back `external`, so the caller is
-missed. This is rare, and the UI never says "no callers".
+missed. LogicDistillery measured this against a full scan, and it isn't rare: on ion-java the name search found 75.7%
+of the callers (97.4% on schemaspy, 94.5% on restate-sdk-dotnet). So the search also follows supertypes; see
+[Supertypes](#supertypes).
+
+### Supertypes
+
+Added in 1.1, following LogicDistillery's measurement (its ROADMAP, "Callers of changed rules in pr-this"):
+
+- From the RuleIR of the files found by name, collect the supertypes their types extend or implement
+  (`types.types[].supertypes`) that no file in the set declares.
+- Find the files that declare them with `git grep -E` for `class|interface|enum|record` (Java) or
+  `class|interface|struct|record` (C#) followed by the name, in the same tree. Names must be plain identifiers.
+- Distill those files through the same cache and repeat, up to four levels, so `Foo extends Mid extends Base` is
+  followed.
+- At most 100 extra files per side of a change. Excluded and secret files are skipped as before.
+- The card and the prompt say how many files were searched this way ("in 2 files that mention `fee` and 1 that
+  declares a supertype").
+
+LogicDistillery's measurement for this step: 97.6% (schemaspy), 99.6% (ion-java), 97.0% (restate), at a median of 4, 11
+and 5 files.
 
 ### Cost limits
 

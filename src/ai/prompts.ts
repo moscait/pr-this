@@ -330,7 +330,9 @@ const PROMPT_CALLERS = 10;
 function callersLine(r: ChangedRule): string | undefined {
   const c = r.callers;
   if (!c) return undefined;
-  const scope = c.searched < c.mentioned ? `searched ${c.searched} of ${c.mentioned} files that mention its name` : `in ${c.searched} ${c.searched === 1 ? 'file' : 'files'} that mention its name`;
+  const related = c.related ? ` and ${c.related} that ${c.related === 1 ? 'declares a supertype' : 'declare supertypes'}` : '';
+  const scope =
+    (c.searched < c.mentioned ? `searched ${c.searched} of ${c.mentioned} files that mention its name` : `in ${c.searched} ${c.searched === 1 ? 'file' : 'files'} that mention its name`) + related;
   const when = c.side === 'before' ? ' (before this change)' : '';
   if (!c.callers.length) return `  called by${when}: none found ${scope}`;
   const shown = c.callers.slice(0, PROMPT_CALLERS).map((x) => `${x.name} (${x.path}:${x.line}${x.via ? `, via ${x.via}` : ''})`);

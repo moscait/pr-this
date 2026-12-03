@@ -186,6 +186,8 @@ export interface RuleCallers {
   searched: number;
   /** Files that mention the name; more than `searched` when the limit cut the search. */
   mentioned: number;
+  /** Files also searched because they declare a supertype of a type in the search (they needn't mention the name). */
+  related?: number;
 }
 
 /** Changed line ranges, in diff-hunk terms. */
