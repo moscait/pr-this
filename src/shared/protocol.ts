@@ -1,4 +1,5 @@
 import type { ChatTurn, WebviewMessage } from './types';
+import { isLogicLanguage } from './logic';
 
 const MAX_ASK_TURNS = 20;
 const MAX_ASK_CHARS = 20000;
@@ -54,6 +55,12 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
     case 'cancelAsk':
       if (typeof m.id !== 'string' || !m.id || m.id.length > 128) return undefined;
       return { type: 'cancelAsk', id: m.id };
+    case 'logic:enable':
+    case 'logic:dismiss': {
+      if (!Array.isArray(m.languages) || !m.languages.length || m.languages.length > 16) return undefined;
+      if (!m.languages.every(isLogicLanguage)) return undefined;
+      return { type: m.type, languages: [...new Set(m.languages)] };
+    }
     default:
       return undefined;
   }

@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
-import type { LogicLanguage } from './shared/types';
+import type { LogicLanguage, LogicSuggest } from './shared/types';
 import { WorkerDistiller } from './logic/client';
-import { LogicModuleStore, pickLanguages } from './logic/modules';
+import { LOGIC_FILES, LOGIC_LANGUAGES, LogicModuleStore, pickLanguages } from './logic/modules';
 import { RuleIrCache, RuleIrSource } from './logic/ruleIr';
 import { SessionLogic } from './logic/session';
 import { SessionMetrics } from './metrics/session';
@@ -20,6 +20,34 @@ export function enabledLanguages(): Set<LogicLanguage> {
   if (now !== undefined) return new Set(pickLanguages(now));
   // Not moved yet (or moving failed): what the two old settings turned on.
   return new Set(pickLanguages(...OLD_SETTINGS.map((k) => c.inspect<unknown>(k)?.globalValue)));
+}
+
+/** Turns LogicDistillery on for `languages` as well as those already on, in the user settings. */
+export async function enableLanguages(languages: readonly LogicLanguage[]): Promise<void> {
+  const next = pickLanguages([...enabledLanguages(), ...languages]);
+  await vscode.workspace.getConfiguration('prThis').update(newKey, next, vscode.ConfigurationTarget.Global);
+}
+
+/** Languages the user asked never to be suggested again; kept per computer (global state that isn't synced). */
+const DISMISSED_KEY = 'prThis.logicSuggest.dismissed';
+
+export async function dismissSuggestions(ctx: vscode.ExtensionContext, languages: readonly LogicLanguage[]): Promise<void> {
+  await ctx.globalState.update(DISMISSED_KEY, pickLanguages([...dismissedSuggestions(ctx), ...languages]));
+}
+
+function dismissedSuggestions(ctx: vscode.ExtensionContext): LogicLanguage[] {
+  return pickLanguages(ctx.globalState.get<unknown>(DISMISSED_KEY));
+}
+
+/** What the Change Lens's banner may suggest turning on. PR This only runs in trusted workspaces. */
+export async function logicSuggest(ctx: vscode.ExtensionContext, isDownloaded: (l: LogicLanguage) => Promise<boolean>): Promise<LogicSuggest> {
+  const downloadBytes: LogicSuggest['downloadBytes'] = {};
+  await Promise.all(
+    LOGIC_LANGUAGES.map(async (l) => {
+      if (!(await isDownloaded(l).catch(() => false))) downloadBytes[l] = LOGIC_FILES[l].bytes;
+    }),
+  );
+  return { dismissed: dismissedSuggestions(ctx), downloadBytes };
 }
 
 /**

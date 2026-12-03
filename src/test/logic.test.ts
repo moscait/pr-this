@@ -9,6 +9,7 @@ import { WorkerDistiller, type LogicDistiller } from '../logic/client';
 import { LOGIC_FILES, LogicModuleError, LogicModuleStore, logicLanguageOf, pickLanguages } from '../logic/modules';
 import type { LdCallEdge, LdChangedRules, LdHunk } from '../logic/protocol';
 import { RuleIrCache, RuleIrSource, SessionLogic, rulePseudocode, toFileLogic } from '../logic/session';
+import { isLogicLanguage, suggestedLanguages } from '../shared/logic';
 import type { ChangeSession, DiffFile, LogicLanguage } from '../shared/types';
 
 // Real modules are downloaded once per machine into a temp folder shared by test runs, through the same checksum checks
@@ -553,4 +554,16 @@ test('pickLanguages merges the old logic and metrics settings, ignoring anything
   assert.deepEqual(pickLanguages(['tsql', 'java'], ['typescript', 'java']), ['java', 'typescript', 'tsql']);
   assert.deepEqual(pickLanguages(undefined, 'java', ['cobol', 42, 'python']), ['python']);
   assert.deepEqual(pickLanguages(), []);
+});
+
+test('suggestedLanguages: languages of files that are off, minus dismissed ones, in a fixed order', () => {
+  const f = (p: string, logicStatus?: DiffFile['logicStatus']) => ({ path: p, logicStatus });
+  const files = [f('a/B.cs', 'off'), f('a/C.java', 'off'), f('a/D.java', 'off'), f('x.py', 'ready'), f('y.ts', 'pending'), f('db/p.sql', 'off'), f('README.md')];
+  assert.deepEqual(suggestedLanguages(files, []), ['java', 'csharp', 'tsql']);
+  assert.deepEqual(suggestedLanguages(files, ['csharp']), ['java', 'tsql']);
+  assert.deepEqual(suggestedLanguages(files, ['java', 'csharp', 'tsql']), []);
+  // Excluded or secret files never get status `off`, so they are never suggested.
+  assert.deepEqual(suggestedLanguages([f('secrets.py'), f('a.ts', 'ready')], []), []);
+  assert.equal(isLogicLanguage('typescript'), true);
+  assert.equal(isLogicLanguage('constructor'), false);
 });

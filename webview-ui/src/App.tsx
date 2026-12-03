@@ -3,7 +3,7 @@ import { useCallback, useEffect, useReducer, useRef } from 'react';
 import type { HostMessage } from '../../src/shared/types';
 import { initialState, reducer, LEVELS, type Level, type State } from './state';
 import { persisted, send } from './vscode';
-import { LogicStatusButton } from './components/Logic';
+import { LogicStatusButton, LogicSuggestBanner } from './components/Logic';
 import { ZoomRail } from './components/ZoomRail';
 import { OverviewLevel } from './components/OverviewLevel';
 import { ArchitectureLevel } from './components/ArchitectureLevel';
@@ -158,6 +158,8 @@ export function App() {
           </span>
         )}
       </div>
+
+      <LogicSuggestBanner state={state} dispatch={dispatch} />
 
       <main className="stage">
         <AnimatePresence mode="popLayout" custom={state.direction} initial={false}>

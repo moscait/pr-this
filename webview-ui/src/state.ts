@@ -1,4 +1,4 @@
-import type { ChangeSession, ChatTurn, FileDetail, HostMessage, ImageDiff, LogicLanguage, Overview, ProviderInfo } from '../../src/shared/types';
+import type { ChangeSession, ChatTurn, FileDetail, HostMessage, ImageDiff, LogicLanguage, LogicSuggest, Overview, ProviderInfo } from '../../src/shared/types';
 
 export type Level = 0 | 1 | 2 | 3;
 export const LEVELS: { id: Level; label: string; hint: string }[] = [
@@ -31,10 +31,12 @@ export interface State {
   selectedFile?: string;
   componentFilter?: string;
   ask: AskState;
-  /** The user dismissed the hint to turn LogicDistillery on; it stays hidden for the life of the panel. */
-  logicHintDismissed?: boolean;
   /** Languages LogicDistillery is turned on for; undefined until the host says. */
   logicLanguages?: LogicLanguage[];
+  /** What the banner may suggest turning on; undefined until the host says. */
+  logicSuggest?: LogicSuggest;
+  /** The session whose suggestion banner the user closed with "Not now". */
+  logicSuggestHiddenFor?: string;
 }
 
 export const initialState: State = {
@@ -54,7 +56,7 @@ export type Action =
   | { type: 'askOpen'; open: boolean }
   | { type: 'askStart'; id: string; question: string }
   | { type: 'askClear' }
-  | { type: 'dismissLogicHint' };
+  | { type: 'hideLogicSuggest' };
 
 export function reducer(s: State, a: Action): State {
   switch (a.type) {
@@ -119,9 +121,9 @@ export function reducer(s: State, a: Action): State {
       };
     }
     case 'logic:config':
-      return { ...s, logicLanguages: a.languages };
-    case 'dismissLogicHint':
-      return { ...s, logicHintDismissed: true };
+      return { ...s, logicLanguages: a.languages, logicSuggest: a.suggest };
+    case 'hideLogicSuggest':
+      return { ...s, logicSuggestHiddenFor: s.session?.id };
     case 'selectFile':
       return { ...s, selectedFile: a.path };
     case 'setComponentFilter':

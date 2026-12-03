@@ -245,6 +245,8 @@ Opt-in, deterministic metrics for **Java, Python, JavaScript, TypeScript, C# and
 
 Opt-in, deterministic descriptions of the **rules** (functions, methods, procedures) a change touches, from [LogicDistillery](https://github.com/moscait/logic-distillery-releases). Supported languages: **Java, Python, JavaScript, TypeScript, C# and T-SQL**. Turn languages on with `prThis.logicDistillery.languages` in your user settings, for example `["java", "tsql"]` (the same setting turns on [code metrics](#code-metrics)), or click the LogicDistillery mark (a small still) in the Change Lens header. It is off by default.
 
+When a change has files in a supported language that is off, the Change Lens offers to turn it on: **Turn on Java, C#** adds those languages to the setting and describes the change straight away, after saying how large the downloads are. **Not now** hides the offer for that change; **Don't suggest again** stops suggesting those languages on this computer.
+
 **Where to find it**
 - **Header**: the LogicDistillery mark is in colour while LogicDistillery is describing or has described this change, and grey and hollow when it is off or no file is in a language you turned on. Hover it for details; click it to choose languages.
 - **Files**: a pill on each file card, such as `2 rules changed · 1 reformatted`. *Cosmetic* marks a file whose changes are layout or comments only.

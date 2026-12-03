@@ -82,6 +82,11 @@ export class SessionLogic {
     return this.source.distiller;
   }
 
+  /** Whether a language's module is already on this computer. */
+  isDownloaded(language: LogicLanguage): Promise<boolean> {
+    return this.distiller.isDownloaded(language);
+  }
+
   /** Describe the rules each applicable file's change touches, updating the files in place. */
   async distill(session: ChangeSession, opts: DistillOptions): Promise<void> {
     const files = session.files.filter((f) => logicApplies(f, opts.enabled));

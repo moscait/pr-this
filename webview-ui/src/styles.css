@@ -584,8 +584,8 @@ button.crumb:hover { background: var(--card-hover); color: var(--fg); }
 .rule-row:last-child { border-bottom: 0; }
 .rule-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .rule-head .rule-toggle { margin-left: auto; padding: 1px 8px; font-size: 11px; }
-.logic-card .link, .logic-hint .link { background: none; border: 0; padding: 0; color: var(--link); cursor: pointer; font: inherit; text-align: left; }
-.logic-card .link:hover, .logic-hint .link:hover { text-decoration: underline; }
+.logic-card .link { background: none; border: 0; padding: 0; color: var(--link); cursor: pointer; font: inherit; text-align: left; }
+.logic-card .link:hover { text-decoration: underline; }
 .rule-removed .rule-name { text-decoration: line-through; }
 .rule-callers { margin: 4px 0 0 2px; line-height: 1.6; }
 .rule-callers .link { font-size: inherit; }
@@ -598,7 +598,13 @@ button.crumb:hover { background: var(--card-hover); color: var(--fg); }
 .pseudo { margin: 0; padding: 8px 10px; border-radius: 6px; background: var(--vscode-textCodeBlock-background, var(--card-hover)); font-family: var(--mono); font-size: 12px; line-height: 1.45; overflow-x: auto; white-space: pre; }
 .pseudo-before .pseudo { border-left: 3px solid color-mix(in srgb, var(--c-del) 55%, transparent); }
 .pseudo-after .pseudo { border-left: 3px solid color-mix(in srgb, var(--c-add) 55%, transparent); }
-.logic-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.ld-suggest { display: flex; gap: 10px; align-items: flex-start; margin: 2px 20px 8px; padding: 10px 12px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--link) 35%, transparent); background: color-mix(in srgb, var(--link) 7%, transparent); font-size: 12.5px; line-height: 1.5; }
+.ld-suggest .ld-mark { margin-top: 1px; }
+.ld-suggest-body { flex: 1; min-width: 0; }
+.ld-suggest-body p { margin: 0 0 8px; }
+.ld-suggest-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.ld-suggest .link { background: none; border: 0; padding: 0; color: var(--link); cursor: pointer; font: inherit; }
+.ld-suggest .link:hover { text-decoration: underline; }
 .nav-spinner.inline { display: inline-block; vertical-align: -1px; margin-right: 4px; }
 .hunk { scroll-margin-top: 12px; }
 
