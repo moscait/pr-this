@@ -8,7 +8,7 @@ import { commitSession, workingSession } from '../core/git';
 import { WorkerDistiller, type LogicDistiller } from '../logic/client';
 import { LOGIC_FILES, LogicModuleError, LogicModuleStore, logicLanguageOf } from '../logic/modules';
 import type { LdChangedRules, LdHunk } from '../logic/protocol';
-import { RuleIrCache, SessionLogic, rulePseudocode, toFileLogic } from '../logic/session';
+import { RuleIrCache, RuleIrSource, SessionLogic, rulePseudocode, toFileLogic } from '../logic/session';
 import type { ChangeSession, DiffFile, LogicLanguage } from '../shared/types';
 
 // Real modules are downloaded once per machine into a temp folder shared by test runs, through the same checksum checks
@@ -140,7 +140,7 @@ test('SessionLogic: both sides of a commit, hunks, renames, files it skips, and 
     git('commit', '-q', '-m', 'two');
 
     const fake = new FakeDistiller();
-    const logic = new SessionLogic(fake, new RuleIrCache(cacheDir));
+    const logic = new SessionLogic(new RuleIrSource(fake, new RuleIrCache(cacheDir)));
     const session = await commitSession(dir, 'HEAD', []);
     const { byPath, changes } = await distilled(session, ['java', 'python', 'csharp', 'tsql'], logic);
 
@@ -167,7 +167,7 @@ test('SessionLogic: both sides of a commit, hunks, renames, files it skips, and 
     // Running again reuses RuleIR: from memory, then from disk with a fresh cache.
     const first = fake.distilled.length;
     await distilled(await commitSession(dir, 'HEAD', []), ['java', 'python', 'csharp'], logic);
-    await distilled(await commitSession(dir, 'HEAD', []), ['java', 'python', 'csharp'], new SessionLogic(fake, new RuleIrCache(cacheDir)));
+    await distilled(await commitSession(dir, 'HEAD', []), ['java', 'python', 'csharp'], new SessionLogic(new RuleIrSource(fake, new RuleIrCache(cacheDir))));
     assert.equal(fake.distilled.length, first);
 
     // Turning a language off clears its files on the next run.
@@ -194,7 +194,7 @@ test('SessionLogic: uncommitted UTF-16 T-SQL is decoded before distilling', asyn
     write('proc.sql', utf16('CREATE PROCEDURE p AS SELECT 2\r\n'));
     const fake = new FakeDistiller();
     const session = await workingSession(dir, []);
-    const { byPath } = await distilled(session, ['tsql'], new SessionLogic(fake, new RuleIrCache(cacheDir)));
+    const { byPath } = await distilled(session, ['tsql'], new SessionLogic(new RuleIrSource(fake, new RuleIrCache(cacheDir))));
     assert.equal(byPath.get('proc.sql')!.logicStatus, 'ready');
     assert.deepEqual(
       fake.distilled.map((d) => d.source),
@@ -219,7 +219,7 @@ test('SessionLogic: a module that cannot be downloaded fails its language once; 
     const fake = new FakeDistiller();
     fake.failLanguage = 'java';
     fake.failFile = 'a.py';
-    const { byPath } = await distilled(await commitSession(dir, 'HEAD', []), ['java', 'python'], new SessionLogic(fake, new RuleIrCache(cacheDir)));
+    const { byPath } = await distilled(await commitSession(dir, 'HEAD', []), ['java', 'python'], new SessionLogic(new RuleIrSource(fake, new RuleIrCache(cacheDir))));
     for (const p of ['A.java', 'B.java']) {
       assert.equal(byPath.get(p)!.logicStatus, 'unavailable');
       assert.equal(byPath.get(p)!.logicNote, 'Java logic unavailable: the server returned 404.');
@@ -429,7 +429,7 @@ test('SessionLogic.settled waits for a file in progress, and gives up after the 
       await gate;
       return distill(...a);
     };
-    const logic = new SessionLogic(slow, new RuleIrCache(cacheDir));
+    const logic = new SessionLogic(new RuleIrSource(slow, new RuleIrCache(cacheDir)));
     const session = await commitSession(dir, 'HEAD', []);
     const f = session.files[0];
     const pass = logic.distill(session, { enabled: new Set(['java']), onChange: () => undefined });

@@ -19,6 +19,8 @@ const EXTENSIONS: Record<string, LogicLanguage> = {
   cjs: 'javascript',
   jsx: 'javascript',
   ts: 'typescript',
+  mts: 'typescript',
+  cts: 'typescript',
   tsx: 'typescript',
   cs: 'csharp',
   sql: 'tsql',
@@ -27,7 +29,7 @@ const EXTENSIONS: Record<string, LogicLanguage> = {
 /** The LogicDistillery language for a file path, if any module reads it. */
 export function logicLanguageOf(p: string): LogicLanguage | undefined {
   const name = p.slice(p.lastIndexOf('/') + 1).toLowerCase();
-  if (name.endsWith('.d.ts')) return undefined;
+  if (/\.d\.[cm]?ts$/.test(name)) return undefined; // declaration files hold no code
   const dot = name.lastIndexOf('.');
   return dot > 0 ? EXTENSIONS[name.slice(dot + 1)] : undefined;
 }

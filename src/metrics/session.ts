@@ -1,70 +1,64 @@
-// Measures both sides of the changed files in a session, caching every result by the content's git blob hash.
-// A given file content always gives the same metrics, so a result is computed once per machine and reused by every
-// commit, branch comparison and (later) trend that contains that version of the file.
+// Measures both sides of the changed files in a session. The numbers come from LogicDistillery's RuleIR, the same
+// document logic facts use, so each version of a file is parsed once per distiller version for both features and cached
+// by its git blob hash.
 
-import * as fs from 'fs/promises';
-import * as path from 'path';
 import { isSecretPath } from '../core/diff';
 import { BlobTooLargeError, sessionSides, type Side } from '../core/sides';
-import type { ChangeSession, DiffFile, FileMetrics, FileMetricsResult, MetricsLanguage } from '../shared/types';
-import { MAX_MEASURE_BYTES, MetricsEngine, MetricsError } from './engine';
-import { GRAMMARS, GrammarError, LANGUAGE_LABELS, languageOf, type GrammarId } from './grammars';
-import { METRICS_VERSION } from './measure';
+import { LOGIC_FILES, LOGIC_LANGUAGE_LABELS, LogicModuleError, logicLanguageOf } from '../logic/modules';
+import { NotTextError, type RuleIrSource } from '../logic/ruleIr';
+import { formatBytes } from '../shared/format';
+import type { ChangeSession, DiffFile, FileMetrics, FileMetricsResult, FunctionMetrics, MetricsLanguage } from '../shared/types';
 
 export { gitBlobSha } from '../core/sides';
 
+/** Files larger than this are not measured (generated or minified code, data files). */
+export const MAX_MEASURE_BYTES = 1024 * 1024;
 const TOO_LARGE = 'The file is too large to measure (over 1 MB).';
 
 const MEMORY_LIMIT = 2000;
 
-/** Results on disk, one small JSON file per (rules version, grammar version, blob). Never invalidated: content is immutable. */
-export class MetricsCache {
-  private memory = new Map<string, FileMetrics>();
+export class MetricsError extends Error {}
 
-  constructor(private readonly dir: string) {}
-
-  private file(grammar: GrammarId, sha: string): string {
-    return path.join(this.dir, `v${METRICS_VERSION}`, `${grammar}-${GRAMMARS[grammar].version}`, sha.slice(0, 2), `${sha}.json`);
-  }
-
-  async get(grammar: GrammarId, sha: string): Promise<FileMetrics | undefined> {
-    const key = `${grammar}:${sha}`;
-    const hit = this.memory.get(key);
-    if (hit) return hit;
-    try {
-      const m = JSON.parse(await fs.readFile(this.file(grammar, sha), 'utf8')) as FileMetrics;
-      if (!Array.isArray(m?.functions) || typeof m.complexity !== 'number') return undefined;
-      this.remember(key, m);
-      return m;
-    } catch {
-      return undefined;
-    }
-  }
-
-  async set(grammar: GrammarId, sha: string, m: FileMetrics): Promise<void> {
-    this.remember(`${grammar}:${sha}`, m);
-    const file = this.file(grammar, sha);
-    try {
-      await fs.mkdir(path.dirname(file), { recursive: true });
-      const tmp = `${file}.${process.pid}.tmp`;
-      await fs.writeFile(tmp, JSON.stringify(m));
-      await fs.rename(tmp, file);
-    } catch {
-      /* the cache is an optimisation; measuring again later is fine */
-    }
-  }
-
-  private remember(key: string, m: FileMetrics): void {
-    this.memory.delete(key);
-    this.memory.set(key, m);
-    if (this.memory.size > MEMORY_LIMIT) this.memory.delete(this.memory.keys().next().value as string);
-  }
+interface LdFunction {
+  name?: unknown;
+  line_span?: { start_line?: unknown; end_line?: unknown };
+  cyclomatic_complexity?: unknown;
+  max_nesting_depth?: unknown;
+  parameter_count?: unknown;
 }
 
-/** True when metrics apply to the file: a text file in a language the user turned on, and not a secrets file. */
+const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+
+/** PR This's metrics from a RuleIR document's `file_metrics` (LogicDistillery 0.1.3 and later). */
+export function toFileMetrics(ruleIr: string): FileMetrics {
+  const fm = (JSON.parse(ruleIr) as { file_metrics?: Record<string, unknown> }).file_metrics;
+  if (!fm || typeof fm !== 'object' || !Array.isArray(fm.functions)) throw new MetricsError('LogicDistillery returned no metrics for this file.');
+  const functions: FunctionMetrics[] = (fm.functions as LdFunction[]).map((f) => {
+    const start = num(f.line_span?.start_line);
+    const end = num(f.line_span?.end_line);
+    return {
+      name: typeof f.name === 'string' ? f.name : '(anonymous)',
+      line: start,
+      lines: Math.max(1, end - start + 1),
+      complexity: num(f.cyclomatic_complexity),
+      nesting: num(f.max_nesting_depth),
+      params: num(f.parameter_count),
+    };
+  });
+  return {
+    lines: num(fm.line_count),
+    code: num(fm.code_lines),
+    comments: num(fm.comment_lines),
+    functions,
+    complexity: num(fm.total_complexity),
+    syntaxErrors: fm.has_syntax_errors === true,
+  };
+}
+
+/** True when metrics apply to the file: text in a language the user turned on, and not a secrets file. */
 export function metricsApply(f: DiffFile, enabled: ReadonlySet<MetricsLanguage>): boolean {
-  const lang = languageOf(f.path);
-  return !!lang && enabled.has(lang.language) && !f.binary && !isSecretPath(f.path) && !(f.oldPath && isSecretPath(f.oldPath));
+  const lang = logicLanguageOf(f.path);
+  return !!lang && enabled.has(lang) && (!f.binary || !!f.encoding) && !isSecretPath(f.path) && !(f.oldPath && isSecretPath(f.oldPath));
 }
 
 export interface MeasureOptions {
@@ -75,10 +69,10 @@ export interface MeasureOptions {
 }
 
 export class SessionMetrics {
-  constructor(
-    private readonly engine: MetricsEngine,
-    private readonly cache: MetricsCache,
-  ) {}
+  /** Converted results, so a file shown again doesn't parse its RuleIR again. */
+  private memory = new Map<string, FileMetrics>();
+
+  constructor(private readonly source: RuleIrSource) {}
 
   /** Measure the before and after sides of each file metrics apply to, updating the files in place. */
   async measure(session: ChangeSession, opts: MeasureOptions): Promise<void> {
@@ -92,8 +86,11 @@ export class SessionMetrics {
     }
     if (!files.length) return;
     for (const f of files) {
+      const lang = logicLanguageOf(f.path)!;
       f.metricsStatus = 'pending';
-      f.metricsNote = (await this.engine.grammars.cached(languageOf(f.path)!.grammar)) ? undefined : 'Downloading the parser…';
+      f.metricsNote = (await this.source.distiller.isDownloaded(lang))
+        ? undefined
+        : `Downloading the ${LOGIC_LANGUAGE_LABELS[lang]} LogicDistillery module (${formatBytes(LOGIC_FILES[lang].bytes)})…`;
       opts.onChange(f);
     }
 
@@ -105,45 +102,56 @@ export class SessionMetrics {
       return;
     }
 
-    // A grammar that failed to download fails every file in its language the same way: try it once per run.
-    const failedGrammars = new Map<GrammarId, string>();
+    // A module that failed to download or load fails every file in its language the same way: try it once per run.
+    const failedLanguages = new Map<MetricsLanguage, string>();
     for (const f of files) {
       if (opts.signal?.aborted) return;
-      const lang = languageOf(f.path)!;
-      const failed = failedGrammars.get(lang.grammar);
+      const lang = logicLanguageOf(f.path)!;
+      const failed = failedLanguages.get(lang);
       if (failed) {
         this.fail(f, failed, opts);
         continue;
       }
-      const { before: beforeSide, after: afterSide } = sides.get(f)!;
+      const { before, after } = sides.get(f)!;
       try {
-        const result: FileMetricsResult = { language: lang.language };
-        for (const [key, side] of [['before', beforeSide], ['after', afterSide]] as const) {
+        const result: FileMetricsResult = { language: lang };
+        for (const [key, side, filePath] of [
+          ['before', before, f.oldPath ?? f.path],
+          ['after', after, f.path],
+        ] as const) {
           if ('tooLarge' in side) throw new MetricsError(TOO_LARGE);
           if ('missing' in side) continue;
-          let m = await this.cache.get(lang.grammar, side.sha);
-          if (!m) {
-            m = await this.engine.measure(f.path, (await side.read()).toString('utf8'));
-            await this.cache.set(lang.grammar, side.sha, m);
-          }
-          result[key] = m;
+          result[key] = await this.side(lang, side, filePath, opts.signal);
         }
+        if (opts.signal?.aborted) return;
         f.metrics = result;
         f.metricsStatus = 'ready';
         f.metricsNote = undefined;
         opts.onChange(f);
       } catch (err) {
-        const e = err instanceof BlobTooLargeError ? new MetricsError(TOO_LARGE) : err;
-        const message =
-          e instanceof GrammarError
-            ? `${LANGUAGE_LABELS[lang.language]} parser unavailable: ${e.message}`
-            : e instanceof MetricsError
-              ? e.message
-              : `Metrics failed: ${(e as Error).message}`;
-        if (e instanceof GrammarError || !(e instanceof MetricsError)) failedGrammars.set(lang.grammar, message);
-        this.fail(f, message, opts);
+        if (opts.signal?.aborted) return;
+        if (err instanceof MetricsError || err instanceof NotTextError || err instanceof BlobTooLargeError) {
+          this.fail(f, err instanceof BlobTooLargeError ? TOO_LARGE : err.message, opts);
+        } else if (err instanceof LogicModuleError) {
+          const message = `${LOGIC_LANGUAGE_LABELS[lang]} metrics unavailable: ${err.message}`;
+          failedLanguages.set(lang, message);
+          this.fail(f, message, opts);
+        } else {
+          // A file LogicDistillery can't handle (or a crash, after which the worker restarts) affects only this file.
+          this.fail(f, `Metrics failed: ${(err as Error).message}`, opts);
+        }
       }
     }
+  }
+
+  private async side(lang: MetricsLanguage, side: Extract<Side, { sha: string }>, filePath: string, signal?: AbortSignal): Promise<FileMetrics> {
+    const key = `${this.source.version}:${lang}:${side.sha}`;
+    const hit = this.memory.get(key);
+    if (hit) return hit;
+    const m = toFileMetrics(await this.source.get(lang, side.sha, filePath, side.read, signal));
+    this.memory.set(key, m);
+    if (this.memory.size > MEMORY_LIMIT) this.memory.delete(this.memory.keys().next().value as string);
+    return m;
   }
 
   private fail(f: DiffFile, note: string, opts: MeasureOptions): void {

@@ -5,8 +5,8 @@ import { configureProvider, decisionEngineConfig, prewarmContext, runContext, se
 import { RelevanceScorer } from './ai/relevance';
 import { BackgroundQueue, prewarmSessionFiles } from './ai/prewarm';
 import { StaticAnalysis } from './staticAnalysis';
-import { createSessionMetrics } from './codeMetrics';
-import { createSessionLogic } from './codeLogic';
+import { removeOldMetricsStorage } from './codeMetrics';
+import { createLogicDistillery } from './codeLogic';
 import { ChangesView, describeFilter } from './changesView';
 import { CommitMessages, isCommitMessageStyle, pickCommitMessageStyle, type CommitMessageStyle } from './commitMessage';
 import { cleanContext, type PrThisApi } from './api';
@@ -44,9 +44,9 @@ async function currentRoot(interactive: boolean): Promise<string | undefined> {
 export function activate(ctx: vscode.ExtensionContext): PrThisApi {
   const bg = new BackgroundQueue();
   const analysis = new StaticAnalysis();
-  const codeMetrics = createSessionMetrics(ctx);
-  const codeLogic = createSessionLogic(ctx);
-  ctx.subscriptions.push(analysis, codeMetrics, codeLogic);
+  const logicDistillery = createLogicDistillery(ctx);
+  ctx.subscriptions.push(analysis, logicDistillery);
+  removeOldMetricsStorage(ctx);
   const log = vscode.window.createOutputChannel('PR This', { log: true });
   ctx.subscriptions.push(log);
   const relevance = new RelevanceScorer(decisionEngineConfig, (level, message) => log[level](message));
@@ -382,7 +382,7 @@ export function activate(ctx: vscode.ExtensionContext): PrThisApi {
         return;
       }
       for (const n of session.notices ?? []) void vscode.window.showWarningMessage(`PR This: ${n}`);
-      LensPanel.show(ctx, analyzer, bg, analysis, codeMetrics.metrics, codeLogic.logic, session, refresh, markOverviewCached);
+      LensPanel.show(ctx, analyzer, bg, analysis, logicDistillery.metrics, logicDistillery.logic, session, refresh, markOverviewCached);
     } catch (e) {
       vscode.window.showErrorMessage(`PR This: ${(e as Error).message}`);
     }

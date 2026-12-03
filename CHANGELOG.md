@@ -8,6 +8,11 @@ All notable changes to PR This are listed here. The format follows [Keep a Chang
 
 - Filter the Changes view by the AI's risk rating: **Risk at least…** and **Risk at most…** in the commit filter. PR This rates the newest (or oldest) commits matching the rest of the filter in the background (`prThis.riskScan.count`, `prThis.riskScan.order`); matches appear as they are rated, with progress, Pause/Resume and a match count on the view. With a cloud provider it asks before spending requests unless `prThis.backgroundPrewarm` is `always`.
 - Rated commits show their risk (red, amber or green) with the reasons in the tooltip, whether or not a filter is set.
+- Code metrics for Python and T-SQL.
+
+### Changed
+
+- Code metrics now come from LogicDistillery (v0.1.3), the same module as logic changes, instead of PR This's own tree-sitter parsers. The numbers for Java, JavaScript, TypeScript and C# are unchanged; one download per language now serves both features, and PR This no longer ships a parser runtime. The old parser downloads and metrics cache are removed from global storage. Logic changes now also cover `.mts` and `.cts` files.
 
 ## [0.8.0] - 2026-12-02
 

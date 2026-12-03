@@ -1,66 +1,19 @@
 // Finds the business rules a session's changes touch. Both sides of each file are distilled to RuleIR once per content
 // (cached by git blob hash, like metrics), then LogicDistillery compares them against the diff's hunks.
 
-import * as fs from 'fs/promises';
-import * as path from 'path';
 import { isSecretPath } from '../core/diff';
 import { BlobTooLargeError, sessionSides, type Side } from '../core/sides';
-import { decodeTextBuffer } from '../core/utf16';
 import type { ChangeSession, ChangedRule, DiffFile, FileLogic, LogicLanguage } from '../shared/types';
-import type { LogicDistiller } from './client';
 import { formatBytes } from '../shared/format';
 import { LOGIC_FILES, LOGIC_LANGUAGE_LABELS, LogicModuleError, logicLanguageOf } from './modules';
 import type { LdChangedRules, LdSpan } from './protocol';
+import { NotTextError, type RuleIrSource } from './ruleIr';
+
+export { RuleIrCache, RuleIrSource } from './ruleIr';
 
 /** Files larger than this are not distilled. */
 export const MAX_DISTILL_BYTES = 1024 * 1024;
 const TOO_LARGE = 'The file is too large to describe (over 1 MB).';
-
-const MEMORY_LIMIT = 200;
-
-/** RuleIR on disk, one JSON file per (distiller version, language, blob). Never invalidated: content is immutable. */
-export class RuleIrCache {
-  private memory = new Map<string, string>();
-
-  constructor(private readonly dir: string) {}
-
-  private file(version: string, language: LogicLanguage, sha: string): string {
-    return path.join(this.dir, `d${version}`, language, sha.slice(0, 2), `${sha}.json`);
-  }
-
-  async get(version: string, language: LogicLanguage, sha: string): Promise<string | undefined> {
-    const key = `${version}:${language}:${sha}`;
-    const hit = this.memory.get(key);
-    if (hit !== undefined) return hit;
-    try {
-      const ir = await fs.readFile(this.file(version, language, sha), 'utf8');
-      JSON.parse(ir); // a torn or damaged file is distilled again
-      this.remember(key, ir);
-      return ir;
-    } catch {
-      return undefined;
-    }
-  }
-
-  async set(version: string, language: LogicLanguage, sha: string, ir: string): Promise<void> {
-    this.remember(`${version}:${language}:${sha}`, ir);
-    const file = this.file(version, language, sha);
-    try {
-      await fs.mkdir(path.dirname(file), { recursive: true });
-      const tmp = `${file}.${process.pid}.tmp`;
-      await fs.writeFile(tmp, ir);
-      await fs.rename(tmp, file);
-    } catch {
-      /* the cache is an optimisation */
-    }
-  }
-
-  private remember(key: string, ir: string): void {
-    this.memory.delete(key);
-    this.memory.set(key, ir);
-    if (this.memory.size > MEMORY_LIMIT) this.memory.delete(this.memory.keys().next().value as string);
-  }
-}
 
 /** True when LogicDistillery could describe the file: text in a language it reads, and a file that may be sent to the AI. */
 export function logicEligible(f: DiffFile): boolean {
@@ -117,10 +70,11 @@ export class SessionLogic {
   /** Files the current pass hasn't finished, so an explanation can wait for their facts. */
   private waiting = new Map<DiffFile, Waiter>();
 
-  constructor(
-    private readonly distiller: LogicDistiller,
-    private readonly cache: RuleIrCache,
-  ) {}
+  constructor(private readonly source: RuleIrSource) {}
+
+  private get distiller() {
+    return this.source.distiller;
+  }
 
   /** Describe the rules each applicable file's change touches, updating the files in place. */
   async distill(session: ChangeSession, opts: DistillOptions): Promise<void> {
@@ -197,7 +151,7 @@ export class SessionLogic {
 
     // A module that failed to download or load fails every file in its language the same way: try it once per run.
     const failedLanguages = new Map<LogicLanguage, string>();
-    const version = this.distiller.distillerVersion;
+    const version = this.source.version;
     for (const f of files) {
       if (opts.signal?.aborted) return;
       const lang = logicLanguageOf(f.path)!;
@@ -211,13 +165,7 @@ export class SessionLogic {
         const ir = async (side: Side, filePath: string): Promise<string | undefined> => {
           if ('tooLarge' in side) throw new FileError(TOO_LARGE);
           if ('missing' in side) return undefined;
-          const hit = await this.cache.get(version, lang, side.sha);
-          if (hit !== undefined) return hit;
-          const text = decodeTextBuffer(await side.read());
-          if (!text) throw new FileError("The file isn't readable text.");
-          const out = await this.distiller.distill(lang, filePath, text.text, opts.signal);
-          await this.cache.set(version, lang, side.sha, out);
-          return out;
+          return this.source.get(lang, side.sha, filePath, side.read, opts.signal);
         };
         const beforeIr = await ir(before, f.oldPath ?? f.path);
         const afterIr = await ir(after, f.path);
@@ -235,7 +183,7 @@ export class SessionLogic {
         release(f);
       } catch (err) {
         if (opts.signal?.aborted) return;
-        if (err instanceof FileError || err instanceof BlobTooLargeError) {
+        if (err instanceof FileError || err instanceof NotTextError || err instanceof BlobTooLargeError) {
           this.fail(f, err instanceof BlobTooLargeError ? TOO_LARGE : err.message, failOpts);
         } else if (err instanceof LogicModuleError) {
           const message = `${LOGIC_LANGUAGE_LABELS[lang]} logic unavailable: ${err.message}`;
