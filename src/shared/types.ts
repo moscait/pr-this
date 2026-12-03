@@ -90,8 +90,8 @@ export interface DiffFile {
   excludedReason?: string;
 }
 
-/** Languages code metrics can be turned on for (setting `prThis.metrics.languages`). */
-export type MetricsLanguage = 'java' | 'javascript' | 'typescript' | 'csharp';
+/** Languages code metrics can be turned on for (setting `prThis.metrics.languages`): every language LogicDistillery reads. */
+export type MetricsLanguage = LogicLanguage;
 
 /** `pending`: being measured (the parser may be downloading); `unavailable`: see `metricsNote`. */
 export type MetricsStatus = 'pending' | 'ready' | 'unavailable';

@@ -1,32 +1,47 @@
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { GRAMMARS, GrammarError, GrammarStore, languageOf } from '../metrics/grammars';
-import { MetricsEngine, MetricsError } from '../metrics/engine';
+import { WorkerDistiller, type LogicDistiller } from '../logic/client';
+import { LogicModuleStore, logicLanguageOf } from '../logic/modules';
+import { distillPath, RuleIrCache, RuleIrSource } from '../logic/ruleIr';
+import { MetricsError, toFileMetrics } from '../metrics/session';
 import type { FileMetrics } from '../shared/types';
 
-// Grammars are downloaded once per machine into a temp folder shared by test runs, through the same checksum checks
-// the extension uses.
-const grammarDir = path.join(os.tmpdir(), 'pr-this-test-grammars');
-const runtimeWasm = path.join(process.cwd(), 'node_modules', 'web-tree-sitter', 'web-tree-sitter.wasm');
-const engine = new MetricsEngine(runtimeWasm, new GrammarStore(grammarDir));
+// Metrics come from LogicDistillery's real modules, downloaded once per machine into the temp folder the logic tests
+// share, through the same checksum checks the extension uses. The worker is built by `node esbuild.mjs --tests`.
+const moduleDir = path.join(os.tmpdir(), 'pr-this-test-logic-modules');
+const workerPath = path.join(process.cwd(), 'dist-test-worker', 'logicWorker.js');
+const distiller = new WorkerDistiller(workerPath, new LogicModuleStore(moduleDir));
+after(() => distiller.dispose());
+
+async function measure(filePath: string, source: string): Promise<FileMetrics> {
+  const lang = logicLanguageOf(filePath);
+  if (!lang) throw new MetricsError('Metrics are not available for this file type.');
+  return toFileMetrics(await distiller.distill(lang, distillPath(filePath), source));
+}
 
 const fns = (m: FileMetrics) => m.functions.map((f) => [f.name, f.complexity, f.nesting, f.params]);
 
-test('languageOf maps extensions and skips declaration files', () => {
-  assert.equal(languageOf('a/B.java')?.grammar, 'java');
-  assert.equal(languageOf('x.MJS')?.language, 'javascript');
-  assert.equal(languageOf('x.tsx')?.grammar, 'tsx');
-  assert.equal(languageOf('x.mts')?.grammar, 'typescript');
-  assert.equal(languageOf('Program.cs')?.grammar, 'c_sharp');
-  assert.equal(languageOf('types.d.ts'), undefined);
-  assert.equal(languageOf('README.md'), undefined);
+test('metrics cover every LogicDistillery language; .mts and .cts are read as TypeScript; declaration files are skipped', () => {
+  assert.equal(logicLanguageOf('a/B.java'), 'java');
+  assert.equal(logicLanguageOf('x.MJS'), 'javascript');
+  assert.equal(logicLanguageOf('x.tsx'), 'typescript');
+  assert.equal(logicLanguageOf('x.mts'), 'typescript');
+  assert.equal(logicLanguageOf('x.cts'), 'typescript');
+  assert.equal(logicLanguageOf('Program.cs'), 'csharp');
+  assert.equal(logicLanguageOf('a.py'), 'python');
+  assert.equal(logicLanguageOf('proc.sql'), 'tsql');
+  for (const d of ['types.d.ts', 'types.d.mts', 'types.d.cts']) assert.equal(logicLanguageOf(d), undefined);
+  assert.equal(logicLanguageOf('README.md'), undefined);
+  assert.equal(distillPath('src/a.mts'), 'src/a.ts');
+  assert.equal(distillPath('src/a.CTS'), 'src/a.ts');
+  assert.equal(distillPath('src/a.tsx'), 'src/a.tsx');
 });
 
 test('JavaScript: complexity, nesting, params and names', async () => {
-  const m = await engine.measure(
+  const m = await measure(
     'a.js',
     `// header comment
 function f(a, b) {
@@ -61,7 +76,7 @@ module.exports = { f };
 });
 
 test('TypeScript and TSX: classes, abstract members and arrow functions', async () => {
-  const ts = await engine.measure(
+  const ts = await measure(
     'a.ts',
     `interface I { m(a: number): void; }
 export abstract class S<T> {
@@ -78,12 +93,12 @@ export const k = async <T,>(x: T): Promise<T> => x;
     ['S.run', 3, 2, 2],
     ['k', 1, 0, 1],
   ]);
-  const tsx = await engine.measure('C.tsx', 'export const C = (p: P) => <div>{p.a ? 1 : 2}</div>;\n');
+  const tsx = await measure('C.tsx', 'export const C = (p: P) => <div>{p.a ? 1 : 2}</div>;\n');
   assert.deepEqual(fns(tsx), [['C', 2, 0, 1]]);
 });
 
 test('Java: methods and constructors; lambdas count toward their method; abstract methods are skipped', async () => {
-  const m = await engine.measure(
+  const m = await measure(
     'A.java',
     `package a;
 /** Doc */
@@ -115,7 +130,7 @@ public class A {
 });
 
 test('C#: accessors, switch sections and expressions, local functions; auto-properties are skipped', async () => {
-  const m = await engine.measure(
+  const m = await measure(
     'A.cs',
     `namespace N;
 // comment
@@ -145,45 +160,80 @@ public class A {
 });
 
 test('line counts: blank, comment-only, mixed and non-ASCII lines', async () => {
-  const m = await engine.measure('a.js', '// a\nconst a = 1; /* b */\n\n/* multi\n   line */\nconst é = "ü"; // c\n');
+  const m = await measure('a.js', '// a\nconst a = 1; /* b */\n\n/* multi\n   line */\nconst é = "ü"; // c\n');
   assert.equal(m.lines, 6);
   assert.equal(m.comments, 5);
   assert.equal(m.code, 2);
 });
 
-test('syntax errors are flagged, not thrown; unsupported and oversized files are refused', async () => {
-  const m = await engine.measure('a.js', 'function f( {\n');
+test('syntax errors are flagged, not thrown; .mts is measured as TypeScript', async () => {
+  const m = await measure('a.js', 'function f( {\n');
   assert.equal(m.syntaxErrors, true);
-  await assert.rejects(engine.measure('a.py', 'x = 1\n'), MetricsError);
-  await assert.rejects(engine.measure('a.js', 'x'.repeat(1024 * 1024 + 1)), MetricsError);
+  const mts = await measure('a.mts', 'export function f(a: number): number { return a > 0 ? a : -a; }\n');
+  assert.deepEqual(fns(mts), [['f', 2, 0, 1]]);
 });
 
-test('GrammarStore: refuses downloads that fail the checksum and re-downloads a damaged cached file', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-this-grammar-store-'));
-  try {
-    const src = GRAMMARS.java;
-    let calls = 0;
-    const wrong = (async () => {
-      calls++;
-      return new Response(new Uint8Array(src.bytes));
-    }) as typeof fetch;
-    await assert.rejects(new GrammarStore(dir, wrong).load('java'), GrammarError);
-    assert.equal(fs.existsSync(path.join(dir, src.file)), false);
+test('Python: elif, loops, except, boolean operators and comprehensions; lambdas count toward their def', async () => {
+  const m = await measure(
+    'calc.py',
+    `"""Module docstring."""
+class Calc:
+    def total(self, items, *, rate=0.1):
+        t = 0
+        for i in items:
+            if i > 0 and i < 100:
+                t += i
+            elif i < 0:
+                t -= 1
+        try:
+            f = lambda x: x if x else 0
+        except ValueError:
+            pass
+        return [x for x in items if x]
+`,
+  );
+  assert.deepEqual(fns(m), [['Calc.total', 9, 2, 3]]);
+  assert.equal(m.syntaxErrors, false);
+});
 
-    // A good copy (from the shared test cache) is served from disk with no download.
-    const good = await new GrammarStore(grammarDir).load('java');
-    fs.writeFileSync(path.join(dir, src.file), good);
-    calls = 0;
-    assert.equal((await new GrammarStore(dir, wrong).load('java')).length, src.bytes);
-    assert.equal(calls, 0);
+test('T-SQL: IF, WHILE, CASE WHEN and CATCH count; AND in a WHERE clause does not', async () => {
+  const m = await measure(
+    'proc.sql',
+    `CREATE PROCEDURE dbo.Settle @Id INT, @Force BIT
+AS
+BEGIN
+  IF @Id > 0 AND @Force = 1
+    UPDATE Orders SET State = CASE WHEN Paid = 1 THEN 'done' ELSE 'open' END WHERE Id = @Id AND State <> 'x';
+  WHILE @Id < 10
+    SET @Id = @Id + 1;
+  BEGIN TRY
+    SELECT 1;
+  END TRY
+  BEGIN CATCH
+    SELECT 0;
+  END CATCH
+END
+`,
+  );
+  assert.equal(m.functions.length, 1);
+  assert.deepEqual([m.functions[0].complexity, m.functions[0].params], [6, 2]);
+});
 
-    // A damaged cached copy is not used; it is downloaded again (and here the download is refused).
-    fs.writeFileSync(path.join(dir, src.file), 'tampered');
-    await assert.rejects(new GrammarStore(dir, wrong).load('java'), GrammarError);
-    assert.equal(calls, 1);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+test('toFileMetrics: a RuleIR without file metrics (an older distiller) is refused', () => {
+  assert.throws(() => toFileMetrics(JSON.stringify({ rules: [] })), MetricsError);
+  const m = toFileMetrics(
+    JSON.stringify({
+      file_metrics: {
+        line_count: 3,
+        code_lines: 2,
+        comment_lines: 1,
+        total_complexity: 2,
+        has_syntax_errors: false,
+        functions: [{ name: 'f', line_span: { start_line: 2, end_line: 3 }, cyclomatic_complexity: 2, max_nesting_depth: 1, parameter_count: 0 }],
+      },
+    }),
+  );
+  assert.deepEqual(m, { lines: 3, code: 2, comments: 1, complexity: 2, syntaxErrors: false, functions: [{ name: 'f', line: 2, lines: 2, complexity: 2, nesting: 1, params: 0 }] });
 });
 
 // ---------------------------------------------------------------------------
@@ -191,7 +241,7 @@ test('GrammarStore: refuses downloads that fail the checksum and re-downloads a 
 
 import { execFileSync } from 'child_process';
 import { commitSession, workingSession } from '../core/git';
-import { gitBlobSha, MetricsCache, SessionMetrics } from '../metrics/session';
+import { gitBlobSha, SessionMetrics } from '../metrics/session';
 import { functionChanges, metricsTotals } from '../shared/metrics';
 import type { ChangeSession, DiffFile, MetricsLanguage } from '../shared/types';
 
@@ -245,13 +295,17 @@ test('SessionMetrics: both sides of a commit, renames, additions, deletions, lan
     git('commit', '-q', '-m', 'two');
 
     let parses = 0;
-    const counting = new MetricsEngine(runtimeWasm, new GrammarStore(grammarDir));
-    const measure = counting.measure.bind(counting);
-    counting.measure = (p, s) => {
-      parses++;
-      return measure(p, s);
+    const counting: LogicDistiller = {
+      distillerVersion: distiller.distillerVersion,
+      isDownloaded: (l) => distiller.isDownloaded(l),
+      distill: (l, p, src) => {
+        parses++;
+        return distiller.distill(l, p, src);
+      },
+      changedRules: (...a) => distiller.changedRules(...a),
+      dispose: () => undefined,
     };
-    const metrics = new SessionMetrics(counting, new MetricsCache(cacheDir));
+    const metrics = new SessionMetrics(new RuleIrSource(counting, new RuleIrCache(cacheDir)));
 
     const session = await commitSession(dir, 'HEAD', []);
     const { byPath, changes } = await measured(session, ['typescript', 'java'], metrics);
@@ -288,7 +342,7 @@ test('SessionMetrics: both sides of a commit, renames, additions, deletions, lan
     const first = parses;
     assert.ok(first > 0);
     await measured(await commitSession(dir, 'HEAD', []), ['typescript', 'java'], metrics);
-    await measured(await commitSession(dir, 'HEAD', []), ['typescript', 'java'], new SessionMetrics(counting, new MetricsCache(cacheDir)));
+    await measured(await commitSession(dir, 'HEAD', []), ['typescript', 'java'], new SessionMetrics(new RuleIrSource(counting, new RuleIrCache(cacheDir))));
     assert.equal(parses, first);
 
     // Turning a language off clears its files' metrics on the next run.
@@ -312,7 +366,7 @@ test('SessionMetrics: uncommitted changes measure the file on disk against HEAD'
     git('commit', '-q', '-m', 'one');
     write('Svc.cs', 'class Svc { int A(int x) { if (x > 0) { return x; } return x ?? 0; } }\n');
     const session = await workingSession(dir, []);
-    const { byPath } = await measured(session, ['csharp'], new SessionMetrics(engine, new MetricsCache(cacheDir)));
+    const { byPath } = await measured(session, ['csharp'], new SessionMetrics(new RuleIrSource(distiller, new RuleIrCache(cacheDir))));
     const f = byPath.get('Svc.cs')!;
     assert.equal(f.metricsStatus, 'ready');
     assert.deepEqual([f.metrics?.before?.complexity, f.metrics?.after?.complexity], [1, 3]);
@@ -322,9 +376,9 @@ test('SessionMetrics: uncommitted changes measure the file on disk against HEAD'
   }
 });
 
-test('SessionMetrics: a parser that cannot be downloaded marks its files unavailable once, with a reason', async () => {
+test('SessionMetrics: a module that cannot be downloaded marks its files unavailable once, with a reason', async () => {
   const { dir, git, write } = repo();
-  const grammars = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-this-no-grammars-'));
+  const grammars = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-this-no-modules-'));
   try {
     write('A.java', 'class A {}\n');
     write('B.java', 'class B {}\n');
@@ -335,11 +389,11 @@ test('SessionMetrics: a parser that cannot be downloaded marks its files unavail
       downloads++;
       throw new Error('getaddrinfo ENOTFOUND github.com');
     }) as typeof fetch;
-    const metrics = new SessionMetrics(new MetricsEngine(runtimeWasm, new GrammarStore(grammars, offline)), new MetricsCache(grammars));
+    const metrics = new SessionMetrics(new RuleIrSource(new WorkerDistiller(workerPath, new LogicModuleStore(grammars, offline)), new RuleIrCache(grammars)));
     const { byPath } = await measured(await commitSession(dir, 'HEAD', []), ['java'], metrics);
     for (const p of ['A.java', 'B.java']) {
       assert.equal(byPath.get(p)!.metricsStatus, 'unavailable');
-      assert.match(byPath.get(p)!.metricsNote ?? '', /Java parser unavailable: .*network/);
+      assert.match(byPath.get(p)!.metricsNote ?? '', /Java metrics unavailable: .*network/);
     }
     assert.equal(downloads, 1);
   } finally {
