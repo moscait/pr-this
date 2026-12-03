@@ -450,3 +450,98 @@ test('SessionLogic.settled waits for a file in progress, and gives up after the 
     fs.rmSync(cacheDir, { recursive: true, force: true });
   }
 });
+
+// ---------------------------------------------------------------------------
+// Overview grounding (phase 2)
+
+import { Analyzer } from '../ai/analyzer';
+import { overviewDigestPlan, overviewMessages, overviewUsesLogic } from '../ai/prompts';
+
+/** A modified file whose diff adds `n` lines of about 40 characters. */
+function bigFile(p: string, n: number, logic?: FileLogic): DiffFile {
+  const lines = Array.from({ length: n }, (_, i) => ({ kind: 'add' as const, text: `    total = total + item${i} * rate; // ${i}`, newLine: i + 1 }));
+  return {
+    path: p, status: 'modified', additions: n, deletions: 0, binary: false,
+    hunks: [{ index: 1, header: `@@ -1,0 +1,${n} @@`, oldStart: 1, oldLines: 0, newStart: 1, newLines: n, lines }],
+    ...(logic ? { logic, logicStatus: 'ready' as const } : {}),
+  };
+}
+
+const lateLogic: FileLogic = {
+  language: 'java', distiller: '1.5.0', outsideRules: [],
+  rules: [{ name: 'Billing.total', change: 'modified', before: { start: 1, end: 3 }, after: { start: 1, end: 9 }, beforePseudocode: 'FUNCTION Billing.total\n  RETURN 0', afterPseudocode: 'FUNCTION Billing.total\n  FOR EACH item\n    ADD item * rate TO total\n  RETURN total' }],
+};
+const cosmeticLogic: FileLogic = {
+  language: 'java', distiller: '1.5.0', outsideRules: [],
+  rules: [{ name: 'Fmt.pretty', change: 'reformatted', before: { start: 1, end: 9 }, after: { start: 1, end: 9 } }],
+};
+
+function groundedSession(withFacts: boolean): ChangeSession {
+  const s = promptSession(bigFile('src/Billing.java', 400, withFacts ? lateLogic : undefined));
+  s.files.push(bigFile('src/Fmt.java', 150, withFacts ? cosmeticLogic : undefined), bigFile('src/Small.java', 3));
+  return s;
+}
+
+test('overview: a diff too large to send whole is replaced by its changed rules, and cosmetic files get the smallest share', () => {
+  const s = groundedSession(true);
+  const [system, user] = overviewMessages(s, 8000, 'English');
+  assert.match(system.content, /rules \(functions, methods, procedures\) they change instead/);
+  assert.match(user.content, /=== MODIFIED src\/Billing\.java \(\+400 -0\)\n\[diff too large for this prompt; the rules it changes instead\]\nRules changed in src\/Billing\.java/);
+  assert.match(user.content, /ADD item \* rate TO total/);
+  assert.match(user.content, /=== MODIFIED src\/Small\.java/);
+
+  const idx = s.files.findIndex((f) => f.path === 'src/Fmt.java');
+  assert.ok(overviewDigestPlan(s, 8000).budgets[idx] < overviewDigestPlan(s, 8000, undefined, false).budgets[idx], 'cosmetic file gets less');
+  assert.equal(overviewUsesLogic(s, 8000, 'English'), true);
+
+  // Without facts, or with `logic` off, the prompt is the plain trimmed diff.
+  const [plainSystem, plainUser] = overviewMessages(s, 8000, 'English', undefined, false);
+  assert.doesNotMatch(plainSystem.content, /LogicDistillery/);
+  assert.doesNotMatch(plainUser.content, /rules it changes instead/);
+  assert.deepEqual(overviewMessages(groundedSession(false), 8000, 'English'), overviewMessages(s, 8000, 'English', undefined, false));
+});
+
+test('overview: facts change nothing when the diff fits', () => {
+  const s = groundedSession(true);
+  assert.deepEqual(overviewMessages(s, 400_000, 'English'), overviewMessages(s, 400_000, 'English', undefined, false));
+  assert.equal(overviewUsesLogic(s, 400_000, 'English'), false);
+});
+
+test('overview cache: a grounded overview is found for the same change without facts, and facts are awaited only on a miss', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-this-grounded-'));
+  const realFetch = globalThis.fetch;
+  const prompts: string[] = [];
+  try {
+    const answer = JSON.stringify({ headline: 'h', intent: 'i', summary: 's', changeType: 'feature', risk: { level: 'medium', reasons: ['r'] }, keyChanges: [], reviewFocus: [], components: [], flows: [], files: [] });
+    globalThis.fetch = (async (_u: unknown, init?: { body?: string }) => {
+      prompts.push(String(init?.body ?? ''));
+      return new Response(`data: ${JSON.stringify({ choices: [{ delta: { content: answer } }] })}\n\ndata: [DONE]\n\n`, { status: 200 });
+    }) as typeof fetch;
+    const cfg = { id: 'openaiCompatible' as const, baseUrl: 'http://localhost:8000/v1', model: 'm', temperature: 0.2, ollamaContextLength: 8192 };
+    const opts = { maxChars: 8000, language: 'English' };
+    const analyzer = new Analyzer(dir);
+
+    let waited = 0;
+    const factsSettled = async () => void waited++;
+    await analyzer.overview(groundedSession(true), cfg, { ...opts, factsSettled });
+    assert.equal(waited, 1);
+    assert.equal(prompts.length, 1);
+    assert.match(prompts[0], /rules it changes instead/);
+
+    // The background scan and pre-warm see the same commit without facts: they find it, and nothing is asked again.
+    assert.equal(await analyzer.hasOverview(groundedSession(false), cfg, opts), true);
+    const again = await analyzer.overview(groundedSession(false), cfg, { ...opts, factsSettled });
+    assert.equal(again.cached, true);
+    assert.equal(again.overview.risk.level, 'medium');
+    assert.equal(waited, 1, 'a cache hit does not wait for facts');
+    assert.equal(prompts.length, 1);
+
+    // A change that fits never waits for facts.
+    const small = promptSession(bigFile('src/Small.java', 3));
+    await analyzer.overview(small, cfg, { ...opts, factsSettled });
+    assert.equal(waited, 1);
+  } finally {
+    globalThis.fetch = realFetch;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

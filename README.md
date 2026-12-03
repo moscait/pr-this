@@ -249,7 +249,7 @@ Opt-in, deterministic descriptions of the **rules** (functions, methods, procedu
 - **Header**: the LogicDistillery mark is in colour while LogicDistillery is describing or has described this change, and grey and hollow when it is off or no file is in a language you turned on. Hover it for details; click it to choose languages.
 - **Files**: a pill on each file card, such as `2 rules changed · 1 reformatted`. *Cosmetic* marks a file whose changes are layout or comments only.
 - **Lines**: a *Logic changes* card listing each rule that was added, removed, had its logic changed or was only reformatted, with a link to its hunk and before/after pseudocode.
-- **AI explanations**: file explanations and Ask use the changed rules as facts, so the AI is told which rules really changed and which only moved or were reformatted.
+- **AI explanations**: file explanations and Ask use the changed rules as facts, so the AI is told which rules really changed and which only moved or were reformatted. When a change is too large for the overview to send every diff whole, files whose diff would be cut short send their changed rules and pseudocode instead, and files with only cosmetic changes get the smallest share of the space.
 
 **How it works**
 - Both versions of each file are distilled on this machine in a worker thread, so the editor stays responsive. Older versions come straight from git.

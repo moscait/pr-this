@@ -5,7 +5,7 @@ are now made here, alongside the code.
 
 ## Status
 
-Phase 1 shipped in PR This 0.8.0 ([PR #26](https://github.com/moscait/pr-this/pull/26)). Phase 3 is built on `feat/logic-parity` and ships with the next release. This table is updated as each milestone merges.
+Phase 1 shipped in PR This 0.8.0 ([PR #26](https://github.com/moscait/pr-this/pull/26)). Phases 2 and 3 are built on `feat/logic-parity` and ship with the next release. This table is updated as each milestone merges.
 
 | Milestone | Phase | Status | PR / notes |
 | --- | --- | --- | --- |
@@ -18,7 +18,7 @@ Phase 1 shipped in PR This 0.8.0 ([PR #26](https://github.com/moscait/pr-this/pu
 | File prompt uses changed rules | 1 | Released (0.8.0) | File and Ask prompts; facts capped at a quarter of the diff budget; explanations wait up to 15 s for facts. #26 |
 | LogicDistillery v0.1.1: per-rule pseudocode, manifest ABI fix | 1 (LogicDistillery) | Done | [LogicDistillery#19](https://github.com/moscait/LogicDistillery/pull/19), released in [v0.1.1](https://github.com/moscait/logic-distillery-releases/releases/tag/v0.1.1). |
 | LogicDistillery: JavaScript adapter and module | 1 (LogicDistillery) | Done | [LogicDistillery#20](https://github.com/moscait/LogicDistillery/pull/20), released in [v0.1.2](https://github.com/moscait/logic-distillery-releases/releases/tag/v0.1.2). `.js`, `.mjs`, `.cjs`, `.jsx`; ABI 2; `distiller.mjs` unchanged. |
-| Overview grounding + cosmetic-only weighting | 2 | In progress | |
+| Overview grounding + cosmetic-only weighting | 2 | Built | Only when the overview diff is over budget. Cosmetic-only files score relevance 0; a file whose diff would be trimmed sends its changed rules (redacted, in the untrusted diff block) when they fit its share. The cache key is the prompt without facts plus `logic:<distiller version>`, like relevance scores, so background overviews (no facts) and Change Lens overviews (facts) find each other. The panel waits for facts (up to 15 s) only on a cache miss. |
 | LogicDistillery v0.1.3: per-rule and per-file code metrics | 3 (LogicDistillery) | Done | [LogicDistillery#21](https://github.com/moscait/LogicDistillery/pull/21), released in [v0.1.3](https://github.com/moscait/logic-distillery-releases/releases/tag/v0.1.3). ABI 2, distiller 1.5.0; `file_metrics` and per-rule metrics are additive. A port of PR This's counting rules. |
 | Metrics from LogicDistillery; Python and T-SQL metrics | 3 | Built | Pins v0.1.3. Metrics read `file_metrics` from the same cached RuleIR as logic facts (`RuleIrSource`, one distill per blob for both). Identical to the tree-sitter engine on 197 files / 16,891 functions. `web-tree-sitter` and the grammar downloads are removed. `.mts`/`.cts` are passed as `.ts`, since the module refuses those extensions. |
 | Callers of changed rules (Java, C#) | 4 | Not started | |

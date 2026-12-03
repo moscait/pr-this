@@ -301,6 +301,10 @@ export class LensPanel {
             language,
             force,
             signal: ctl.signal,
+            // Ground a too-large overview in the logic facts when they are on their way (bounded wait per file).
+            factsSettled: async () => {
+              await Promise.all(this.session.files.map((f) => this.logic.settled(f, ctl.signal)));
+            },
             onProgress: (chars, partial) => {
               if (chars - last > 64) {
                 last = chars;

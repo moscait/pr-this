@@ -10,7 +10,7 @@ import type {
   ReviewFocus,
   Severity,
 } from '../shared/types';
-import { buildDiffDigest, planDiffDigest, redactSecrets, renderFileDiff, type DiffDigestPlan } from '../core/diff';
+import { buildDiffDigest, fileDiffHeader, planDiffDigest, redactSecrets, renderFileDiff, type DiffDigestPlan } from '../core/diff';
 import { usableDiagnostics } from '../core/diagnostics';
 import { describeImageMeta } from '../core/image';
 import { isCosmetic } from '../shared/logic';
@@ -223,36 +223,83 @@ export function relevanceWeight(score: number | undefined): number {
   return 2 ** v;
 }
 
-function overviewDigestInput(s: ChangeSession, maxChars: number, relevance?: ReadonlyMap<string, number>) {
+/** Logic facts are ready for the file, so the overview may use them. */
+const factsFor = (f: DiffFile) => (f.logicStatus === 'ready' && !f.excluded ? f.logic : undefined);
+
+/**
+ * Per-file shares of the overview budget: from relevance scores when there are any, and with logic facts a file whose
+ * every change is cosmetic scores 0 (the smallest share). Undefined when neither applies, which favours small files.
+ */
+function overviewWeights(aiFiles: DiffFile[], relevance: ReadonlyMap<string, number> | undefined, logic: boolean): number[] | undefined {
+  const cosmetic = aiFiles.map((f) => {
+    const l = logic ? factsFor(f) : undefined;
+    return !!l && isCosmetic(l);
+  });
+  if (!relevance && !cosmetic.some(Boolean)) return undefined;
+  return aiFiles.map((f, i) => relevanceWeight(cosmetic[i] ? 0 : relevance?.get(f.path)));
+}
+
+/**
+ * In place of a file diff that would be cut short in the overview: the rules it changes with their pseudocode, which is
+ * usually much shorter than the diff it summarizes. Undefined when the file has no changed rules to describe.
+ */
+function overviewLogicDigest(f: DiffFile, budget: number): string | undefined {
+  const l = factsFor(f);
+  if (!l?.rules.length) return undefined;
+  const head = `${fileDiffHeader(f)}\n[diff too large for this prompt; the rules it changes instead]`;
+  const facts = logicFacts(f, budget - head.length - 1);
+  return facts ? `${head}\n${facts}` : undefined;
+}
+
+function overviewDigestInput(s: ChangeSession, maxChars: number, relevance: ReadonlyMap<string, number> | undefined, logic: boolean) {
   const aiFiles = s.files.filter((f) => !f.excluded);
   // File list and diff share the budget, so the whole prompt stays near maxChars.
   const list = fileTable(s.files, Math.floor(maxChars * FILE_LIST_SHARE));
   const budget = Math.max(1000, maxChars - list.length);
-  const weights = relevance ? aiFiles.map((f) => relevanceWeight(relevance.get(f.path))) : undefined;
+  const weights = overviewWeights(aiFiles, relevance, logic);
   return { aiFiles, list, budget, weights };
 }
 
 /** How the overview prompt shares its diff budget among files, with or without relevance scores. */
-export function overviewDigestPlan(s: ChangeSession, maxChars: number, relevance?: ReadonlyMap<string, number>): DiffDigestPlan & { files: DiffFile[] } {
-  const { aiFiles, budget, weights } = overviewDigestInput(s, maxChars, relevance);
+export function overviewDigestPlan(s: ChangeSession, maxChars: number, relevance?: ReadonlyMap<string, number>, logic = true): DiffDigestPlan & { files: DiffFile[] } {
+  const { aiFiles, budget, weights } = overviewDigestInput(s, maxChars, relevance, logic);
   return { files: aiFiles, ...planDiffDigest(aiFiles, budget, weights) };
 }
 
-/** Whether the overview diff must be trimmed to fit, the only case where relevance scores change the prompt. */
+/**
+ * Whether the overview diff must be trimmed to fit, the only case where relevance scores and logic facts change the
+ * prompt.
+ */
 export function overviewDigestOverBudget(s: ChangeSession, maxChars: number): boolean {
-  const plan = overviewDigestPlan(s, maxChars);
+  const plan = overviewDigestPlan(s, maxChars, undefined, false);
   return plan.budgets.some((b, i) => b < plan.full[i].length);
 }
 
+const OVERVIEW_LOGIC_INSTRUCTION =
+  'Some diffs were too large for this prompt. Those files list the rules (functions, methods, procedures) they change instead, with pseudocode worked out deterministically from the code by LogicDistillery: treat that as the authoritative description of those changes. A rule marked reformatted changed only in layout or comments.';
+
 /**
  * Messages for the overview. `relevance` (file path to a 0-4 score) gives more important files a larger share of
- * the diff budget; without it the budget favours small files.
+ * the diff budget; without it the budget favours small files. When the diff is too large, files' logic facts (unless
+ * `logic` is false) give cosmetic-only files the smallest share and stand in for diffs that would be cut short.
  */
-export function overviewMessages(s: ChangeSession, maxChars: number, language: string, relevance?: ReadonlyMap<string, number>): ChatMessage[] {
-  const { aiFiles, list, budget, weights } = overviewDigestInput(s, maxChars, relevance);
-  const digest = buildDiffDigest(aiFiles, budget, weights);
+export function overviewMessages(s: ChangeSession, maxChars: number, language: string, relevance?: ReadonlyMap<string, number>, logic = true): ChatMessage[] {
+  const { aiFiles, list, budget, weights } = overviewDigestInput(s, maxChars, relevance, logic);
+  let grounded = false;
+  const digest = buildDiffDigest(
+    aiFiles,
+    budget,
+    weights,
+    logic
+      ? (f, b) => {
+          const d = overviewLogicDigest(f, b);
+          grounded ||= d !== undefined && d.length <= b;
+          return d;
+        }
+      : undefined,
+  );
   const system = `${SYSTEM_BASE}
-Write all human-readable text in ${language}.
+Write all human-readable text in ${language}.${grounded ? `\n${OVERVIEW_LOGIC_INSTRUCTION}` : ''}
 Respond with a single JSON object only — no markdown fences, no commentary — matching this schema:
 ${OVERVIEW_SCHEMA}`;
   const user = `${describeScope(s)}
@@ -264,6 +311,12 @@ ${untrusted('diff', `Unified diff:\n${digest}`)}`;
     { role: 'system', content: system },
     { role: 'user', content: user },
   ];
+}
+
+/** Whether logic facts change this session's overview prompt (only when its diff is too large to send whole). */
+export function overviewUsesLogic(s: ChangeSession, maxChars: number, language: string, relevance?: ReadonlyMap<string, number>): boolean {
+  if (!s.files.some((f) => factsFor(f)) || !overviewDigestOverBudget(s, maxChars)) return false;
+  return JSON.stringify(overviewMessages(s, maxChars, language, relevance)) !== JSON.stringify(overviewMessages(s, maxChars, language, relevance, false));
 }
 
 /** Share of a file prompt's diff budget the logic facts may use; the diff gets the rest. */
