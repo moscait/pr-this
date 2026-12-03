@@ -17,9 +17,12 @@ import {
   normalizeFileDetail,
   normalizeOverview,
   OVERVIEW_JSON_SCHEMA,
+  overviewDigestOverBudget,
   overviewMessages,
+  overviewUsesLogic,
   PROMPT_VERSION,
 } from './prompts';
+import { DISTILLER_VERSION } from '../logic/modules';
 import { chat, ProviderConfig } from './providers';
 import type { RelevanceScorer } from './relevance';
 
@@ -29,6 +32,11 @@ interface Opts {
   force?: boolean;
   signal?: AbortSignal;
   onProgress?: (chars: number, partial?: Overview) => void;
+  /**
+   * Overview only: waits (briefly) for logic facts still being worked out. Called only when a new overview is needed
+   * and its diff is too large to send whole, the one case where facts change the prompt.
+   */
+  factsSettled?: () => Promise<void>;
 }
 
 /** Runs the LLM pipeline with a content-addressed on-disk cache. */
@@ -55,11 +63,21 @@ export class Analyzer {
   }
 
   /**
-   * The overview's cache key comes from the prompt without relevance scores plus the engine that scored it, so
-   * `hasOverview` can answer without asking the engine (its scores are deterministic for the same input).
+   * The overview's cache key comes from the prompt without relevance scores or logic facts, plus the engine that scored
+   * it and the LogicDistillery version whose facts it used. Both inputs are deterministic for the same change, so
+   * `hasOverview` can answer without them: a commit explained in the background (no facts) and the same commit opened
+   * in the Change Lens (facts) find each other's overview.
    */
-  private overviewKey(s: ChangeSession, cfg: ProviderConfig, o: Pick<Opts, 'maxChars' | 'language'>, relevanceId?: string): string {
-    return this.key('overview', cfg, o.language, JSON.stringify(overviewMessages(s, o.maxChars, o.language)), relevanceId ? `relevance:${relevanceId}` : '');
+  private overviewKey(s: ChangeSession, cfg: ProviderConfig, o: Pick<Opts, 'maxChars' | 'language'>, relevanceId?: string, logic?: boolean): string {
+    const extra = [relevanceId ? `relevance:${relevanceId}` : '', logic ? `logic:${DISTILLER_VERSION}` : ''].filter(Boolean).join(' ');
+    return this.key('overview', cfg, o.language, JSON.stringify(overviewMessages(s, o.maxChars, o.language, undefined, false)), extra);
+  }
+
+  /** Keys an existing overview of `s` may be cached under, the most informed first. */
+  private overviewKeys(s: ChangeSession, cfg: ProviderConfig, o: Pick<Opts, 'maxChars' | 'language'>): string[] {
+    const id = this.relevance?.id();
+    const ids = id ? [id, undefined] : [undefined];
+    return ids.flatMap((r) => [this.overviewKey(s, cfg, o, r, true), this.overviewKey(s, cfg, o, r, false)]);
   }
 
   private key(kind: string, cfg: ProviderConfig, language: string, content: string, extra = ''): string {
@@ -126,9 +144,8 @@ export class Analyzer {
   }
 
   async hasOverview(s: ChangeSession, cfg: ProviderConfig, o: Pick<Opts, 'maxChars' | 'language'>): Promise<boolean> {
-    const id = this.relevance?.id();
-    if (id && (await this.exists(this.overviewKey(s, cfg, o, id)))) return true;
-    return this.exists(this.overviewKey(s, cfg, o));
+    for (const k of this.overviewKeys(s, cfg, o)) if (await this.exists(k)) return true;
+    return false;
   }
 
   async hasFileDetail(f: DiffFile, _overview: Overview | undefined, cfg: ProviderConfig, o: Pick<Opts, 'maxChars' | 'language'>): Promise<boolean> {
@@ -138,18 +155,18 @@ export class Analyzer {
 
   async overview(s: ChangeSession, cfg: ProviderConfig, o: Opts): Promise<{ overview: Overview; cached: boolean }> {
     // The prompt holds everything the answer depends on (files, diff digest, commit messages), so it is the cache key.
-    const id = this.relevance?.id();
-    if (!o.force && id) {
-      // Already explained, with relevance scores or before scoring was on: keep it rather than ask the engine.
-      // Regenerate (force) rescores.
-      for (const k of [this.overviewKey(s, cfg, o, id), this.overviewKey(s, cfg, o)]) {
+    if (!o.force) {
+      // Already explained, with or without relevance scores or logic facts: keep it rather than ask the engine.
+      // Regenerate (force) rescores and uses the facts now available.
+      for (const k of this.overviewKeys(s, cfg, o)) {
         const hit = await this.read<Overview>(k);
         if (hit) return { overview: hit, cached: true };
       }
     }
+    if (o.factsSettled && overviewDigestOverBudget(s, o.maxChars)) await o.factsSettled();
     const rel = await this.relevance?.scoresFor(s, o.maxChars, o.signal);
     const messages = overviewMessages(s, o.maxChars, o.language, rel?.scores);
-    const key = this.overviewKey(s, cfg, o, rel?.id);
+    const key = this.overviewKey(s, cfg, o, rel?.id, overviewUsesLogic(s, o.maxChars, o.language, rel?.scores));
     if (!o.force) {
       const hit = await this.read<Overview>(key);
       if (hit) return { overview: hit, cached: true };

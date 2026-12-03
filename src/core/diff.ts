@@ -383,11 +383,16 @@ function trimHunkContext(lines: DiffFile['hunks'][number]['lines'], maxContext: 
  * Render a file's diff compactly for an LLM prompt. With a finite `maxChars` the result is at most
  * `maxChars` long (unless even the file header does not fit), cutting the diff off at a line boundary.
  */
+/** The first line of a file's rendered diff, e.g. `=== MODIFIED src/a.ts (+3 -1)`. */
+export function fileDiffHeader(f: DiffFile): string {
+  const imgNote = f.image ? ` [${describeImageMeta(f.image.before, f.image.after)}]` : '';
+  return `=== ${f.status.toUpperCase()} ${f.oldPath ? `${f.oldPath} -> ` : ''}${f.path} (+${f.additions} -${f.deletions})${imgNote}`;
+}
+
 export function renderFileDiff(f: DiffFile, maxChars = Infinity, opts: boolean | RenderDiffOptions = false): string {
   const o: RenderDiffOptions = typeof opts === 'boolean' ? { numberHunks: opts } : opts;
   const redact = !o.sendSecretFiles;
-  const imgNote = f.image ? ` [${describeImageMeta(f.image.before, f.image.after)}]` : '';
-  const head = `=== ${f.status.toUpperCase()} ${f.oldPath ? `${f.oldPath} -> ` : ''}${f.path} (+${f.additions} -${f.deletions})${imgNote}`;
+  const head = fileDiffHeader(f);
   if (f.binary) return head + `\n[${f.image ? describeImageMeta(f.image.before, f.image.after) : 'binary file'}]`;
   if (f.excluded) return head + `\n[diff omitted: ${f.excludedReason ?? 'excluded from AI'}]`;
   if (o.compactDeletions && f.status === 'deleted' && f.additions === 0 && f.deletions > 30) {
@@ -517,16 +522,26 @@ export function planDiffDigest(files: DiffFile[], maxChars: number, weights?: re
 
 /**
  * Fit all file diffs into a character budget (see `planDiffDigest`), noting files left out. `weights`, one per file,
- * give more important files a larger share. The result is never longer than `maxChars`
- * (for any budget of at least a few hundred characters).
+ * give more important files a larger share. `instead` may replace a diff that would be cut short with something that
+ * describes the file better in its budget (it must return at most `budget` characters, or undefined to keep the cut
+ * diff). The result is never longer than `maxChars` (for any budget of at least a few hundred characters).
  */
-export function buildDiffDigest(files: DiffFile[], maxChars: number, weights?: readonly number[]): string {
+export function buildDiffDigest(
+  files: DiffFile[],
+  maxChars: number,
+  weights?: readonly number[],
+  instead?: (f: DiffFile, budget: number) => string | undefined,
+): string {
   const { full, budgets } = planDiffDigest(files, maxChars, weights);
   const parts: string[] = [];
   let omitted = 0;
   files.forEach((f, i) => {
     if (!budgets[i]) omitted++;
-    else parts.push(budgets[i] >= full[i].length ? full[i] : renderFileDiff(f, budgets[i], DIGEST_RENDER_OPTS));
+    else if (budgets[i] >= full[i].length) parts.push(full[i]);
+    else {
+      const other = instead?.(f, budgets[i]);
+      parts.push(other !== undefined && other.length <= budgets[i] ? other : renderFileDiff(f, budgets[i], DIGEST_RENDER_OPTS));
+    }
   });
   if (omitted) {
     parts.push(`… [diffs of ${omitted} more file${omitted === 1 ? '' : 's'} left out to fit the size limit; see the list of changed files]`);

@@ -11,7 +11,7 @@ Started Dec 2, 2026. This file is the design of record for filtering the Changes
 | Background risk scan (newest or oldest n) | Built | `src/risk/scan.ts`, on the existing `BackgroundQueue` |
 | Risk filter in the filter picker | Built | `minRisk` / `maxRisk` on `CommitFilter` |
 | Changes view: risk icons, groups, progress, badge | Built | |
-| Cosmetic-only commits rated low without AI | Planned | Needs [LogicDistillery](logic-distillery.md) phase 2 |
+| Cosmetic-only commits rated low without AI | Planned | Unblocked: logic facts are ready to use. The scan would distill each commit (local, free) before deciding to call the AI. |
 
 Built and unit-tested (12 tests); not yet tried in a VS Code window. Ships with the next PR This release, which is on hold until the LogicDistillery design's items are done.
 

@@ -9,6 +9,7 @@ All notable changes to PR This are listed here. The format follows [Keep a Chang
 - Filter the Changes view by the AI's risk rating: **Risk at least…** and **Risk at most…** in the commit filter. PR This rates the newest (or oldest) commits matching the rest of the filter in the background (`prThis.riskScan.count`, `prThis.riskScan.order`); matches appear as they are rated, with progress, Pause/Resume and a match count on the view. With a cloud provider it asks before spending requests unless `prThis.backgroundPrewarm` is `always`.
 - Rated commits show their risk (red, amber or green) with the reasons in the tooltip, whether or not a filter is set.
 - Code metrics for Python and T-SQL.
+- The overview uses logic changes for changes too large to send whole: a file whose diff would be cut short is described by its changed rules and their pseudocode, and files with only cosmetic changes get the smallest share of the prompt. An overview made this way is reused for the same change by background explanations and the risk scan.
 
 ### Changed
 
