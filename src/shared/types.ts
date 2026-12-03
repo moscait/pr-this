@@ -90,7 +90,7 @@ export interface DiffFile {
   excludedReason?: string;
 }
 
-/** Languages code metrics can be turned on for (setting `prThis.metrics.languages`): every language LogicDistillery reads. */
+/** Languages code metrics cover: every language LogicDistillery reads (setting `prThis.logicDistillery.languages`). */
 export type MetricsLanguage = LogicLanguage;
 
 /** `pending`: being measured (the parser may be downloading); `unavailable`: see `metricsNote`. */
@@ -130,7 +130,7 @@ export interface FileMetricsResult {
   after?: FileMetrics;
 }
 
-/** Languages LogicDistillery can describe (setting `prThis.logic.languages`). */
+/** Languages LogicDistillery can describe (setting `prThis.logicDistillery.languages`). */
 export type LogicLanguage = 'java' | 'python' | 'javascript' | 'typescript' | 'csharp' | 'tsql';
 
 /**
@@ -298,7 +298,7 @@ export type HostMessage =
   | { type: 'file:diagnostics'; path: string; diagnostics: DiffDiagnostic[]; status?: DiagnosticsStatus }
   | { type: 'file:metrics'; path: string; metrics?: FileMetricsResult; status: MetricsStatus; note?: string }
   | { type: 'file:logic'; path: string; logic?: FileLogic; status?: LogicStatus; note?: string }
-  /** Languages the user turned LogicDistillery on for (`prThis.logic.languages`). */
+  /** Languages the user turned LogicDistillery on for (`prThis.logicDistillery.languages`). */
   | { type: 'logic:config'; languages: LogicLanguage[] }
   | { type: 'ask:chunk'; id: string; text: string }
   | { type: 'ask:done'; id: string }
@@ -315,5 +315,5 @@ export type WebviewMessage =
   | { type: 'cancelAsk'; id: string }
   | { type: 'configureProvider' }
   | { type: 'copyMarkdown' }
-  /** Open the `prThis.logic.languages` setting. */
+  /** Open the `prThis.logicDistillery.languages` setting. */
   | { type: 'openLogicSettings' };

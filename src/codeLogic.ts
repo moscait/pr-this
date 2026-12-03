@@ -1,15 +1,43 @@
 import * as vscode from 'vscode';
 import type { LogicLanguage } from './shared/types';
 import { WorkerDistiller } from './logic/client';
-import { LOGIC_LANGUAGES, LogicModuleStore } from './logic/modules';
+import { LogicModuleStore, pickLanguages } from './logic/modules';
 import { RuleIrCache, RuleIrSource } from './logic/ruleIr';
 import { SessionLogic } from './logic/session';
 import { SessionMetrics } from './metrics/session';
 
-/** Languages the user turned LogicDistillery on for (`prThis.logic.languages`); empty by default. */
-export function enabledLogicLanguages(): Set<LogicLanguage> {
-  const v = vscode.workspace.getConfiguration('prThis').get<unknown>('logic.languages', []);
-  return new Set(Array.isArray(v) ? LOGIC_LANGUAGES.filter((l) => v.includes(l)) : []);
+/** One setting turns LogicDistillery on per language, for both logic changes and code metrics. */
+export const LANGUAGES_SETTING = 'prThis.logicDistillery.languages';
+/** The two settings it replaced in 1.0. */
+const OLD_SETTINGS = ['logic.languages', 'metrics.languages'] as const;
+
+const newKey = LANGUAGES_SETTING.slice('prThis.'.length);
+
+/** Languages the user turned LogicDistillery on for; empty by default. */
+export function enabledLanguages(): Set<LogicLanguage> {
+  const c = vscode.workspace.getConfiguration('prThis');
+  const now = c.inspect<unknown>(newKey)?.globalValue;
+  if (now !== undefined) return new Set(pickLanguages(now));
+  // Not moved yet (or moving failed): what the two old settings turned on.
+  return new Set(pickLanguages(...OLD_SETTINGS.map((k) => c.inspect<unknown>(k)?.globalValue)));
+}
+
+/**
+ * Moves `prThis.logic.languages` and `prThis.metrics.languages` into `prThis.logicDistillery.languages` once: every
+ * language either one turned on, since both features now come from the same module. Then removes the old ones.
+ */
+export async function migrateLanguageSettings(): Promise<void> {
+  const c = vscode.workspace.getConfiguration('prThis');
+  const old = OLD_SETTINGS.map((k) => c.inspect<unknown>(k)?.globalValue);
+  if (old.every((v) => v === undefined)) return;
+  try {
+    if (c.inspect<unknown>(newKey)?.globalValue === undefined) {
+      await c.update(newKey, pickLanguages(...old), vscode.ConfigurationTarget.Global);
+    }
+    for (const k of OLD_SETTINGS) await c.update(k, undefined, vscode.ConfigurationTarget.Global);
+  } catch {
+    /* settings file not writable: enabledLanguages() keeps reading the old settings */
+  }
 }
 
 /**

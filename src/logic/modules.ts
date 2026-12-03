@@ -34,6 +34,12 @@ export const LOGIC_FILES: Record<LogicFileId, PinnedFile> = {
 
 export const LOGIC_LANGUAGES: readonly LogicLanguage[] = ['java', 'python', 'javascript', 'typescript', 'csharp', 'tsql'];
 
+/** The LogicDistillery languages named in any of `values` (setting values, so anything may be there), in a fixed order. */
+export function pickLanguages(...values: unknown[]): LogicLanguage[] {
+  const named = new Set(values.flatMap((v) => (Array.isArray(v) ? v : [])));
+  return LOGIC_LANGUAGES.filter((l) => named.has(l));
+}
+
 export { LOGIC_LANGUAGE_LABELS, logicLanguageOf } from '../shared/logic';
 
 export class LogicError extends Error {}
