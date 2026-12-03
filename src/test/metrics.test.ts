@@ -5,7 +5,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { WorkerDistiller, type LogicDistiller } from '../logic/client';
 import { LogicModuleStore, logicLanguageOf } from '../logic/modules';
-import { distillPath, RuleIrCache, RuleIrSource } from '../logic/ruleIr';
+import { RuleIrCache, RuleIrSource } from '../logic/ruleIr';
 import { MetricsError, toFileMetrics } from '../metrics/session';
 import type { FileMetrics } from '../shared/types';
 
@@ -19,7 +19,7 @@ after(() => distiller.dispose());
 async function measure(filePath: string, source: string): Promise<FileMetrics> {
   const lang = logicLanguageOf(filePath);
   if (!lang) throw new MetricsError('Metrics are not available for this file type.');
-  return toFileMetrics(await distiller.distill(lang, distillPath(filePath), source));
+  return toFileMetrics(await distiller.distill(lang, filePath, source));
 }
 
 const fns = (m: FileMetrics) => m.functions.map((f) => [f.name, f.complexity, f.nesting, f.params]);
@@ -35,9 +35,6 @@ test('metrics cover every LogicDistillery language; .mts and .cts are read as Ty
   assert.equal(logicLanguageOf('proc.sql'), 'tsql');
   for (const d of ['types.d.ts', 'types.d.mts', 'types.d.cts']) assert.equal(logicLanguageOf(d), undefined);
   assert.equal(logicLanguageOf('README.md'), undefined);
-  assert.equal(distillPath('src/a.mts'), 'src/a.ts');
-  assert.equal(distillPath('src/a.CTS'), 'src/a.ts');
-  assert.equal(distillPath('src/a.tsx'), 'src/a.tsx');
 });
 
 test('JavaScript: complexity, nesting, params and names', async () => {

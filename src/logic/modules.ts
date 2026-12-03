@@ -7,7 +7,7 @@ import { PinnedStore, type PinnedFile } from '../core/pinned';
 import type { LogicLanguage } from '../shared/types';
 
 /** The release the pins below come from. */
-export const LOGIC_RELEASE = '0.1.3';
+export const LOGIC_RELEASE = '0.1.4';
 /** What the release's modules report as `default_distiller_version`; results are cached per distiller version. */
 export const DISTILLER_VERSION = '1.5.0';
 /** The module ABI the loader and modules speak. */
@@ -24,12 +24,12 @@ const pin = (file: string, sha256: string, bytes: number): PinnedFile => ({ file
  */
 export const LOGIC_FILES: Record<LogicFileId, PinnedFile> = {
   loader: pin('distiller.mjs', '2003235603c543794322c28ede71ba9380bdcae86505003212e13dc07741ce46', 5417),
-  java: pin('logic-distillery-java.wasm', 'e326d0c60dc1ce4f0898bfa1f12fcd213855c8c1dffd921dafc46e3e53cdb6a3', 1412334),
-  python: pin('logic-distillery-python.wasm', '5fe5eb559a866476a439a3aa0c491ed769c296d7876f551e626b68f747d6aa3e', 1438607),
-  javascript: pin('logic-distillery-javascript.wasm', 'f62e4602a1f662841379bbce08a51cca7ce827e3d1ead03aa01044828162f1ee', 1406296),
-  typescript: pin('logic-distillery-typescript.wasm', '39f6651764b0016cb0eb7b3cfdfb609f20ce2f0bd88a8652a751bfbd97826008', 3839458),
-  csharp: pin('logic-distillery-csharp.wasm', '8c9c7d429dbeb6390221c0d5555e0c1fa56bc46db9ac52241bdeed3cc72cb1e2', 8310987),
-  tsql: pin('logic-distillery-tsql.wasm', '0259e3eb20bcd7c493d0ae9b88c7d72074be265711c9268fc17dafff93374b42', 11364829),
+  java: pin('logic-distillery-java.wasm', 'df58bbcd5c83ba6f331746980646c3df51e2bedb05c45b5c4e19afcd1a99c66b', 1412334),
+  python: pin('logic-distillery-python.wasm', '6c100e7d939d6423ce4cb5c98de0628a69eab0269c7961169ab5a89f3fafc80c', 1438607),
+  javascript: pin('logic-distillery-javascript.wasm', 'a7dedfcd7ece2101dc502e71f3b42d5b6d64616f68472727baeb1e0681e07ee6', 1406296),
+  typescript: pin('logic-distillery-typescript.wasm', 'b1e7d1aad19a0a7e51cc35185d69c61ba57df69d769663cfd5ec43dbbb7ce1a5', 3839474),
+  csharp: pin('logic-distillery-csharp.wasm', '65ca8dac8da951439cc7ad4eecc1f08e2003f318be1590e49fdf006412a1c872', 8310987),
+  tsql: pin('logic-distillery-tsql.wasm', '942affe34f6bd977a0851c41bcddf33a885d1c6f832bafb506202c053185d072', 11364845),
 };
 
 export const LOGIC_LANGUAGES: readonly LogicLanguage[] = ['java', 'python', 'javascript', 'typescript', 'csharp', 'tsql'];

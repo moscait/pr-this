@@ -15,7 +15,8 @@ All notable changes to PR This are listed here. The format follows [Keep a Chang
 
 ### Changed
 
-- Code metrics now come from LogicDistillery (v0.1.3), the same module as logic changes, instead of PR This's own tree-sitter parsers. The numbers for Java, JavaScript, TypeScript and C# are unchanged; one download per language now serves both features, and PR This no longer ships a parser runtime. The old parser downloads and metrics cache are removed from global storage. Logic changes now also cover `.mts` and `.cts` files.
+- Code metrics now come from LogicDistillery, the same module as logic changes, instead of PR This's own tree-sitter parsers. The numbers for Java, JavaScript, TypeScript and C# are unchanged; one download per language now serves both features, and PR This no longer ships a parser runtime. The old parser downloads and metrics cache are removed from global storage. Logic changes now also cover `.mts` and `.cts` files.
+- LogicDistillery is pinned at v0.1.4, which reads `.mts` and `.cts` files itself. Results cached with v0.1.3 are still used.
 - One setting, `prThis.logicDistillery.languages`, now turns on both logic changes and code metrics per language, since both come from the same module. It replaces `prThis.logic.languages` and `prThis.metrics.languages`: languages from either are moved to it automatically, so a language that had only one of the two features turned on now gets both.
 
 ## [0.8.0] - 2026-12-02
