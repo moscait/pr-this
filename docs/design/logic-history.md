@@ -8,9 +8,10 @@ logic over git history**. It says what each project builds, what they share, and
 
 | Milestone | Side | Status | Notes |
 | --- | --- | --- | --- |
-| Joint design (this page) | Both | Draft | Scope decided (see [Decisions](#decisions-dec-3-2026)); waiting for LogicDistillery's review |
-| Shared contract: commit logic summary | LogicDistillery | Not started | A versioned JSON shape; see [Shared contract](#shared-contract) |
-| `changed_rules` across a whole commit (moved rules) | LogicDistillery | Not started | Ask 1 |
+| Joint design (this page) | Both | Reviewed | Scope decided and LogicDistillery's review folded in; see [Decisions](#decisions-dec-3-2026) and [Review](#logicdistillery-review-dec-3-2026) |
+| `rule_key` in RuleIR | LogicDistillery | Not started | Stable rule identity, including overloads; a RuleIR schema bump |
+| Shared contract: commit logic summary | LogicDistillery | Not started | A versioned JSON shape, built by LogicDistillery; see [Shared contract](#shared-contract) |
+| `commit_changes` query (moved rules, summary) | LogicDistillery | Not started | Ask 1 |
 | Logic index per commit | PR This | Not started | Like the risk index; local and free |
 | Commit filter: rule changed, hide cosmetic-only | PR This | Not started | Reuses the risk filter's scan window |
 | Rule history (from a rule card, or at the cursor) | PR This | Not started | |
@@ -69,7 +70,9 @@ produce the same summary.
 ### Commit logic summary
 
 A commit's logic summary is what `changed_rules` says about every file the commit changes, plus whether the commit as
-a whole was cosmetic. Proposed shape (schema version 1):
+a whole was cosmetic. **LogicDistillery builds it**: the `commit_changes` query (Ask 1) returns it, and the CLI calls
+the same Rust function natively, so the two tools' summaries agree because they run the same code, not by convention.
+Proposed shape (schema version 1):
 
 ```json
 {
@@ -81,19 +84,37 @@ a whole was cosmetic. Proposed shape (schema version 1):
       "old_path": null,
       "language": "java",
       "rules": [
-        { "qualified_name": "Fees.lateFee", "change": "modified" },
-        { "qualified_name": "Fees.waive", "change": "removed" }
+        { "rule_key": "method:Fees.lateFee(Invoice)", "qualified_name": "Fees.lateFee", "change": "modified" },
+        { "rule_key": "method:Fees.waive(Invoice,String)", "qualified_name": "Fees.waive", "change": "removed" }
       ],
       "outside_rules": 1
     }
   ],
-  "moved": [{ "qualified_name": "Fees.round", "from": "src/Fees.java", "to": "src/Money.java" }],
+  "moved": [
+    {
+      "rule_key": "method:Fees.round(BigDecimal)",
+      "qualified_name": "Fees.round",
+      "from": "src/Fees.java",
+      "to": "src/Money.java",
+      "change": "unchanged"
+    }
+  ],
   "cosmetic": false,
   "complete": true
 }
 ```
 
 - `change` is `changed_rules`' value: `added`, `removed`, `modified`, `reformatted`.
+- `rule_key` identifies a rule: its kind, qualified name and parameter types (arity when types are unknown), never
+  line numbers. History matches rules by `rule_key`, not by qualified name, since today overloads are told apart by
+  source order (`#2`, `#3`) and adding one above another would look like a removal and an addition. The exact key text
+  above is illustrative; LogicDistillery defines it.
+- A moved rule's `change` is `unchanged` or `modified`. A pure move is not a logic change; a move with a changed body
+  is. A rule renamed in place (same body, new name) is **not** detected: it shows as `removed` plus `added`.
+- `outside_rules` counts hunks not inside any rule, including imports and field declarations. A changed field
+  initializer is a logic change (recorded for Java and C# from RuleIR schema 1.6), so such a file is not cosmetic.
+- Files are ordered by path, rules by `rule_key`, and `moved` by `rule_key`; LogicDistillery's one function defines
+  this order.
 - `cosmetic` is true when every file LogicDistillery could describe has only `reformatted` rules and nothing outside
   rules, and no file was left undescribed. This is the same test as PR This's cosmetic-only risk shortcut.
 - `complete` is false when a file in the commit couldn't be described: another language, a language turned off, too
@@ -103,18 +124,43 @@ a whole was cosmetic. Proposed shape (schema version 1):
 - The summary is a pure function of (distiller version, the commit's files before and after). A new distiller version
   is a new summary; old ones are ignored, not migrated.
 
-LogicDistillery would publish this schema (with a JSON Schema file) and its own CLI would emit it; PR This would
-produce the same JSON from the WASM queries.
+LogicDistillery publishes this schema (with a JSON Schema file). Its CLI and PR This both get the summary from the
+same function, natively or through the WASM query.
+
+### Which files a commit changed
+
+`old_path` and the file list come from each host's git call, so the call is part of the contract:
+
+```sh
+git diff-tree -r -M --no-commit-id <first parent> <commit>
+```
+
+- Rename detection at git's default 50% similarity.
+- Merge commits are compared with their **first parent** only. A root commit is compared with the empty tree.
+- `diff-tree` is plumbing, so the user's diff settings (`diff.renames`, external diff tools) don't change the result.
 
 ### Asks of LogicDistillery
 
-1. **`changed_rules` for a whole commit.** A query that takes every changed file's before and after RuleIR and the
-   hunks, and returns the per-file results plus `moved` rules. Per file, a rule moved to another file shows as
-   `removed` in one and `added` in the other, which history would report as two logic changes. Only a query that sees
-   both files can tell it was moved, and whether its logic changed on the way.
+1. **`commit_changes`: `changed_rules` for a whole commit, returning the summary.** Per file, a rule moved to another
+   file shows as `removed` in one and `added` in the other, which history would report as two logic changes. Only a
+   query that sees both files can tell it was moved, and whether its logic changed on the way, so it must be one call.
+   LogicDistillery's proposed shape:
+
+   ```text
+   query({ op: "commit_changes",
+           files: [{ path, old_path?, language, before?, after?, hunks }],  // RuleIR; absent for added/deleted files
+           undescribed?: [path, ...] })                                       // files not distilled -> complete: false
+   -> { result: { summary: <commit-logic/1>,
+                  files: [<per-file changed_rules report, with before/after pseudocode>] },
+        text }
+   ```
+
+   Moves are matched across files by `rule_key` after the per-file comparison. Under the 300-file cap the request is
+   tens of MB of RuleIR at most, which is acceptable.
 2. **The commit logic summary schema**, as above, owned and versioned by LogicDistillery.
-3. **Optional:** a `rule_key` in RuleIR that stays the same when only a rule's line span changes, for example a hash
-   of its kind and qualified name. History matches rules by qualified name today, which is enough to start.
+3. **`rule_key` in RuleIR, required for v1.** A RuleIR schema bump. If `changed_rules` also matches on it, the
+   *Logic changes* card stops showing an existing overload as removed and added when a new one is inserted above it,
+   which PR This gets in a 1.0.x by pinning the new release, ahead of phase 5.
 
 ## PR This side
 
@@ -126,9 +172,10 @@ index. Summaries are small: names and change kinds, no code.
 
 Building a summary for a commit:
 
-1. The commit's changed files from `git diff-tree` (with rename detection), as the Change Lens does.
+1. The commit's changed files from `git diff-tree`, exactly as in
+   [Which files a commit changed](#which-files-a-commit-changed).
 2. Both sides' RuleIR through `RuleIrSource`, so blobs already distilled cost nothing.
-3. Commit-wide `changed_rules` (Ask 1), or per-file `changed_rules` until that ships.
+3. `commit_changes` (Ask 1), passing files it didn't distill as `undescribed`. PR This stores the summary it returns.
 
 Only languages turned on in `prThis.logicDistillery.languages` are described; other files make the summary incomplete.
 Excluded and secret files are never read.
@@ -155,8 +202,9 @@ From a rule card's menu, or **PR This: Show Logic History** with the cursor in a
 1. Find the rule: from the card, or by distilling the current file and taking the rule whose span contains the
    cursor.
 2. List the commits that touched its file, following renames (`git log --follow`), up to 100.
-3. Build or read each commit's summary, and keep the commits where the rule (by qualified name, or through `moved`)
-   was `added`, `modified` or `removed`.
+3. Build or read each commit's summary, and keep the commits where the rule (by `rule_key`, or through `moved`) was
+   `added`, `modified` or `removed`, or moved with its body `modified`. A pure move is listed as a move, not a logic
+   change.
 4. Show them in a **Logic history** panel, newest first: date, author, subject, and the change kind. Expanding an entry
    shows the before/after pseudocode, recomputed from cached RuleIR, and opening it opens that commit in the Change
    Lens.
@@ -183,7 +231,7 @@ For its own CLI and MCP users, independent of PR This:
   - `distill history <rule>` / MCP `get_rule_history`: the commits that changed a rule's logic.
   - `distill diff <a> <b>` / MCP `compare_logic`: rules added, removed or changed between two commits or branches.
 
-PR This doesn't need any of this to ship phase 5. It needs Asks 1 and 2, and could use the CLI's queries as a
+PR This doesn't need any of this to ship phase 5. It needs Asks 1–3, and could use the CLI's queries as a
 reference implementation for tests: the same commits must give the same summaries.
 
 ## Security and privacy
@@ -197,17 +245,38 @@ reference implementation for tests: the same commits must give the same summarie
 
 ## Testing
 
-- Summaries on a temporary repository: a modified rule, a reformat (cosmetic), a rule moved between files (`moved` once
-  Ask 1 ships; `removed` plus `added` before), a file in a language turned off (`complete: false`), a rename.
+- A shared script builds the test repository: a modified rule, a reformat (cosmetic), a rule moved between files
+  (unchanged, and modified), an overload inserted above an existing one, a changed field initializer, a file in a
+  language turned off (`complete: false`), a rename, and a merge commit. PR This writes it and LogicDistillery's tests
+  use it too.
 - Agreement with LogicDistillery: the same repository summarized by PR This and by the CLI gives byte-identical
-  summaries (once P4 ships).
+  summaries (once P4 ships). Since both call the same function, this mainly checks that the two hosts read git the same
+  way.
 - Filter: rule patterns, hide cosmetic-only, the scan window, combined with the risk filter.
 - Rule history: renames followed, moved rules followed, the 100-commit limit, the cursor lookup.
 
 ## Decisions (Dec 3, 2026)
 
 1. **First cut:** the logic index and the two filter entries, then rule history.
-2. **After 1.0.0.** Phase 5 waits for LogicDistillery's Asks 1 and 2, so moved rules are right from the start.
+2. **After 1.0.0.** Phase 5 waits for LogicDistillery's Asks 1–3, so moved rules and overloads are right from the
+   start.
 3. **`prThis.riskScan.*` becomes `prThis.scan.*`**, with the old names migrated, when the logic filters land.
+4. **LogicDistillery's four schema changes are accepted** (see [Review](#logicdistillery-review-dec-3-2026)).
 
-Still open: LogicDistillery's review of the split, the schema and Ask 1.
+## LogicDistillery review (Dec 3, 2026)
+
+LogicDistillery agreed with the split and found Ask 1 feasible as one query. Its four schema changes, all accepted and
+written into the contract above:
+
+1. **LogicDistillery builds the summary itself** (`commit_changes`, and the same function in its CLI), so the hosts
+   agree by construction rather than by convention.
+2. **`rule_key` is required in v1**, because overloads are matched by source order today.
+3. **`moved` carries a change kind**, `unchanged` or `modified`; renames in place are documented as not detected.
+4. **The git call is part of the contract**: `git diff-tree -r -M --no-commit-id`, first parent, 50% similarity; and
+   `outside_rules` is defined.
+
+PR This confirmed the `git diff-tree` options (its Change Lens already compares a commit with its first parent using
+`-M` at the default threshold) and will provide the shared test repository script.
+
+LogicDistillery's order: `rule_key` and `commit_changes` first, then its own history CLI and MCP queries. Neither is
+started; LogicDistillery's scope is its user's decision.
