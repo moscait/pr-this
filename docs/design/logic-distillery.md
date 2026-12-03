@@ -5,7 +5,7 @@ are now made here, alongside the code.
 
 ## Status
 
-Phase 1 shipped in PR This 0.8.0 ([PR #26](https://github.com/moscait/pr-this/pull/26)). Phases 2 and 3 are merged to `main` (#28, #29) and ship with the next release. This table is updated as each milestone merges.
+Phase 1 shipped in PR This 0.8.0 ([PR #26](https://github.com/moscait/pr-this/pull/26)). Phases 2, 3 and 4 shipped in 1.0.0 (#28, #29, #33). Phase 5 is designed and comes after 1.0.0. This table is updated as each milestone merges.
 
 | Milestone | Phase | Status | PR / notes |
 | --- | --- | --- | --- |
@@ -18,11 +18,11 @@ Phase 1 shipped in PR This 0.8.0 ([PR #26](https://github.com/moscait/pr-this/pu
 | File prompt uses changed rules | 1 | Released (0.8.0) | File and Ask prompts; facts capped at a quarter of the diff budget; explanations wait up to 15 s for facts. #26 |
 | LogicDistillery v0.1.1: per-rule pseudocode, manifest ABI fix | 1 (LogicDistillery) | Done | [LogicDistillery#19](https://github.com/moscait/LogicDistillery/pull/19), released in [v0.1.1](https://github.com/moscait/logic-distillery-releases/releases/tag/v0.1.1). |
 | LogicDistillery: JavaScript adapter and module | 1 (LogicDistillery) | Done | [LogicDistillery#20](https://github.com/moscait/LogicDistillery/pull/20), released in [v0.1.2](https://github.com/moscait/logic-distillery-releases/releases/tag/v0.1.2). `.js`, `.mjs`, `.cjs`, `.jsx`; ABI 2; `distiller.mjs` unchanged. |
-| Overview grounding + cosmetic-only weighting | 2 | Built | Only when the overview diff is over budget. Cosmetic-only files score relevance 0; a file whose diff would be trimmed sends its changed rules (redacted, in the untrusted diff block) when they fit its share. The cache key is the prompt without facts plus `logic:<distiller version>`, like relevance scores, so background overviews (no facts) and Change Lens overviews (facts) find each other. The panel waits for facts (up to 15 s) only on a cache miss. |
+| Overview grounding + cosmetic-only weighting | 2 | Released (1.0.0) | Only when the overview diff is over budget. Cosmetic-only files score relevance 0; a file whose diff would be trimmed sends its changed rules (redacted, in the untrusted diff block) when they fit its share. The cache key is the prompt without facts plus `logic:<distiller version>`, like relevance scores, so background overviews (no facts) and Change Lens overviews (facts) find each other. The panel waits for facts (up to 15 s) only on a cache miss. |
 | LogicDistillery v0.1.3: per-rule and per-file code metrics | 3 (LogicDistillery) | Done | [LogicDistillery#21](https://github.com/moscait/LogicDistillery/pull/21), released in [v0.1.3](https://github.com/moscait/logic-distillery-releases/releases/tag/v0.1.3). ABI 2, distiller 1.5.0; `file_metrics` and per-rule metrics are additive. A port of PR This's counting rules. |
-| Metrics from LogicDistillery; Python and T-SQL metrics | 3 | Built | Pins v0.1.3. Metrics read `file_metrics` from the same cached RuleIR as logic facts (`RuleIrSource`, one distill per blob for both). Identical to the tree-sitter engine on 197 files / 16,891 functions. `web-tree-sitter` and the grammar downloads are removed. `.mts`/`.cts` were passed as `.ts` until v0.1.4 accepted them. |
+| Metrics from LogicDistillery; Python and T-SQL metrics | 3 | Released (1.0.0) | Pins v0.1.3. Metrics read `file_metrics` from the same cached RuleIR as logic facts (`RuleIrSource`, one distill per blob for both). Identical to the tree-sitter engine on 197 files / 16,891 functions. `web-tree-sitter` and the grammar downloads are removed. `.mts`/`.cts` were passed as `.ts` until v0.1.4 accepted them. |
 | LogicDistillery v0.1.4: TypeScript accepts `.mts` and `.cts` | 3 (LogicDistillery) | Done | [LogicDistillery#23](https://github.com/moscait/LogicDistillery/pull/23), released in [v0.1.4](https://github.com/moscait/logic-distillery-releases/releases/tag/v0.1.4). Distiller still 1.5.0, so cached results stay valid. PR This pins it and drops its `.ts` workaround. |
-| Callers of changed rules (Java, C#, T-SQL) | 4 | Built | [callers.md](callers.md). Candidates by `git grep` of the rule's name (at most 200 files), distilled through the shared RuleIR cache; one `callers` query per rule. Rule cards and the file and Ask prompts. |
+| Callers of changed rules (Java, C#, T-SQL) | 4 | Released (1.0.0) | [callers.md](callers.md). Candidates by `git grep` of the rule's name (at most 200 files), distilled through the shared RuleIR cache; one `callers` query per rule. Rule cards and the file and Ask prompts. |
 | Logic across history (with LogicDistillery P4) | 5 | Design | [logic-history.md](logic-history.md): joint design, waiting for LogicDistillery review |
 
 ## Summary and goals

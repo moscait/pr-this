@@ -11,7 +11,7 @@
 
   <rect x="0.5" y="0.5" width="1103" height="339" rx="12" fill="#ffffff" stroke="#d0d7de"/>
   <text x="32" y="42" font-size="19" font-weight="600" fill="#1f2328">Phased plan</text>
-  <text x="32" y="64" font-size="13" fill="#57606a">Each phase ships as its own PR This release and starts only after the gate before it is met</text>
+  <text x="32" y="64" font-size="13" fill="#57606a">Each phase starts only after the gate before it is met; phases 2–4 shipped together in 1.0.0</text>
 
   <!-- connectors -->
   <g fill="none" stroke="#57606a" stroke-width="1.5">
@@ -37,31 +37,31 @@
   <!-- cards -->
   <g filter="url(#lift)">
     <rect x="32" y="86" width="184" height="150" rx="10" fill="#ffffff" stroke="#1a7f37" stroke-width="2"/>
-    <rect x="246" y="86" width="184" height="150" rx="10" fill="#ffffff" stroke="#d0d7de"/>
-    <rect x="460" y="86" width="184" height="150" rx="10" fill="#ffffff" stroke="#d0d7de"/>
-    <rect x="674" y="86" width="184" height="150" rx="10" fill="#ffffff" stroke="#d0d7de"/>
+    <rect x="246" y="86" width="184" height="150" rx="10" fill="#ffffff" stroke="#1a7f37" stroke-width="2"/>
+    <rect x="460" y="86" width="184" height="150" rx="10" fill="#ffffff" stroke="#1a7f37" stroke-width="2"/>
+    <rect x="674" y="86" width="184" height="150" rx="10" fill="#ffffff" stroke="#1a7f37" stroke-width="2"/>
     <rect x="888" y="86" width="184" height="150" rx="10" fill="#ffffff" stroke="#d0d7de"/>
   </g>
 
   <!-- phase labels and status pills -->
   <g font-size="11" font-weight="600" letter-spacing="1.2" fill="#57606a">
     <text x="48" y="112" fill="#1a7f37">PHASE 1</text>
-    <text x="262" y="112">PHASE 2</text>
-    <text x="476" y="112">PHASE 3</text>
-    <text x="690" y="112">PHASE 4</text>
+    <text x="262" y="112" fill="#1a7f37">PHASE 2</text>
+    <text x="476" y="112" fill="#1a7f37">PHASE 3</text>
+    <text x="690" y="112" fill="#1a7f37">PHASE 4</text>
     <text x="904" y="112">PHASE 5</text>
   </g>
   <g font-size="11" font-weight="600" text-anchor="middle">
     <rect x="126" y="98" width="76" height="20" rx="10" fill="#dafbe1" stroke="#4ac26b"/>
     <text x="164" y="112" fill="#1a7f37">Released</text>
-    <rect x="356" y="98" width="60" height="20" rx="10" fill="#f6f8fa" stroke="#d0d7de"/>
-    <text x="386" y="112" fill="#57606a">Planned</text>
-    <rect x="570" y="98" width="60" height="20" rx="10" fill="#f6f8fa" stroke="#d0d7de"/>
-    <text x="600" y="112" fill="#57606a">Planned</text>
-    <rect x="784" y="98" width="60" height="20" rx="10" fill="#f6f8fa" stroke="#d0d7de"/>
-    <text x="814" y="112" fill="#57606a">Planned</text>
-    <rect x="998" y="98" width="60" height="20" rx="10" fill="#f6f8fa" stroke="#d0d7de"/>
-    <text x="1028" y="112" fill="#57606a">Planned</text>
+    <rect x="340" y="98" width="76" height="20" rx="10" fill="#dafbe1" stroke="#4ac26b"/>
+    <text x="378" y="112" fill="#1a7f37">Released</text>
+    <rect x="554" y="98" width="76" height="20" rx="10" fill="#dafbe1" stroke="#4ac26b"/>
+    <text x="592" y="112" fill="#1a7f37">Released</text>
+    <rect x="768" y="98" width="76" height="20" rx="10" fill="#dafbe1" stroke="#4ac26b"/>
+    <text x="806" y="112" fill="#1a7f37">Released</text>
+    <rect x="998" y="98" width="60" height="20" rx="10" fill="#ddf4ff" stroke="#54aeff"/>
+    <text x="1028" y="112" fill="#0969da">Design</text>
   </g>
 
   <!-- titles -->
@@ -89,7 +89,7 @@
     <text x="476" y="190">Python and T-SQL metrics;</text>
     <text x="476" y="207">retire PR This's own</text>
     <text x="476" y="224">tree-sitter grammars</text>
-    <text x="690" y="190">Java and C# first;</text>
+    <text x="690" y="190">Java, C# and T-SQL;</text>
     <text x="690" y="207">cross-file scope with</text>
     <text x="690" y="224">a cost limit</text>
     <text x="904" y="190">Built on</text>

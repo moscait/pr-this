@@ -8,10 +8,10 @@ of the [LogicDistillery integration](logic-distillery.md#phased-plan).
 | Milestone | Status | Notes |
 | --- | --- | --- |
 | Design doc (this page) | Done | Decisions: in 1.0.0, with T-SQL, in prompts as well as the UI |
-| Candidate files by name (`git grep`) | Built | `filesMentioning` in `src/logic/callers.ts` |
-| Callers pass: distill candidates, `callers` per rule | Built | `findCallers`, run by `SessionLogic.distill` when the Change Lens asks; a new worker op `callers` |
-| Rule cards show callers (Lines) | Built | `CallersRow` in `Logic.tsx`; links open the caller at that side of the change |
-| File and Ask prompts include callers | Built | In `logicFacts`, so the overview's stand-in rules carry them too |
+| Candidate files by name (`git grep`) | Released (1.0.0) | `filesMentioning` in `src/logic/callers.ts` |
+| Callers pass: distill candidates, `callers` per rule | Released (1.0.0) | `findCallers`, run by `SessionLogic.distill` when the Change Lens asks; a new worker op `callers` |
+| Rule cards show callers (Lines) | Released (1.0.0) | `CallersRow` in `Logic.tsx`; links open the caller at that side of the change |
+| File and Ask prompts include callers | Released (1.0.0) | In `logicFacts`, so the overview's stand-in rules carry them too |
 | LogicDistillery: `callers` for several names at once | Not started | Optional; see [Asks of LogicDistillery](#asks-of-logicdistillery) |
 
 ## Summary
