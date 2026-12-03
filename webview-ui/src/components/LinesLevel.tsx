@@ -111,7 +111,7 @@ export function LinesLevel({ state, dispatch }: { state: State; dispatch: Dispat
             {file.oldPath && <div className="rename-note muted small">Renamed from {file.oldPath}</div>}
             {statusText(file) && <div className={`diag-status-note muted small ${file.diagnosticsStatus}`}>{statusText(file)}</div>}
             <FileMetricsPanel file={file} />
-            <FileLogicPanel file={file} state={state} dispatch={dispatch} />
+            <FileLogicPanel file={file} />
 
             <section className="narrative card">
               {d ? (

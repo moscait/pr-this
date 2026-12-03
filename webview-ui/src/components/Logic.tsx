@@ -1,7 +1,8 @@
-import { useState, type Dispatch } from 'react';
+import { useEffect, useState, type Dispatch } from 'react';
 import type { ChangedRule, DiffFile, LineSpan, LogicLanguage } from '../../../src/shared/types';
-import { callName, hunkForRule, isCosmetic, logicLanguageOf, logicPillText, LOGIC_LANGUAGE_LABELS } from '../../../src/shared/logic';
+import { callName, hunkForRule, isCosmetic, logicLanguageOf, logicPillText, LOGIC_LANGUAGE_LABELS, suggestedLanguages } from '../../../src/shared/logic';
 import type { Action, State } from '../state';
+import { formatBytes } from '../../../src/shared/format';
 import { send } from '../vscode';
 
 export type LdState = 'working' | 'on' | 'idle' | 'error' | 'off';
@@ -194,27 +195,11 @@ function RuleRow({ file, rule }: { file: DiffFile; rule: ChangedRule }) {
 }
 
 /** The Lines-level card of rules a file's change touches, or the file's logic state (downloading, unavailable, off). */
-export function FileLogicPanel({ file, state, dispatch }: { file: DiffFile; state: State; dispatch: Dispatch<Action> }) {
+export function FileLogicPanel({ file }: { file: DiffFile }) {
   const status = file.logicStatus;
   if (!status) return null;
-  if (status === 'off') {
-    if (state.logicHintDismissed) return null;
-    const lang = logicLanguageOf(file.path);
-    return (
-      <div className="diag-status-note logic-hint muted small">
-        <span>
-          LogicDistillery can show which rules this change touches{lang ? ` in ${LOGIC_LANGUAGE_LABELS[lang]} files` : ''}, worked out locally without an AI
-          model.
-        </span>
-        <button className="link" onClick={() => send({ type: 'openLogicSettings' })}>
-          Turn it on
-        </button>
-        <button className="link" onClick={() => dispatch({ type: 'dismissLogicHint' })}>
-          Dismiss
-        </button>
-      </div>
-    );
-  }
+  // A language that is off is suggested once, for the whole change, by the banner (LogicSuggestBanner).
+  if (status === 'off') return null;
   if (status !== 'ready' || !file.logic) {
     return (
       <div className={`diag-status-note muted small ${status === 'pending' ? 'pending' : 'stale'}`}>
@@ -255,5 +240,61 @@ export function FileLogicPanel({ file, state, dispatch }: { file: DiffFile; stat
         </p>
       )}
     </section>
+  );
+}
+
+const listOf = (items: string[]) => (items.length < 3 ? items.join(' and ') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
+
+/**
+ * Suggests turning LogicDistillery on for the languages of this change's files that it could describe but that are off.
+ * One click adds them to `prThis.logicDistillery.languages`; "Not now" hides it for this change, and "Don't suggest
+ * again" stops suggesting those languages on this computer.
+ */
+export function LogicSuggestBanner({ state, dispatch }: { state: State; dispatch: Dispatch<Action> }) {
+  const [busy, setBusy] = useState<string>();
+  const s = state.session;
+  const suggest = state.logicSuggest;
+  useEffect(() => setBusy(undefined), [suggest]); // a new config means turning on finished or failed
+  if (!s || !suggest || state.logicSuggestHiddenFor === s.id) return null;
+  const langs = suggestedLanguages(s.files, suggest.dismissed);
+  if (!langs.length) return null;
+  const key = `${s.id}:${langs.join()}`;
+  const names = langs.map((l) => LOGIC_LANGUAGE_LABELS[l]);
+  const downloads = langs.filter((l) => suggest.downloadBytes[l]).map((l) => `${LOGIC_LANGUAGE_LABELS[l]} ${formatBytes(suggest.downloadBytes[l]!)}`);
+  return (
+    <div className="ld-suggest" role="region" aria-label="Turn on LogicDistillery">
+      <LdMark size={18} state="on" />
+      <div className="ld-suggest-body">
+        <p>
+          This change has {listOf(names)} files. LogicDistillery can show which functions they really changed, and how complex they are, worked
+          out on this machine without an AI model.
+          {downloads.length > 0 && (
+            <span className="muted">
+              {' '}
+              Turning {langs.length === 1 ? 'it' : 'them'} on downloads {downloads.length === 1 ? 'its module' : 'their modules'} ({downloads.join(', ')})
+              once from LogicDistillery&apos;s release, checked against a pinned checksum.
+            </span>
+          )}
+        </p>
+        <div className="ld-suggest-actions">
+          <button
+            className="btn primary"
+            disabled={busy === key}
+            onClick={() => {
+              setBusy(key);
+              send({ type: 'logic:enable', languages: langs });
+            }}
+          >
+            {busy === key ? 'Turning on…' : `Turn on ${names.join(', ')}`}
+          </button>
+          <button className="link" onClick={() => dispatch({ type: 'hideLogicSuggest' })}>
+            Not now
+          </button>
+          <button className="link" onClick={() => send({ type: 'logic:dismiss', languages: langs })}>
+            Don&apos;t suggest again
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }

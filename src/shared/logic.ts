@@ -75,3 +75,17 @@ export function callName(qualified: string): string | undefined {
   if (n && ACCESSORS.has(n) && parts.length > 1) n = parts.at(-2);
   return n && n.length >= 3 && /^[\p{L}\p{N}_$@#]+$/u.test(n) ? n : undefined;
 }
+
+/** Whether `v` names a LogicDistillery language. */
+export function isLogicLanguage(v: unknown): v is LogicLanguage {
+  return typeof v === 'string' && Object.prototype.hasOwnProperty.call(LOGIC_LANGUAGE_LABELS, v);
+}
+
+/**
+ * Languages worth suggesting for a change: those of its files that LogicDistillery could describe but that are turned
+ * off (status `off`), minus the ones the user asked not to be suggested. In the order of `LOGIC_LANGUAGE_LABELS`.
+ */
+export function suggestedLanguages(files: Pick<DiffFile, 'path' | 'logicStatus'>[], dismissed: readonly LogicLanguage[]): LogicLanguage[] {
+  const found = new Set(files.filter((f) => f.logicStatus === 'off').map((f) => logicLanguageOf(f.path)));
+  return (Object.keys(LOGIC_LANGUAGE_LABELS) as LogicLanguage[]).filter((l) => found.has(l) && !dismissed.includes(l));
+}

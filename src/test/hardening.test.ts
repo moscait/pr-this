@@ -432,3 +432,11 @@ test('image unavailable reasons set on ImageSide', () => {
   const sideUnreadable = buildImageSide(undefined, 'broken.png', true, 0, 'unreadable');
   assert.equal(sideUnreadable?.unavailable, 'unreadable');
 });
+
+test('parseWebviewMessage accepts logic:enable and logic:dismiss only with known languages', () => {
+  assert.deepEqual(parseWebviewMessage({ type: 'logic:enable', languages: ['java', 'csharp', 'java'] }), { type: 'logic:enable', languages: ['java', 'csharp'] });
+  assert.deepEqual(parseWebviewMessage({ type: 'logic:dismiss', languages: ['tsql'] }), { type: 'logic:dismiss', languages: ['tsql'] });
+  for (const languages of [[], ['cobol'], ['java', 42], 'java', undefined, ['__proto__'], ['toString'], Array(17).fill('java')]) {
+    assert.equal(parseWebviewMessage({ type: 'logic:enable', languages }), undefined, JSON.stringify(languages));
+  }
+});

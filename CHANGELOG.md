@@ -2,6 +2,12 @@
 
 All notable changes to PR This are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- The Change Lens suggests turning LogicDistillery on when a change has files in a supported language that is off: a banner names the languages and the download sizes, and **Turn on** adds them to `prThis.logicDistillery.languages` and describes the change straight away. **Not now** hides it for that change; **Don't suggest again** stops suggesting those languages on this computer. It replaces the per-file hint at the Lines level.
+
 ## [1.0.0] - 2026-12-02
 
 ### Added

@@ -15,7 +15,7 @@ import { buildImageSide } from './core/image';
 import type { StaticAnalysis } from './staticAnalysis';
 import type { SessionMetrics } from './metrics/session';
 import type { SessionLogic } from './logic/session';
-import { enabledLanguages, LANGUAGES_SETTING } from './codeLogic';
+import { dismissSuggestions, enableLanguages, enabledLanguages, LANGUAGES_SETTING, logicSuggest } from './codeLogic';
 
 /** A webview panel showing one change session at all zoom levels. */
 export class LensPanel {
@@ -65,6 +65,10 @@ export class LensPanel {
   /** Describe open sessions' logic again, e.g. after the user turned LogicDistillery on or off for a language. */
   static redistill(): void {
     for (const p of LensPanel.panels.values()) void p.prepareLogic();
+  }
+
+  private static sendLogicConfigAll(): void {
+    for (const p of LensPanel.panels.values()) void p.sendLogicConfig();
   }
 
   static broadcastProvider(secrets: vscode.SecretStorage): void {
@@ -176,7 +180,7 @@ export class LensPanel {
     const ctl = (this.logicCtl = new AbortController());
     const session = this.session;
     const enabled = enabledLanguages();
-    this.post({ type: 'logic:config', languages: [...enabled] });
+    void this.sendLogicConfig();
     try {
       await this.logic.distill(session, {
         enabled,
@@ -189,6 +193,13 @@ export class LensPanel {
     } catch {
       /* logic facts are best-effort */
     }
+  }
+
+  /** The languages turned on, and what the suggestion banner may offer. */
+  private async sendLogicConfig(): Promise<void> {
+    const languages = [...enabledLanguages()];
+    const suggest = await logicSuggest(this.ctx, (l) => this.logic.isDownloaded(l));
+    this.post({ type: 'logic:config', languages, suggest });
   }
 
   private post(m: HostMessage): void {
@@ -225,7 +236,7 @@ export class LensPanel {
     switch (m.type) {
       case 'ready':
         this.post({ type: 'session', session: this.session });
-        this.post({ type: 'logic:config', languages: [...enabledLanguages()] });
+        void this.sendLogicConfig();
         void this.sendProvider(this.ctx.secrets);
         // 'ready' can arrive more than once (handshake retry, webview reload). Never abort an
         // in-flight run for it: local models can spend minutes on prompt processing.
@@ -256,6 +267,17 @@ export class LensPanel {
         break;
       case 'openLogicSettings':
         await vscode.commands.executeCommand('workbench.action.openSettings', LANGUAGES_SETTING);
+        break;
+      case 'logic:enable':
+        // Changing the setting describes every open change again (see onDidChangeConfiguration).
+        await enableLanguages(m.languages).catch((e: unknown) => {
+          vscode.window.showErrorMessage(`PR This couldn't turn LogicDistillery on: ${e instanceof Error ? e.message : String(e)}`);
+          void this.sendLogicConfig(); // lets the banner's button be used again
+        });
+        break;
+      case 'logic:dismiss':
+        await dismissSuggestions(this.ctx, m.languages);
+        LensPanel.sendLogicConfigAll();
         break;
       case 'copyMarkdown':
         if (this.overview) {

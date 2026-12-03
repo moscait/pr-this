@@ -324,8 +324,8 @@ export type HostMessage =
   | { type: 'file:diagnostics'; path: string; diagnostics: DiffDiagnostic[]; status?: DiagnosticsStatus }
   | { type: 'file:metrics'; path: string; metrics?: FileMetricsResult; status: MetricsStatus; note?: string }
   | { type: 'file:logic'; path: string; logic?: FileLogic; status?: LogicStatus; note?: string }
-  /** Languages the user turned LogicDistillery on for (`prThis.logicDistillery.languages`). */
-  | { type: 'logic:config'; languages: LogicLanguage[] }
+  /** Languages the user turned LogicDistillery on for (`prThis.logicDistillery.languages`), and what to suggest. */
+  | { type: 'logic:config'; languages: LogicLanguage[]; suggest: LogicSuggest }
   | { type: 'ask:chunk'; id: string; text: string }
   | { type: 'ask:done'; id: string }
   | { type: 'ask:error'; id: string; message: string };
@@ -342,4 +342,16 @@ export type WebviewMessage =
   | { type: 'configureProvider' }
   | { type: 'copyMarkdown' }
   /** Open the `prThis.logicDistillery.languages` setting. */
-  | { type: 'openLogicSettings' };
+  | { type: 'openLogicSettings' }
+  /** Turn LogicDistillery on for these languages, from the suggestion banner. */
+  | { type: 'logic:enable'; languages: LogicLanguage[] }
+  /** Stop suggesting these languages on this computer. */
+  | { type: 'logic:dismiss'; languages: LogicLanguage[] };
+
+/** What the Change Lens needs to suggest turning LogicDistillery on for the languages in a change. */
+export interface LogicSuggest {
+  /** Languages the user asked never to be suggested again, on this computer. */
+  dismissed: LogicLanguage[];
+  /** Download size of each language's module that isn't on this computer yet. */
+  downloadBytes: Partial<Record<LogicLanguage, number>>;
+}
