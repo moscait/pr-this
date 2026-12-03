@@ -22,6 +22,7 @@ Phase 1 shipped in PR This 0.8.0 ([PR #26](https://github.com/moscait/pr-this/pu
 | LogicDistillery v0.1.3: per-rule and per-file code metrics | 3 (LogicDistillery) | Done | [LogicDistillery#21](https://github.com/moscait/LogicDistillery/pull/21), released in [v0.1.3](https://github.com/moscait/logic-distillery-releases/releases/tag/v0.1.3). ABI 2, distiller 1.5.0; `file_metrics` and per-rule metrics are additive. A port of PR This's counting rules. |
 | Metrics from LogicDistillery; Python and T-SQL metrics | 3 | Released (1.0.0) | Pins v0.1.3. Metrics read `file_metrics` from the same cached RuleIR as logic facts (`RuleIrSource`, one distill per blob for both). Identical to the tree-sitter engine on 197 files / 16,891 functions. `web-tree-sitter` and the grammar downloads are removed. `.mts`/`.cts` were passed as `.ts` until v0.1.4 accepted them. |
 | LogicDistillery v0.1.4: TypeScript accepts `.mts` and `.cts` | 3 (LogicDistillery) | Done | [LogicDistillery#23](https://github.com/moscait/LogicDistillery/pull/23), released in [v0.1.4](https://github.com/moscait/logic-distillery-releases/releases/tag/v0.1.4). Distiller still 1.5.0, so cached results stay valid. PR This pins it and drops its `.ts` workaround. |
+| LogicDistillery v0.1.6: `rule_key`, changed fields, `xlsx` module | 1.x (LogicDistillery) | Done | Released in [v0.1.6](https://github.com/moscait/logic-distillery-releases/releases/tag/v0.1.6). Distiller 1.7.0, RuleIR schema 1.7. Overloads matched by `rule_key`; Java and C# field declarations compared. PR This pins it for code languages; the `xlsx` module is for [spreadsheets.md](spreadsheets.md). |
 | Callers of changed rules (Java, C#, T-SQL) | 4 | Released (1.0.0) | [callers.md](callers.md). Candidates by `git grep` of the rule's name (at most 200 files), distilled through the shared RuleIR cache; one `callers` query per rule. Rule cards and the file and Ask prompts. |
 | Suggest turning languages on | 1.x | Built | [logic-suggest.md](logic-suggest.md): a banner in the Change Lens for languages in a change that are off |
 | Logic across history (with LogicDistillery P4) | 5 | Design | [logic-history.md](logic-history.md): reviewed by LogicDistillery; after 1.0.0, waiting for its `rule_key` and `commit_changes` |
@@ -300,7 +301,7 @@ LogicDistillery the one parser, not by adding more grammars to PR This.
 | | Java | JavaScript | TypeScript / TSX | C# | Python | T-SQL |
 | --- | --- | --- | --- | --- | --- | --- |
 | PR This metrics (from LogicDistillery) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| LogicDistillery logic facts (v0.1.4) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| LogicDistillery logic facts (v0.1.6) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 
 TSX is covered on both sides: PR This measures `.tsx` with the TSX grammar under "TypeScript", and LogicDistillery's
 TypeScript module reads `.tsx`.

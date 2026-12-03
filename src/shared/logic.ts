@@ -36,17 +36,23 @@ export function logicLanguageOf(p: string): LogicLanguage | undefined {
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-/** True when every rule the change touches was only reformatted, and nothing outside a rule changed. */
+/** True when every rule and field the change touches was only reformatted, and nothing else changed. */
 export function isCosmetic(l: FileLogic): boolean {
-  return l.rules.length > 0 && l.rules.every((r) => r.change === 'reformatted') && l.outsideRules.length === 0;
+  const touched = [...l.rules, ...l.fields];
+  return touched.length > 0 && touched.every((r) => r.change === 'reformatted') && l.outsideRules.length === 0;
 }
 
 /** Short text for a file's logic pill, e.g. "2 rules changed · 1 reformatted" or "Cosmetic". */
 export function logicPillText(l: FileLogic): string {
   if (isCosmetic(l)) return 'Cosmetic';
   const changed = l.rules.filter((r) => r.change !== 'reformatted').length;
-  const reformatted = l.rules.length - changed;
-  const parts = [changed ? `${plural(changed, 'rule')} changed` : '', reformatted ? `${reformatted} reformatted` : ''].filter(Boolean);
+  const fields = l.fields.filter((r) => r.change !== 'reformatted').length;
+  const reformatted = l.rules.length + l.fields.length - changed - fields;
+  const parts = [
+    changed ? `${plural(changed, 'rule')} changed` : '',
+    fields ? `${plural(fields, 'field')} changed` : '',
+    reformatted ? `${reformatted} reformatted` : '',
+  ].filter(Boolean);
   if (parts.length) return parts.join(' · ');
   return l.outsideRules.length ? 'Outside rules only' : 'No rules changed';
 }

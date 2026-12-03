@@ -235,7 +235,7 @@ test('prompt facts: "none found" names where LogicDistillery looked, and long li
   const file = (callers: ChangedRule['callers']): DiffFile =>
     ({
       path: 'src/Fees.java', status: 'modified', additions: 1, deletions: 1, binary: false, hunks: [], logicStatus: 'ready',
-      logic: { language: 'java', distiller: '1.5.0', outsideRules: [], rules: [{ name: 'Fees.lateFee', change: 'modified', after: { start: 3, end: 5 }, callers }] } as FileLogic,
+      logic: { language: 'java', distiller: '1.5.0', fields: [], outsideRules: [], rules: [{ name: 'Fees.lateFee', change: 'modified', after: { start: 3, end: 5 }, callers }] } as FileLogic,
     }) as DiffFile;
   assert.match(logicFacts(file({ side: 'after', callers: [], searched: 3, mentioned: 3 }), 10_000)!, /called by: none found in 3 files that mention its name/);
   const many = Array.from({ length: 14 }, (_, i) => ({ name: `C${i}.go`, path: `src/C${i}.java`, line: i + 1 }));

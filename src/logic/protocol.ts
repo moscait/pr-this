@@ -19,12 +19,23 @@ export interface LdSpan {
 export interface LdChangedRules {
   file_path?: string;
   rules: {
+    /** Stable identity (kind, qualified name, parameter types), from v0.1.6. */
+    rule_key?: string;
     qualified_name: string;
     change: 'added' | 'removed' | 'modified' | 'reformatted';
     before_lines?: LdSpan | null;
     after_lines?: LdSpan | null;
     before_pseudocode?: string | null;
     after_pseudocode?: string | null;
+  }[];
+  /** Changed field declarations (Java and C#), from v0.1.6. */
+  fields?: {
+    qualified_name: string;
+    change: 'added' | 'removed' | 'modified' | 'reformatted';
+    before_lines?: LdSpan | null;
+    after_lines?: LdSpan | null;
+    before_declaration?: string | null;
+    after_declaration?: string | null;
   }[];
   outside_rules?: LdHunk[];
 }

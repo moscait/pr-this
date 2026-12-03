@@ -106,6 +106,7 @@ test('toFileLogic maps LogicDistillery field names', () => {
     language: 'java',
     distiller: '1.4.0',
     rules: [{ name: 'P.tax', change: 'reformatted', before: { start: 2, end: 4 }, after: { start: 2, end: 5 }, beforePseudocode: undefined, afterPseudocode: undefined }],
+    fields: [],
     outsideRules: [{ oldStart: 1, oldLines: 1, newStart: 1, newLines: 2 }],
   });
 });
@@ -286,12 +287,13 @@ test('WorkerDistiller: a request that takes too long is stopped with a reason', 
 // Shared helpers used by the webview
 
 import { hunkForRule, isCosmetic, logicPillText } from '../shared/logic';
-import type { ChangedRule, FileLogic } from '../shared/types';
+import type { ChangedField, ChangedRule, FileLogic } from '../shared/types';
 
-const fl = (rules: Partial<ChangedRule>[], outside = 0): FileLogic => ({
+const fl = (rules: Partial<ChangedRule>[], outside = 0, fields: Partial<ChangedField>[] = []): FileLogic => ({
   language: 'java',
   distiller: '1.4.0',
   rules: rules.map((r, i) => ({ name: `r${i}`, change: 'modified', ...r })),
+  fields: fields.map((f, i) => ({ name: `F.f${i}`, change: 'modified', ...f })),
   outsideRules: Array.from({ length: outside }, () => ({ oldStart: 1, oldLines: 1, newStart: 1, newLines: 1 })),
 });
 
@@ -305,6 +307,33 @@ test('logicPillText and isCosmetic', () => {
   assert.equal(logicPillText(fl([{ change: 'reformatted' }], 1)), '1 reformatted');
   assert.equal(logicPillText(fl([], 2)), 'Outside rules only');
   assert.equal(logicPillText(fl([])), 'No rules changed');
+});
+
+test('logicPillText, isCosmetic and logicFacts with changed fields (LogicDistillery v0.1.6)', () => {
+  // A changed initializer is a logic change; a reformatted field declaration is cosmetic.
+  assert.equal(logicPillText(fl([], 0, [{}])), '1 field changed');
+  assert.equal(logicPillText(fl([{}], 0, [{}, { change: 'added' }])), '1 rule changed · 2 fields changed');
+  assert.equal(isCosmetic(fl([], 0, [{ change: 'reformatted' }])), true);
+  assert.equal(isCosmetic(fl([{ change: 'reformatted' }], 0, [{}])), false);
+  assert.equal(logicPillText(fl([{ change: 'reformatted' }], 0, [{ change: 'reformatted' }])), 'Cosmetic');
+
+  const logic = fl([], 0, [{ name: 'Fees.rate', beforeDeclaration: 'int rate = 5', afterDeclaration: 'int rate = 7' }, { name: 'Fees.cap', change: 'added', afterDeclaration: 'int cap = 100' }]);
+  const facts = logicFacts({ path: 'Fees.java', status: 'modified', additions: 1, deletions: 1, binary: false, hunks: [], logic, logicStatus: 'ready' }, 4000)!;
+  assert.match(facts, /- field modified {2}Fees\.rate: int rate = 5 {2}-> {2}int rate = 7/);
+  assert.match(facts, /- field added {2}Fees\.cap: int cap = 100/);
+  assert.doesNotMatch(facts, /No rules changed/);
+});
+
+test('toFileLogic maps rule_key and fields from changed_rules', () => {
+  const l = toFileLogic('java', '1.7.0', {
+    rules: [{ rule_key: 'method:Fees.fee(int)', qualified_name: 'Fees.fee', change: 'modified', after_lines: { start_line: 3, end_line: 5 } }],
+    fields: [{ qualified_name: 'Fees.rate', change: 'modified', before_lines: { start_line: 2, end_line: 2 }, after_lines: { start_line: 2, end_line: 2 }, before_declaration: 'int rate = 5', after_declaration: 'int rate = 7 ' }],
+    outside_rules: [],
+  });
+  assert.equal(l.rules[0].key, 'method:Fees.fee(int)');
+  assert.deepEqual(l.fields, [{ name: 'Fees.rate', change: 'modified', before: { start: 2, end: 2 }, after: { start: 2, end: 2 }, beforeDeclaration: 'int rate = 5', afterDeclaration: 'int rate = 7' }]);
+  // Older releases send no fields.
+  assert.deepEqual(toFileLogic('java', '1.5.0', { rules: [] }).fields, []);
 });
 
 test('hunkForRule finds the hunk on either side, including pure deletions', () => {
@@ -357,7 +386,7 @@ function factsFile(logic?: FileLogic): DiffFile {
 }
 
 const feesLogic: FileLogic = {
-  language: 'java', distiller: '1.4.0', outsideRules: [{ oldStart: 1, oldLines: 0, newStart: 1, newLines: 1 }],
+  language: 'java', distiller: '1.4.0', fields: [], outsideRules: [{ oldStart: 1, oldLines: 0, newStart: 1, newLines: 1 }],
   rules: [
     { name: 'Fees.keep', change: 'reformatted', before: { start: 9, end: 9 }, after: { start: 10, end: 10 }, beforePseudocode: 'FUNCTION keep', afterPseudocode: 'FUNCTION keep' },
     { name: 'Fees.late', change: 'modified', before: { start: 2, end: 4 }, after: { start: 2, end: 5 },
@@ -472,11 +501,11 @@ function bigFile(p: string, n: number, logic?: FileLogic): DiffFile {
 }
 
 const lateLogic: FileLogic = {
-  language: 'java', distiller: '1.5.0', outsideRules: [],
+  language: 'java', distiller: '1.5.0', fields: [], outsideRules: [],
   rules: [{ name: 'Billing.total', change: 'modified', before: { start: 1, end: 3 }, after: { start: 1, end: 9 }, beforePseudocode: 'FUNCTION Billing.total\n  RETURN 0', afterPseudocode: 'FUNCTION Billing.total\n  FOR EACH item\n    ADD item * rate TO total\n  RETURN total' }],
 };
 const cosmeticLogic: FileLogic = {
-  language: 'java', distiller: '1.5.0', outsideRules: [],
+  language: 'java', distiller: '1.5.0', fields: [], outsideRules: [],
   rules: [{ name: 'Fmt.pretty', change: 'reformatted', before: { start: 1, end: 9 }, after: { start: 1, end: 9 } }],
 };
 
@@ -566,4 +595,36 @@ test('suggestedLanguages: languages of files that are off, minus dismissed ones,
   assert.deepEqual(suggestedLanguages([f('secrets.py'), f('a.ts', 'ready')], []), []);
   assert.equal(isLogicLanguage('typescript'), true);
   assert.equal(isLogicLanguage('constructor'), false);
+});
+
+test('WorkerDistiller (v0.1.6): an overload inserted above another is added, not a rename; a changed initializer is a field change', async () => {
+  const d = new WorkerDistiller(workerPath, new LogicModuleStore(moduleDir));
+  try {
+    const before = 'class Fees {\n  int fee(int x) {\n    return x * 2;\n  }\n}\n';
+    const after = 'class Fees {\n  int fee(String s) {\n    return s.length();\n  }\n  int fee(int x) {\n    return x * 2;\n  }\n}\n';
+    const [a, b] = await Promise.all([d.distill('java', 'Fees.java', before), d.distill('java', 'Fees.java', after)]);
+    const overload = toFileLogic('java', d.distillerVersion, await d.changedRules('java', a, b, [{ old_start: 1, old_lines: 0, new_start: 2, new_lines: 3 }]));
+    assert.deepEqual(
+      overload.rules.map((r) => r.change),
+      ['added'],
+      JSON.stringify(overload.rules),
+    );
+    assert.ok(overload.rules[0].key, 'rule_key is set');
+
+    const rate5 = 'class Fees {\n  static final int RATE = 5;\n  int fee(int x) { return x * RATE; }\n}\n';
+    const rate7 = 'class Fees {\n  static final int RATE = 7;\n  int fee(int x) { return x * RATE; }\n}\n';
+    const [c, e] = await Promise.all([d.distill('java', 'Fees.java', rate5), d.distill('java', 'Fees.java', rate7)]);
+    const field = toFileLogic('java', d.distillerVersion, await d.changedRules('java', c, e, [{ old_start: 2, old_lines: 1, new_start: 2, new_lines: 1 }]));
+    assert.deepEqual(field.rules, []);
+    assert.deepEqual(field.outsideRules, []);
+    assert.equal(field.fields.length, 1, JSON.stringify(field.fields));
+    assert.equal(field.fields[0].change, 'modified');
+    assert.match(field.fields[0].name, /RATE$/);
+    assert.match(field.fields[0].beforeDeclaration ?? '', /5/);
+    assert.match(field.fields[0].afterDeclaration ?? '', /7/);
+    assert.equal(isCosmetic(field), false);
+    assert.equal(logicPillText(field), '1 field changed');
+  } finally {
+    d.dispose();
+  }
 });
