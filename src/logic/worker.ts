@@ -63,7 +63,21 @@ async function handle(req: WorkerRequest): Promise<unknown> {
       );
       return r.result;
     }
+    case 'callers': {
+      const d = await distiller(req.language);
+      const documents = req.documents.map((x) => relocate(JSON.parse(x.ir), x.path));
+      return unwrap(d.query({ op: 'callers', documents, name: req.name })).result;
+    }
   }
+}
+
+/** Points every path in a RuleIR document at `path`: a cached document keeps the path its content was first seen at. */
+export function relocate(doc: unknown, path: string): unknown {
+  const old = (doc as { file_path?: unknown })?.file_path;
+  if (typeof old !== 'string' || old === path) return doc;
+  const walk = (v: unknown): unknown =>
+    v === old ? path : Array.isArray(v) ? v.map(walk) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)])) : v;
+  return walk(doc);
 }
 
 const port = parentPort;

@@ -587,6 +587,9 @@ button.crumb:hover { background: var(--card-hover); color: var(--fg); }
 .logic-card .link, .logic-hint .link { background: none; border: 0; padding: 0; color: var(--link); cursor: pointer; font: inherit; text-align: left; }
 .logic-card .link:hover, .logic-hint .link:hover { text-decoration: underline; }
 .rule-removed .rule-name { text-decoration: line-through; }
+.rule-callers { margin: 4px 0 0 2px; line-height: 1.6; }
+.rule-callers .link { font-size: inherit; }
+.rule-callers-more { margin-left: 4px; }
 .fn-kind.modified { color: var(--c-mod); border-color: color-mix(in srgb, var(--c-mod) 45%, transparent); }
 .fn-kind.reformatted { color: var(--c-info); border-color: color-mix(in srgb, var(--c-info) 45%, transparent); }
 .pseudo-grid { display: grid; gap: 8px; margin-top: 8px; }

@@ -7,7 +7,7 @@ import * as path from 'path';
 import { commitSession, workingSession } from '../core/git';
 import { WorkerDistiller, type LogicDistiller } from '../logic/client';
 import { LOGIC_FILES, LogicModuleError, LogicModuleStore, logicLanguageOf, pickLanguages } from '../logic/modules';
-import type { LdChangedRules, LdHunk } from '../logic/protocol';
+import type { LdCallEdge, LdChangedRules, LdHunk } from '../logic/protocol';
 import { RuleIrCache, RuleIrSource, SessionLogic, rulePseudocode, toFileLogic } from '../logic/session';
 import type { ChangeSession, DiffFile, LogicLanguage } from '../shared/types';
 
@@ -64,6 +64,9 @@ class FakeDistiller implements LogicDistiller {
       ],
       outside_rules: [{ old_start: 9, old_lines: 0, new_start: 10, new_lines: 1 }],
     };
+  }
+  async callers(): Promise<LdCallEdge[]> {
+    return [];
   }
   dispose(): void {}
 }

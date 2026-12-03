@@ -6,7 +6,7 @@ import { isExternalRoot, refUri } from './refContent';
 import type { ChangeSession, DiffFile, HostMessage, Overview } from './shared/types';
 import { parseWebviewMessage } from './shared/protocol';
 import { Analyzer } from './ai/analyzer';
-import { providerInfo, configureProvider, prewarmContext, runContext } from './ai/config';
+import { providerInfo, configureProvider, prewarmContext, runContext, settings } from './ai/config';
 import { BackgroundQueue, prewarmSessionFiles } from './ai/prewarm';
 import { overviewToMarkdown } from './ai/prompts';
 import { ProviderError } from './ai/providers';
@@ -180,6 +180,7 @@ export class LensPanel {
     try {
       await this.logic.distill(session, {
         enabled,
+        callers: { exclude: settings().exclude },
         signal: ctl.signal,
         onChange: (f) => {
           if (!ctl.signal.aborted && this.session === session) this.postLogic(f);
@@ -439,6 +440,12 @@ export class LensPanel {
     return vscode.Uri.file(abs).with({ scheme: 'git', query: JSON.stringify({ path: abs, ref }) });
   }
 
+  /** Whether `rel` holds a caller found for one of this session's changed rules, on `side`. */
+  private isCallerPath(rel: string, side: 'old' | 'new'): boolean {
+    const want = side === 'old' ? 'before' : 'after';
+    return this.session.files.some((f) => f.logic?.rules.some((r) => r.callers?.side === want && r.callers.callers.some((c) => c.path === rel)));
+  }
+
   private isSafeRepoPath(rel: string): boolean {
     const root = path.resolve(this.session.repoRoot);
     const resolved = path.resolve(root, rel);
@@ -484,16 +491,17 @@ export class LensPanel {
   }
 
   private async openFile(rel: string, line?: number, side: 'old' | 'new' = 'new'): Promise<void> {
+    // A changed file, or a file where a caller of one of the changed rules was found, at that side of the change.
     const f = this.session.files.find((x) => x.path === rel);
-    if (!f) return;
-    const targetRel = side === 'old' ? (f.oldPath ?? f.path) : f.path;
+    if (!f && !this.isCallerPath(rel, side)) return;
+    const targetRel = f ? (side === 'old' ? (f.oldPath ?? f.path) : f.path) : rel;
     if (!this.isSafeRepoPath(targetRel)) return;
     const s = this.session;
     await vscode.extensions.getExtension('vscode.git')?.activate();
     let uri: vscode.Uri | undefined;
     if (side === 'old') uri = this.gitUri(targetRel, s.leftRef);
-    else if (s.rightRef) uri = this.gitUri(f.path, s.rightRef);
-    else uri = await this.workingFileUri(f.path);
+    else if (s.rightRef) uri = this.gitUri(targetRel, s.rightRef);
+    else uri = await this.workingFileUri(targetRel);
     if (!uri) return;
     const sel = line ? new vscode.Range(line - 1, 0, line - 1, 0) : undefined;
     await vscode.window.showTextDocument(uri, { selection: sel, preview: true, viewColumn: vscode.ViewColumn.Beside });

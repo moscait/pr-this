@@ -249,7 +249,8 @@ Opt-in, deterministic descriptions of the **rules** (functions, methods, procedu
 - **Header**: the LogicDistillery mark is in colour while LogicDistillery is describing or has described this change, and grey and hollow when it is off or no file is in a language you turned on. Hover it for details; click it to choose languages.
 - **Files**: a pill on each file card, such as `2 rules changed · 1 reformatted`. *Cosmetic* marks a file whose changes are layout or comments only.
 - **Lines**: a *Logic changes* card listing each rule that was added, removed, had its logic changed or was only reformatted, with a link to its hunk and before/after pseudocode.
-- **AI explanations**: file explanations and Ask use the changed rules as facts, so the AI is told which rules really changed and which only moved or were reformatted. When a change is too large for the overview to send every diff whole, files whose diff would be cut short send their changed rules and pseudocode instead, and files with only cosmetic changes get the smallest share of the space.
+- **Callers** (Java, C# and T-SQL): under each added, changed or removed rule, the rules that call it, with links to each call. They are found in the files that mention the rule's name, in the commit's own tree (or the working tree), so a caller LogicDistillery can't resolve isn't listed, and an empty list says where it looked rather than "no callers". C# code that runs a stored procedure counts as a caller of that procedure. Callers in Python, JavaScript and TypeScript come once LogicDistillery can resolve their calls.
+- **AI explanations**: file explanations and Ask use the changed rules as facts, so the AI is told which rules really changed and which only moved or were reformatted, and who calls them. When a change is too large for the overview to send every diff whole, files whose diff would be cut short send their changed rules and pseudocode instead, and files with only cosmetic changes get the smallest share of the space.
 
 **How it works**
 - Both versions of each file are distilled on this machine in a worker thread, so the editor stays responsive. Older versions come straight from git.
@@ -257,6 +258,7 @@ Opt-in, deterministic descriptions of the **rules** (functions, methods, procedu
 - The first time a language is used, its LogicDistillery module (1–11 MB) is downloaded once from LogicDistillery's GitHub releases and checked against a SHA-256 checksum pinned in PR This. A file that does not match is never loaded. Modules are stored in `globalStorageUri/logic-distillery`.
 - PR This does not include LogicDistillery. Its modules are free to use under LogicDistillery's own license, which does not allow redistributing them, so they are downloaded rather than bundled.
 - Files over 1 MB and binary files are not distilled.
+- Finding callers searches at most 200 files per change, keeping those that mention the most changed rules. Files excluded from AI and files that may hold secrets are never searched. Searched files are cached like changed ones, so the next change in the same repository is mostly cached.
 
 ---
 

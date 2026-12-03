@@ -1,6 +1,6 @@
 import { useState, type Dispatch } from 'react';
 import type { ChangedRule, DiffFile, LineSpan, LogicLanguage } from '../../../src/shared/types';
-import { hunkForRule, isCosmetic, logicLanguageOf, logicPillText, LOGIC_LANGUAGE_LABELS } from '../../../src/shared/logic';
+import { callName, hunkForRule, isCosmetic, logicLanguageOf, logicPillText, LOGIC_LANGUAGE_LABELS } from '../../../src/shared/logic';
 import type { Action, State } from '../state';
 import { send } from '../vscode';
 
@@ -86,6 +86,64 @@ export function LogicBadge({ file }: { file: DiffFile }) {
   );
 }
 
+/** Callers shown before "show all". */
+const CALLERS_SHOWN = 6;
+
+const fileName = (p: string) => p.slice(p.lastIndexOf('/') + 1);
+
+/**
+ * Who calls a changed rule, as LogicDistillery resolved it in the files that mention its name. Never says "no callers":
+ * a call it couldn't resolve is missing, so an empty list says where it looked.
+ */
+function CallersRow({ rule }: { rule: ChangedRule }) {
+  const [all, setAll] = useState(false);
+  const c = rule.callers;
+  if (!c) return null;
+  const word = callName(rule.name) ?? rule.name;
+  const where =
+    c.searched < c.mentioned
+      ? `searched ${c.searched} of ${c.mentioned} files that mention ${word}`
+      : `in ${c.searched} ${c.searched === 1 ? 'file' : 'files'} that mention ${word}`;
+  const label = c.side === 'before' ? 'Called before this change by' : 'Called by';
+  if (!c.callers.length) {
+    return (
+      <div className="rule-callers muted small" title="Found by LogicDistillery. A call it couldn't resolve isn't listed.">
+        No callers found {where}.
+      </div>
+    );
+  }
+  const shown = all ? c.callers : c.callers.slice(0, CALLERS_SHOWN);
+  return (
+    <div className="rule-callers small" title={`Found by LogicDistillery ${where}. A call it couldn't resolve isn't listed.`}>
+      <span className="muted">
+        {label} {c.callers.length}:
+      </span>{' '}
+      {shown.map((x, i) => (
+        <span key={`${x.path}:${x.line}:${x.name}`}>
+          {i > 0 && <span className="muted"> · </span>}
+          <button
+            className="link mono"
+            title={`${x.path}:${x.line}${x.via ? ` (through ${x.via}, which has other implementations)` : ''}`}
+            onClick={() => send({ type: 'openFile', path: x.path, line: x.line, side: c.side === 'before' ? 'old' : 'new' })}
+          >
+            {x.name}
+          </button>
+          <span className="muted">
+            {' '}
+            ({fileName(x.path)}:{x.line}
+            {x.via ? `, via ${x.via}` : ''})
+          </span>
+        </span>
+      ))}
+      {c.callers.length > CALLERS_SHOWN && (
+        <button className="link rule-callers-more" onClick={() => setAll(!all)}>
+          {all ? ' show fewer' : ` and ${c.callers.length - CALLERS_SHOWN} more`}
+        </button>
+      )}
+    </div>
+  );
+}
+
 function RuleRow({ file, rule }: { file: DiffFile; rule: ChangedRule }) {
   const [open, setOpen] = useState(false);
   const hunk = hunkForRule(file, rule);
@@ -120,6 +178,7 @@ function RuleRow({ file, rule }: { file: DiffFile; rule: ChangedRule }) {
           </button>
         )}
       </div>
+      <CallersRow rule={rule} />
       {open && (
         <div className={`pseudo-grid ${sides.length > 1 ? 'two-col' : 'one-col'}`}>
           {sides.map((x) => (

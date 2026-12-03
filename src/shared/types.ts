@@ -158,6 +158,32 @@ export interface ChangedRule {
   /** What the rule does, as deterministic pseudocode, before and after the change. */
   beforePseudocode?: string;
   afterPseudocode?: string;
+  /** Who calls the rule, when callers were looked for (see `docs/design/callers.md`). */
+  callers?: RuleCallers;
+}
+
+/** One call to a changed rule, found by LogicDistillery's call resolution. */
+export interface RuleCaller {
+  /** The calling rule, e.g. `Invoice.close`. */
+  name: string;
+  path: string;
+  /** Line of the call, or of the calling rule when the call is inside an expression. */
+  line: number;
+  /** The interface or base type the call goes through, when it could reach several implementations. */
+  via?: string;
+}
+
+/**
+ * The callers of a changed rule on one side of the change: after it for an added or modified rule, before it for a
+ * removed one. Only files that mention the rule's name are searched, so an empty list means "none found".
+ */
+export interface RuleCallers {
+  side: 'before' | 'after';
+  callers: RuleCaller[];
+  /** Files searched: the files that mention the rule's name, up to the limit. */
+  searched: number;
+  /** Files that mention the name; more than `searched` when the limit cut the search. */
+  mentioned: number;
 }
 
 /** Changed line ranges, in diff-hunk terms. */

@@ -8,6 +8,7 @@ import { formatBytes } from '../shared/format';
 import { LOGIC_FILES, LOGIC_LANGUAGE_LABELS, LogicModuleError, logicLanguageOf } from './modules';
 import type { LdChangedRules, LdSpan } from './protocol';
 import { NotTextError, type RuleIrSource } from './ruleIr';
+import { CALLER_LANGUAGES, findCallers, hasCallerWork } from './callers';
 
 export { RuleIrCache, RuleIrSource } from './ruleIr';
 
@@ -58,6 +59,11 @@ export function toFileLogic(language: LogicLanguage, distiller: string, r: LdCha
 
 export interface DistillOptions {
   enabled: ReadonlySet<LogicLanguage>;
+  /**
+   * Also find who calls each changed rule (Java, C# and T-SQL), searching files outside the change. Only for the Change
+   * Lens: never for background work. `exclude` is `prThis.excludeFromAI`.
+   */
+  callers?: { exclude: readonly string[] };
   /** Called whenever a file's `logic`, `logicStatus` or `logicNote` changes. */
   onChange: (f: DiffFile) => void;
   signal?: AbortSignal;
@@ -93,7 +99,13 @@ export class SessionLogic {
       if (w && this.waiting.get(f) === w) this.waiting.delete(f);
     };
     try {
-      await this.distillFiles(session, files, opts, release);
+      // With callers, a Java, C# or T-SQL file is settled only once its callers are found, so an explanation that waits
+      // for facts gets them too (still bounded by `settled`'s timeout).
+      const later = opts.callers ? new Set(files.filter((f) => CALLER_LANGUAGES.has(logicLanguageOf(f.path)!))) : new Set<DiffFile>();
+      await this.distillFiles(session, files, opts, (f) => !later.has(f) && release(f));
+      if (opts.callers && !opts.signal?.aborted && hasCallerWork(files, opts.enabled)) {
+        await findCallers(session, this.source, { enabled: opts.enabled, exclude: opts.callers.exclude, onChange: opts.onChange, signal: opts.signal }).catch(() => undefined);
+      }
     } finally {
       for (const f of files) release(f);
     }

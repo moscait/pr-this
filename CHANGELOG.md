@@ -6,6 +6,7 @@ All notable changes to PR This are listed here. The format follows [Keep a Chang
 
 ### Added
 
+- Callers of changed rules (Java, C# and T-SQL): each added, changed or removed rule in the *Logic changes* card lists the rules that call it, with links, found by LogicDistillery in the files that mention its name (up to 200 per change). C# that runs a stored procedure counts as its caller. File explanations and Ask get the callers as facts, so they can describe a change's impact.
 - Filter the Changes view by the AI's risk rating: **Risk at least…** and **Risk at most…** in the commit filter. PR This rates the newest (or oldest) commits matching the rest of the filter in the background (`prThis.riskScan.count`, `prThis.riskScan.order`); matches appear as they are rated, with progress, Pause/Resume and a match count on the view. With a cloud provider it asks before spending requests unless `prThis.backgroundPrewarm` is `always`.
 - Rated commits show their risk (red, amber or green) with the reasons in the tooltip, whether or not a filter is set.
 - Code metrics for Python and T-SQL.

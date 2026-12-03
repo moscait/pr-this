@@ -1,0 +1,194 @@
+// Who calls the rules a change touches (LogicDistillery phase 4, docs/design/callers.md). Candidate files are the ones
+// that mention a rule's name, found with `git grep` in the side's own tree; each is distilled through the shared RuleIR
+// cache and LogicDistillery's `callers` query resolves the calls.
+
+import { globToRegExp, isSecretPath } from '../core/diff';
+import { git } from '../core/git';
+import { BlobTooLargeError, blobsAt, readBlob, workingSide } from '../core/sides';
+import type { ChangedRule, ChangeSession, DiffFile, LogicLanguage, RuleCaller } from '../shared/types';
+
+export { callName } from '../shared/logic';
+import { callName, logicLanguageOf } from '../shared/logic';
+import type { LdCallEdge } from './protocol';
+import type { RuleIrSource } from './ruleIr';
+
+/** Languages whose calls LogicDistillery resolves across files today. */
+export const CALLER_LANGUAGES: ReadonlySet<LogicLanguage> = new Set(['java', 'csharp', 'tsql']);
+
+/** Languages whose code can call a rule in each language: C# runs T-SQL procedures, and T-SQL is called from C#. */
+const FAMILY: Partial<Record<LogicLanguage, LogicLanguage[]>> = {
+  java: ['java'],
+  csharp: ['csharp', 'tsql'],
+  tsql: ['tsql', 'csharp'],
+};
+
+const PATTERNS: Partial<Record<LogicLanguage, string[]>> = {
+  java: ['*.java'],
+  csharp: ['*.cs'],
+  tsql: ['*.sql'],
+};
+
+/** Most candidate files distilled for one side of a change. */
+export const MAX_CANDIDATE_FILES = 200;
+const MAX_FILE_BYTES = 1024 * 1024;
+/**
+ * Files in `languages` that contain `word` as a whole word: in the tree of `rev`, or the working tree (tracked and
+ * untracked) when `rev` is undefined. The word is a fixed string after `-e`, so it can't become an option or pattern.
+ */
+export async function filesMentioning(root: string, rev: string | undefined, word: string, languages: readonly LogicLanguage[]): Promise<string[]> {
+  const patterns = languages.flatMap((l) => PATTERNS[l] ?? []);
+  if (!patterns.length) return [];
+  const args = ['grep', '-l', '-I', '-w', '-F', '-z', '-e', word, ...(rev ? [rev] : ['--untracked']), '--', ...patterns];
+  const out = await git(root, args, [1]); // 1: no match
+  const prefix = rev ? `${rev}:` : '';
+  return out
+    .split('\0')
+    .filter(Boolean)
+    .map((p) => (prefix && p.startsWith(prefix) ? p.slice(prefix.length) : p));
+}
+
+export interface CallersOptions {
+  enabled: ReadonlySet<LogicLanguage>;
+  /** `prThis.excludeFromAI` globs: matching files are never searched. Files that may hold secrets never are either. */
+  exclude: readonly string[];
+  /** Called when a file's rules gain their callers. */
+  onChange: (f: DiffFile) => void;
+  signal?: AbortSignal;
+  maxFiles?: number;
+}
+
+interface Job {
+  file: DiffFile;
+  rule: ChangedRule;
+  language: LogicLanguage;
+  word: string;
+  side: 'before' | 'after';
+}
+
+/** The changed rules of `files` whose callers can be found, with the side to look on. */
+function jobsFor(files: DiffFile[], enabled: ReadonlySet<LogicLanguage>): Job[] {
+  const jobs: Job[] = [];
+  for (const file of files) {
+    const l = file.logicStatus === 'ready' ? file.logic : undefined;
+    if (!l || !CALLER_LANGUAGES.has(l.language) || !enabled.has(l.language)) continue;
+    for (const rule of l.rules) {
+      if (rule.change === 'reformatted') continue;
+      const word = callName(rule.name);
+      if (word) jobs.push({ file, rule, language: l.language, word, side: rule.change === 'removed' ? 'before' : 'after' });
+    }
+  }
+  return jobs;
+}
+
+/** Whether `files` have rules whose callers this pass would look for. */
+export function hasCallerWork(files: DiffFile[], enabled: ReadonlySet<LogicLanguage>): boolean {
+  return files.some((f) => f.logic && CALLER_LANGUAGES.has(f.logic.language) && enabled.has(f.logic.language));
+}
+
+/**
+ * Finds the callers of each added, modified and removed rule in the session's files whose logic facts are ready, and
+ * sets `rule.callers`. Failures leave a rule without callers rather than stopping the pass.
+ */
+export async function findCallers(session: ChangeSession, source: RuleIrSource, opts: CallersOptions): Promise<void> {
+  const jobs = jobsFor(session.files, opts.enabled);
+  if (!jobs.length) return;
+  const root = session.repoRoot;
+  const excluded = opts.exclude.map(globToRegExp);
+  const allowed = (p: string) => !isSecretPath(p) && !excluded.some((r) => r.test(p));
+  const max = opts.maxFiles ?? MAX_CANDIDATE_FILES;
+  const done = new Set<DiffFile>();
+
+  for (const side of ['after', 'before'] as const) {
+    const sideJobs = jobs.filter((j) => j.side === side);
+    if (!sideJobs.length) continue;
+    const rev = side === 'before' ? session.leftRef : session.rightRef;
+
+    // Files that mention each word, searched once per word and language family.
+    const mentions = new Map<Job, string[]>();
+    const searches = new Map<string, Promise<string[]>>();
+    for (const j of sideJobs) {
+      const languages = (FAMILY[j.language] ?? [j.language]).filter((l) => opts.enabled.has(l));
+      const key = `${j.word}\0${languages.join()}`;
+      if (!searches.has(key)) searches.set(key, filesMentioning(root, rev, j.word, languages).catch(() => []));
+      mentions.set(j, (await searches.get(key)!).filter(allowed));
+      if (opts.signal?.aborted) return;
+    }
+
+    // Past the limit, keep the files that mention the most of the changed rules.
+    const counts = new Map<string, number>();
+    for (const paths of mentions.values()) for (const p of paths) counts.set(p, (counts.get(p) ?? 0) + 1);
+    const kept = [...counts.keys()].sort((a, b) => counts.get(b)! - counts.get(a)! || a.localeCompare(b)).slice(0, max);
+
+    const docs = await loadDocs(root, rev, kept, source, opts);
+    if (opts.signal?.aborted) return;
+
+    for (const j of sideJobs) {
+      const mentioned = mentions.get(j)!;
+      const documents = mentioned.filter((p) => docs.has(p)).map((p) => ({ path: p, ir: docs.get(p)! }));
+      let callers: RuleCaller[] = [];
+      if (documents.length) {
+        try {
+          const edges = await source.distiller.callers(j.language, documents, j.rule.name, opts.signal);
+          callers = toCallers(edges, j.rule.name, side === 'before' ? (j.file.oldPath ?? j.file.path) : j.file.path);
+        } catch {
+          if (opts.signal?.aborted) return;
+          continue; // this rule stays without callers
+        }
+      }
+      j.rule.callers = { side, callers, searched: documents.length, mentioned: mentioned.length };
+      done.add(j.file);
+    }
+  }
+  for (const f of done) opts.onChange(f);
+}
+
+/** RuleIR of `paths` at `rev` (or in the working tree), from the shared cache; unreadable or too large files are skipped. */
+async function loadDocs(root: string, rev: string | undefined, paths: string[], source: RuleIrSource, opts: CallersOptions): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const shas = rev ? await blobsAt(root, rev, paths).catch(() => new Map<string, string>()) : undefined;
+  for (const p of paths) {
+    if (opts.signal?.aborted) break;
+    const lang = logicLanguageOf(p);
+    if (!lang || !opts.enabled.has(lang)) continue;
+    try {
+      let sha: string | undefined;
+      let read: () => Promise<Buffer>;
+      if (shas) {
+        sha = shas.get(p);
+        const blob = sha;
+        read = () => readBlob(root, blob!, MAX_FILE_BYTES);
+      } else {
+        const side = await workingSide(root, p, MAX_FILE_BYTES);
+        if (!('sha' in side)) continue;
+        sha = side.sha;
+        read = side.read;
+      }
+      if (!sha) continue;
+      out.set(p, await source.get(lang, sha, p, read, opts.signal));
+    } catch (e) {
+      if (opts.signal?.aborted) break;
+      if (!(e instanceof BlobTooLargeError)) continue; // one file that can't be read or distilled doesn't stop the rest
+    }
+  }
+  return out;
+}
+
+/** One entry per calling rule and line, leaving out the rule calling itself. */
+export function toCallers(edges: LdCallEdge[], ruleName: string, rulePath: string): RuleCaller[] {
+  const out: RuleCaller[] = [];
+  const seen = new Set<string>();
+  for (const e of edges) {
+    if (e.caller.qualified_name === ruleName && e.caller.file_path === rulePath) continue;
+    const line = e.line ?? e.caller.start_line;
+    const key = `${e.caller.file_path}\0${e.caller.qualified_name}\0${line}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      name: e.caller.qualified_name,
+      path: e.caller.file_path,
+      line,
+      ...(e.resolution.status === 'candidates' && e.resolution.via ? { via: e.resolution.via } : {}),
+    });
+  }
+  return out.sort((a, b) => a.path.localeCompare(b.path) || a.line - b.line);
+}

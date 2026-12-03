@@ -1,0 +1,182 @@
+# Callers of changed rules (LogicDistillery phase 4) — Design
+
+Started Dec 2, 2026. This file is the design of record for showing who calls the rules a change touches. It is phase 4
+of the [LogicDistillery integration](logic-distillery.md#phased-plan).
+
+## Status
+
+| Milestone | Status | Notes |
+| --- | --- | --- |
+| Design doc (this page) | Done | Decisions: in 1.0.0, with T-SQL, in prompts as well as the UI |
+| Candidate files by name (`git grep`) | Built | `filesMentioning` in `src/logic/callers.ts` |
+| Callers pass: distill candidates, `callers` per rule | Built | `findCallers`, run by `SessionLogic.distill` when the Change Lens asks; a new worker op `callers` |
+| Rule cards show callers (Lines) | Built | `CallersRow` in `Logic.tsx`; links open the caller at that side of the change |
+| File and Ask prompts include callers | Built | In `logicFacts`, so the overview's stand-in rules carry them too |
+| LogicDistillery: `callers` for several names at once | Not started | Optional; see [Asks of LogicDistillery](#asks-of-logicdistillery) |
+
+## Summary
+
+Phase 1 tells a reviewer which rules a change touched. The next question is usually "what else does this affect?"
+This phase answers it deterministically: for each rule a change added, modified or removed, it shows the rules that
+call it, found by LogicDistillery's call resolution, with links to each call. The callers also go to the AI as facts, so
+explanations can talk about impact without guessing.
+
+**Goals**
+
+- Callers of each changed rule, in the Lines level rule cards, with file and line and a link to each call.
+- The same callers, as facts, in the file and Ask prompts.
+- Never claim "no callers" when the real answer is "none found".
+- Bounded cost: no repository-wide distill, nothing that slows opening a change.
+
+**Non-goals**
+
+- Callers of callers (a call tree). One level only.
+- Callers in other repositories or services.
+- Languages whose calls LogicDistillery can't resolve yet (Python, TypeScript, JavaScript).
+
+## What LogicDistillery gives us
+
+The WASM `query` op `callers` (LogicDistillery #13) takes a list of RuleIR documents and a rule name, builds a call graph
+over those documents, and returns every call that resolves to that rule:
+
+```json
+{ "op": "callers", "documents": [ /* RuleIR */ ], "name": "Billing.lateFee" }
+```
+
+Each result is a `CallEdge`: the calling rule (`qualified_name`, `file_path`, `start_line`), the call's line when it is
+a statement, the call as written (`this.fees.lateFee`), and its resolution. A caller counts when its call is
+`resolved` to the rule, or lists it among `candidates` (a call through an interface or base class).
+
+Two properties drive this design:
+
+- **It only sees the documents it is given.** A caller in a file we didn't distill is invisible. Choosing those files is
+  most of the work.
+- **Unresolved calls are not reported as callers.** For a language whose receiver types LogicDistillery can't determine,
+  callers are silently missing rather than flagged. So an empty answer means "none found", never "none".
+
+Call resolution across files works for **Java** and **C#** (LogicDistillery #5), and for **T-SQL**: procedures,
+functions and triggers, including SQL that C# sends through ADO.NET, Dapper or EF Core. Python waits on LogicDistillery
+P5 (type hints) and TypeScript and JavaScript on its TypeScript type-information item.
+
+## Design
+
+### Which rules
+
+For each file whose logic facts are ready, the rules with `change` of:
+
+- `modified` and `added`: callers in the code **after** the change.
+- `removed`: callers in the code **before** the change ("what used to call this"). A caller that still exists after the
+  change would usually be a compile error, which is worth seeing.
+- `reformatted`: none. Nothing about the rule changed.
+
+### Which files: candidates by name
+
+A call to `lateFee` must contain the text `lateFee`. So the candidate files for a rule are the files in the same
+language family that contain its simple name as a whole word, found with `git grep`:
+
+```sh
+git grep -l -w -F -e lateFee -e waive <rev> -- '*.java'          # a commit or branch side
+git grep -l -w -F -e lateFee -e waive -- '*.java'                # uncommitted changes (working tree)
+```
+
+- `git grep` reads the commit's own tree, so a commit is searched exactly as it was, with no checkout, like metrics.
+- It finds the call sites and the declarations the resolver needs (the interface that declares the method and the
+  classes that implement it), since those contain the name too.
+- Families: Java with Java; C# with C# and T-SQL; T-SQL with T-SQL and C#.
+- The changed files themselves are always included.
+- Excluded and secret files are left out, as everywhere else.
+
+What this misses: a call through a subtype whose file doesn't mention the name (`class Late extends Fees {}` and a call
+`late.lateFee()`), where the resolver needs `Late`'s supertypes. That call comes back `external`, so the caller is
+missed. This is rare, and the UI never says "no callers".
+
+### Cost limits
+
+- At most **200 candidate files** per change, and 1 MB per file, like logic facts. Past the limit, the files that mention
+  the most changed rules are kept and the card says "searched 200 of 640 files that mention these names".
+- Candidates are distilled through `RuleIrSource`, so each version of a file is distilled once per distiller version and
+  shared with logic facts and metrics. A second change in the same repository mostly hits the cache.
+- One `callers` query per changed rule, with only that rule's candidates as documents, so each graph stays small.
+- The pass runs after logic facts, in the background, and is cancelled when the panel closes or the change is reloaded.
+  It never runs for the risk scan or background pre-warming.
+
+### Changes view and Change Lens
+
+At the Lines level, each rule card gets a **Called by** row:
+
+```text
+modified  Billing.lateFee  (L42-L58)
+  Called by 3:  Invoice.close (Invoice.java:88) · Reminders.send (Reminders.java:31) · Fees.apply (via IFees, 2 of 2)
+```
+
+- Each caller links to its call line (or the caller's first line when the call has no line).
+- A call through an interface or base class says so ("via IFees"), with the number of candidates.
+- **"No callers found in 37 files that mention `lateFee`"**: always with the scope, never a bare "no callers".
+- Python, TypeScript and JavaScript rule cards show nothing about callers until LogicDistillery resolves their calls.
+
+The Files level gets nothing new. A count pill on file cards would be easy to add later if it proves useful.
+
+### Prompts
+
+The file and Ask prompts already include a file's logic facts. Each changed rule gains its callers, inside the same
+untrusted, redacted block and within the same quarter of the budget:
+
+```text
+- modified  Billing.lateFee  (L42-L58)
+  called by: Invoice.close (src/Invoice.java:88), Reminders.send (src/Reminders.java:31)
+```
+
+Past the budget, the list is cut to a count ("and 12 more callers"). The instruction tells the model the list is what
+LogicDistillery found in files that mention the name, not necessarily every caller. The overview prompt is unchanged in
+this phase.
+
+### Settings
+
+None new. Callers follow `prThis.logicDistillery.languages`: a language turned on gets callers where LogicDistillery
+can resolve them.
+
+## Security and privacy
+
+- Everything runs locally. Candidate files are read from git and distilled in the existing worker; nothing new is
+  downloaded and no new network request is made.
+- Caller names and paths go to the AI only inside explanations the user asks for, redacted like the rest of the logic
+  facts. They are names and locations, not code.
+- `git grep` gets the rule names as fixed strings (`-F`, after `--` separation for paths), so a rule name can't inject
+  options or patterns.
+- Excluded and secret files are never searched, distilled or listed.
+
+## Testing
+
+- Candidate search on a temporary repository: a commit side and the working tree, whole-word matching, the language
+  families, exclusions, and the 200-file cap.
+- The real Java module: a caller in another file, a call through an interface (candidates), a removed rule's callers on
+  the before side, and a subtype call that is missed (documented, not "fixed").
+- The real C# and T-SQL modules: a C# method that runs a procedure is a caller of that procedure.
+- Prompts: callers inside the untrusted block, redacted, cut to a count past the budget.
+- Webview: the Called by row, the "none found in N files" wording, and no row for Python or TypeScript.
+
+## Asks of LogicDistillery
+
+Not blocking; phase 4 works with the current query.
+
+- **`callers` for several names at once** (`names: [...]`), so a change with many rules builds one call graph instead of
+  one per rule.
+- **Unresolved calls whose name matches**, as their own list, so PR This could show "and 2 calls it couldn't resolve"
+  instead of leaving them out. This also makes Python and TypeScript useful before full type information.
+
+## Decisions (Dec 2, 2026)
+
+1. Phase 4 is in 1.0.0, for Java, C# and T-SQL.
+2. T-SQL is in the first cut, including C# that runs a procedure.
+3. Callers go to the prompts as well as the UI.
+
+## As built
+
+- A cached RuleIR document keeps the path its content was first distilled at, so the worker rewrites every path in it
+  to the file's current path before the `callers` query (`relocate`); otherwise links could point at a renamed file.
+- Explanations already wait for a file's logic facts (up to 15 s). For Java, C# and T-SQL files they now wait for the
+  callers too, under the same limit, so a file's explanation and its cache key don't depend on timing.
+- The Change Lens may open a file outside the change only when it holds a caller found for this session, on that side.
+- A rule whose call name is shorter than three characters, or a C# accessor of such a property, gets no callers
+  (`callName`): searching for it would match too much.
+- Tested against the real Java, C# and T-SQL modules on temporary repositories (`src/test/callers.test.ts`).
