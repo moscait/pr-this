@@ -25,6 +25,7 @@ Phase 1 shipped in PR This 0.8.0 ([PR #26](https://github.com/moscait/pr-this/pu
 | Callers of changed rules (Java, C#, T-SQL) | 4 | Released (1.0.0) | [callers.md](callers.md). Candidates by `git grep` of the rule's name (at most 200 files), distilled through the shared RuleIR cache; one `callers` query per rule. Rule cards and the file and Ask prompts. |
 | Suggest turning languages on | 1.x | Built | [logic-suggest.md](logic-suggest.md): a banner in the Change Lens for languages in a change that are off |
 | Logic across history (with LogicDistillery P4) | 5 | Design | [logic-history.md](logic-history.md): reviewed by LogicDistillery; after 1.0.0, waiting for its `rule_key` and `commit_changes` |
+| Spreadsheet formulas (`xlsx`) | 1.x | Design | [spreadsheets.md](spreadsheets.md): LogicDistillery built every ask into v0.1.6 (unreleased) |
 
 ## Summary and goals
 

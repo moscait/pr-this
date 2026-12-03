@@ -1,0 +1,165 @@
+# Spreadsheet formulas (LogicDistillery `xlsx`) — Design
+
+Started Dec 3, 2026. This is PR This's side of LogicDistillery's spreadsheet support (its `docs/SPREADSHEETS.md`;
+coming in v0.1.6 with `rule_key` and field changes). It extends the [LogicDistillery integration](logic-distillery.md)
+to Excel workbooks.
+
+## Status
+
+| Milestone | Side | Status | Notes |
+| --- | --- | --- | --- |
+| Design (this page) | PR This | Done | LogicDistillery answered every ask; see [Decisions](#decisions-dec-3-2026) |
+| `xlsx` module, with all five asks | LogicDistillery | Built | On `feat/rule-key` (PR #25); waiting for approval, then v0.1.6 (distiller 1.7.0) |
+| Workbooks in logic changes, the AI prompts and the suggestion banner | PR This | Not started | Step 1 below |
+| Code that reads or writes a cell, linked to its formula | PR This | Not started | Step 2 below |
+
+## Summary
+
+A workbook is a binary file to git, so PR This shows a change to one as "binary file" and the AI gets nothing to read.
+Yet workbooks often hold real business logic: pricing, fees, thresholds, eligibility rules. LogicDistillery's `xlsx`
+module reads a workbook's formulas and data validations and describes them as rules with pseudocode, like functions
+in code. With it, PR This can show which formulas a workbook change touched, tell a change to the numbers from a
+change to the calculation, and give the AI those facts.
+
+**Goals**
+
+- A changed workbook gets a *Logic changes* card listing the formulas that were added, removed or changed, with
+  before/after pseudocode, as code does.
+- A change that only edits data is recognised as such, both in the UI and by the risk scan.
+- File explanations, Ask and the overview get the changed formulas as facts.
+
+**Non-goals**
+
+- Showing the workbook's data, or a cell-by-cell diff of values.
+- Older `.xls`, `.ods` and other formats. LogicDistillery reads Office Open XML only.
+- Evaluating formulas.
+
+## What LogicDistillery provides
+
+As built for v0.1.6 (LogicDistillery's `docs/SPREADSHEETS.md` is the reference):
+
+- **Rules.** Formula cells and data validations become rules (`FORMULA`, `CHECK CONSTRAINT`). Formulas filled down a
+  column collapse into one rule with its range (`[D2:D201]`).
+- **Names.** Cell references are lifted to names, from defined names, table column headers, header rows and adjacent
+  labels, so pseudocode reads `Subtotal - Discount` rather than `B6-B7`.
+- **Data is ignored.** Rows of values aren't rules, so a data-only edit gives no changed rules.
+- **Binary input.** `distill` accepts `source_base64` for a binary file. `changed_rules` with no hunks compares every
+  rule, which is what a file with no text diff needs.
+- **Its own module**, `logic-distillery-xlsx.wasm` (about 1.5 MB), like each programming language.
+- **Cell locations.** Each rule has `cells: {sheet, range}`, and each changed rule `before_cells` and `after_cells`. For
+  workbook rules, `line_span` is worksheet rows, covering the whole filled range.
+- **Identity.** A formula's `rule_key` is its kind and name (`formula Invoice.NetTotal`), so moving it to other cells
+  isn't a removal and an addition. Validations work the same way.
+- **Data changes.** Each RuleIR has `data_sha256`, a hash over every cell that isn't a formula, and `changed_rules`
+  reports `data_changed`. A changed constant (a single rate or threshold cell, see below) is reported in `fields`,
+  for example `Rates.VipDiscountRate = 0.07`, so it counts as a logic change, not data only.
+- **Limits.** The reader refuses a workbook with more than 10,000 parts, a part over 128 MiB uncompressed, or more than
+  512 MiB uncompressed in all, counted as it reads rather than trusted from the zip headers. Worksheets are streamed. A
+  formula over 4,096 tokens or nested deeper than 64 is kept as its raw text.
+- **Links from code to cells:** Python (`openpyxl`, `xlwings`), Java (Apache POI), C# (ClosedXML, EPPlus) and
+  TypeScript/JavaScript (`xlsx`, `exceljs`) calls that read or write a cell become `SheetRef` statements that resolve
+  to the workbook's formulas.
+
+## Design
+
+### Step 1: workbooks as a logic language
+
+**The language.** `xlsx`, labelled **Excel**, for `.xlsx` and `.xlsm` files. It is turned on in
+`prThis.logicDistillery.languages` like the others, so the [suggestion banner](logic-suggest.md) offers it when a
+change has workbooks. It is pinned and downloaded like the other modules, never bundled.
+
+**Reading a workbook.**
+
+- Workbooks are binary in git's diff, so they need an exception to today's rule that binary files are not distilled
+  (`logicEligible`). Only `.xlsx` and `.xlsm` get it.
+- Both sides are read from git as bytes, as they are now, and sent to the worker as base64 rather than decoded as text.
+- The RuleIR cache works unchanged: it is keyed by distiller version, language and git blob.
+- `changed_rules` is called with no hunks, so every rule is compared.
+- **Size:** a workbook's size is mostly data, which the module skips but still has to unzip. The limit for workbooks is
+  20 MB per side, against 1 MB for code. Larger workbooks show "too large to describe".
+
+**The Change Lens.**
+
+- **Files level:** the logic pill on the file card, such as `2 formulas changed` or `1 constant changed`. With no
+  changed rules or fields:
+  - `data_changed` true: a **Data only** pill. The formulas, validations and constants are the same; only data differs.
+  - `data_changed` false: a **Formatting only** pill, for changes to styles, column widths and the like. This is the
+    workbook's *Cosmetic*.
+- **Lines level:** a binary file has no hunks to show, so the *Logic changes* card is the file's main content.
+  - Each rule shows its sheet and cell range from `cells` (`Invoice!B8`, `Lines!D2:D201`) instead of line numbers,
+    with before/after pseudocode. There is no link to a hunk.
+  - Changed constants are listed with their old and new values, through the same `fields` support the Java and C#
+    field changes need in v0.1.6.
+- **Header mark and banner:** as for the other languages.
+
+**AI prompts.**
+
+- A workbook's diff can't go to the AI today, so the changed formulas become the file's whole content in the file and
+  Ask prompts, inside the same untrusted, redacted block as other logic facts.
+- In the overview, a workbook with formula changes is described by them, and a data-only workbook takes the smallest
+  share of the prompt, as cosmetic files do.
+- Excluded files (`prThis.excludeFromAI`) and possible secret files are never read, as for every language.
+
+**Risk scan.** A commit whose only changes are workbooks with data or formatting changes only, plus any cosmetic code
+changes, is rated low without an AI request, extending the cosmetic-only shortcut. This needs every workbook in the
+commit to be described; one too large to describe means the commit is rated normally.
+
+**Metrics.** Formula complexity (`max_nesting_depth` and the others the module reports) appears like code metrics if
+the module's `file_metrics` provide it; otherwise metrics show nothing for workbooks.
+
+### Step 2: code that reads or writes cells
+
+Once step 1 is in use. A rule card for a formula lists the code that reads or writes its cells, and a code rule that
+reads a cell shows the formula behind it, using LogicDistillery's `SheetRef` resolution. This reuses phase 4's
+[callers](callers.md) machinery, with one change: the candidate files are code files that mention the workbook's file
+name, searched with `git grep` in the languages whose spreadsheet libraries LogicDistillery recognises. Its own design
+section will follow when step 1 ships.
+
+## Asks of LogicDistillery
+
+All five were answered on Dec 3, 2026, and are built into v0.1.6 (not yet released):
+
+1. **Limits on decompression.** Done; see [What LogicDistillery provides](#what-logicdistillery-provides). Tested with a
+   128 MiB part packed into under 2 MB, which is refused.
+2. **Which workbook values reach the RuleIR.** Formulas and validations as written; sheet, defined-name, table and
+   column names; and cell values only as numbers, booleans or text of at most 64 characters, from:
+   - constants: a single cell that a defined name or a single-cell formula refers to, or a fixed-row reference (`B$2`);
+   - the label to the left of a constant or of a single-cell formula;
+   - header rows (rows 1–5, or a table's header row).
+
+   Ranges are never read. A filled column's row-relative references (`B2` in `D2=B2*C2`, filled down) are named after
+   their column header, and their values aren't read. (Fixing this closed a leak where the first data row's label and
+   value became a constant.)
+3. **Cell locations.** Done: `cells`, `before_cells`, `after_cells`.
+4. **Data-only changes.** Done: `data_sha256` and `data_changed`.
+5. **One release.** v0.1.6 carries `rule_key`, `fields` and `xlsx` together.
+
+## Security and privacy
+
+- Everything runs locally. Workbooks are read from git and parsed in the existing worker; the only download is the
+  `xlsx` module, pinned like the others.
+- A hostile workbook can at worst exhaust the worker, which is killed after its timeout and restarted (Ask 1 keeps it
+  from getting that far).
+- Workbook data is never sent to the AI: only formulas, validations, names and the values Ask 2 defines (constants,
+  their labels and headers, at most 64 characters each), redacted like the rest of the logic facts. The README and
+  privacy notes will say so in those words. A workbook matching `prThis.excludeFromAI` is never read.
+- The module refuses oversized or deeply nested workbooks itself, and PR This's 20 MB limit per side applies before
+  anything is sent to the worker.
+
+## Testing
+
+- Workbooks built by the tests (a zip of XML parts, like LogicDistillery's fixtures): a changed formula, a formula
+  filled down further, a data-only edit, a new validation, a renamed sheet, a workbook over the size limit.
+- The real `xlsx` module on a temporary repository: both sides read from git as bytes, cached by blob, `changed_rules`
+  with no hunks.
+- The Data only pill, the rule cards with cell ranges, and the banner offering Excel.
+- Prompts: formulas inside the untrusted block, no cell values beyond what Ask 2 allows.
+- Risk scan: a data-only commit rated low without an AI request; one with a workbook too large to describe rated
+  normally.
+
+## Decisions (Dec 3, 2026)
+
+1. **Step 1 ships on its own**, before step 2 (code linked to cells).
+2. **20 MB per workbook side** is PR This's limit, checked before anything reaches the worker.
+3. **The release after the v0.1.6 pin.** The pin (overload fix, field changes) ships first, likely as 1.1.0 with the
+   suggestion banner; spreadsheets follow in the next release, so the largest piece doesn't hold up the rest.
