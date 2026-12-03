@@ -78,7 +78,14 @@ export function settings() {
     reasoningEffort: effortSetting(c.get<string>('reasoningEffort', 'medium')),
     backgroundPrewarm: prewarmSetting(c.get<string>('backgroundPrewarm', 'local')),
     commitMessages: commitMessagesSetting(c.get<string>('commitMessages', 'background')),
+    riskScanCount: riskScanCount(c.get<number>('riskScan.count', 50)),
+    riskScanOrder: c.get<string>('riskScan.order', 'newest') === 'oldest' ? ('oldest' as const) : ('newest' as const),
   };
+}
+
+/** How many commits a risk filter rates: a whole number from 1 to 500. */
+export function riskScanCount(v: unknown): number {
+  return typeof v === 'number' && Number.isFinite(v) ? Math.min(500, Math.max(1, Math.floor(v))) : 50;
 }
 
 /** The decision engine used to score file relevance for the overview, or undefined when off. */

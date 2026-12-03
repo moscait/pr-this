@@ -296,6 +296,15 @@ export interface CommitFilter {
   minLines?: number;
   /** Maximum total lines changed (additions + deletions) in a commit (inclusive). */
   maxLines?: number;
+  /** Lowest AI risk rating to show (inclusive). Applied by the Changes view after git, never by git. */
+  minRisk?: 'low' | 'medium' | 'high';
+  /** Highest AI risk rating to show (inclusive). Applied by the Changes view after git, never by git. */
+  maxRisk?: 'low' | 'medium' | 'high';
+}
+
+/** True when the filter bounds the AI risk rating. */
+export function hasRiskFilter(filter?: CommitFilter): boolean {
+  return !!(filter?.minRisk || filter?.maxRisk);
 }
 
 /** Split a comma-separated pattern list without splitting inside `{a,b}` brace groups. */
@@ -412,13 +421,24 @@ export function hasCommitFilter(filter?: CommitFilter): boolean {
     validFileBound(filter.minFiles) !== undefined ||
     validFileBound(filter.maxFiles) !== undefined ||
     validFileBound(filter.minLines) !== undefined ||
-    validFileBound(filter.maxLines) !== undefined
+    validFileBound(filter.maxLines) !== undefined ||
+    hasRiskFilter(filter)
   );
 }
 
 const LOG_WITH_FILES_FORMAT = '--format=%x1e%H%x1f%h%x1f%an%x1f%ae%x1f%aI%x1f%s%x1f%b%x1f';
 
-export async function listCommits(root: string, count: number, range?: string, filter?: CommitFilter): Promise<CommitInfo[]> {
+/**
+ * Commits matching `filter`, newest first. `order: 'oldest'` returns the `count` oldest matches instead of the newest
+ * (still listed newest first).
+ */
+export async function listCommits(
+  root: string,
+  count: number,
+  range?: string,
+  filter?: CommitFilter,
+  order: 'newest' | 'oldest' = 'newest',
+): Promise<CommitInfo[]> {
   try {
     const minFiles = validFileBound(filter?.minFiles);
     const maxFiles = validFileBound(filter?.maxFiles);
@@ -432,13 +452,19 @@ export async function listCommits(root: string, count: number, range?: string, f
 
     if (!needsFileScan) {
       const args = ['log', LOG_FORMAT, `-n${count}`];
+      if (order === 'oldest') {
+        // Skip all but the last `count` matches. rev-list takes the same filter arguments as log.
+        const total = parseInt((await git(root, ['rev-list', '--count', range ?? 'HEAD', ...commitFilterArgs(filter)])).trim(), 10);
+        if (Number.isFinite(total) && total > count) args.push(`--skip=${total - count}`);
+      }
       if (range) args.push(range);
       args.push(...commitFilterArgs(filter));
       return parseLog(await git(root, args));
     }
 
+    // Oldest first walks the whole history (git applies -n before --reverse), stopping at `count` matches.
     const scanLimit = Math.max(count * 20, 1000);
-    const args = ['log', LOG_WITH_FILES_FORMAT, '--numstat', `-n${scanLimit}`];
+    const args = ['log', LOG_WITH_FILES_FORMAT, '--numstat', ...(order === 'oldest' ? ['--reverse'] : [`-n${scanLimit}`])];
     if (range) args.push(range);
     args.push(...commitMetaFilterArgs(filter));
 
@@ -479,7 +505,7 @@ export async function listCommits(root: string, count: number, range?: string, f
       matched.push({ sha, shortSha, author, email, date, subject, body: (body ?? '').trim() });
       if (matched.length >= count) break;
     }
-    return matched;
+    return order === 'oldest' ? matched.reverse() : matched;
   } catch (e) {
     // A repository with no commits yet has nothing to list. Any other failure (a malformed date in the
     // filter, a broken range, git itself failing) is reported, so it is not mistaken for "no matches".

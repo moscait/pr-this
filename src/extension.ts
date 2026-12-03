@@ -1,7 +1,7 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { Analyzer } from './ai/analyzer';
-import { configureProvider, decisionEngineConfig, prewarmContext, runContext, settings } from './ai/config';
+import { configureProvider, decisionEngineConfig, prewarmContext, runContext, settings, shouldPrewarm, type RunContext } from './ai/config';
 import { RelevanceScorer } from './ai/relevance';
 import { BackgroundQueue, prewarmSessionFiles } from './ai/prewarm';
 import { StaticAnalysis } from './staticAnalysis';
@@ -10,10 +10,12 @@ import { createSessionLogic } from './codeLogic';
 import { ChangesView, describeFilter } from './changesView';
 import { CommitMessages, isCommitMessageStyle, pickCommitMessageStyle, type CommitMessageStyle } from './commitMessage';
 import { cleanContext, type PrThisApi } from './api';
-import { commitSession, type CommitFilter, defaultBaseBranch, exactRepoRoot, findRepoRoot, listCommits, listRefs, rangeSession, workingSession } from './core/git';
+import { commitSession, type CommitFilter, defaultBaseBranch, hasRiskFilter, exactRepoRoot, findRepoRoot, listCommits, listRefs, rangeSession, workingSession } from './core/git';
 import { LensPanel } from './panel';
 import { allowExternalRoot, RefContentProvider, REF_SCHEME } from './refContent';
-import type { ChangeSession, CommitInfo } from './shared/types';
+import type { ChangeSession, CommitInfo, Overview } from './shared/types';
+import { modelLabel, modelSignature, RISK_LEVELS, RiskIndex, type RiskLevel } from './risk/index';
+import { RiskScanner } from './risk/scan';
 
 let lastRoot: string | undefined;
 
@@ -52,7 +54,29 @@ export function activate(ctx: vscode.ExtensionContext): PrThisApi {
   const probedCommits = new Set<string>();
   let headTimer: NodeJS.Timeout | undefined;
 
-  const markOverviewCached = (session: ChangeSession) => {
+  /** Signature of the provider and model now in use, so ratings from another model show as stale. */
+  let currentModel: string | undefined;
+  const refreshModel = async () => {
+    try {
+      currentModel = modelSignature((await runContext(ctx.secrets)).cfg);
+    } catch {
+      currentModel = undefined;
+    }
+    view.refresh();
+  };
+
+  /** Keep a commit's risk rating whenever its overview is produced or read, wherever that happens. */
+  const recordRisk = async (session: ChangeSession, overview: Overview) => {
+    if (session.scope.kind !== 'commit') return;
+    try {
+      riskIndex.record(session.repoRoot, session.scope.sha, overview.risk, modelSignature((await runContext(ctx.secrets)).cfg));
+    } catch {
+      /* no provider: nothing to attribute the rating to */
+    }
+  };
+
+  const markOverviewCached = (session: ChangeSession, overview?: Overview) => {
+    if (overview) void recordRisk(session, overview);
     if (session.scope.kind === 'commit') {
       const key = `${session.repoRoot}:${session.scope.sha}`;
       if (!cachedCommits.has(key)) {
@@ -104,6 +128,7 @@ export function activate(ctx: vscode.ExtensionContext): PrThisApi {
           const already = await analyzer.hasOverview(session, cfg, { maxChars, language });
           const { overview } = await analyzer.overview(session, cfg, { maxChars, language, signal });
           if (signal.aborted) return;
+          riskIndex.record(root, sha, overview.risk, modelSignature(cfg));
           cachedCommits.add(key);
           view.refresh();
           if (!already) {
@@ -119,21 +144,101 @@ export function activate(ctx: vscode.ExtensionContext): PrThisApi {
   // The callbacks below refer to `view`, which exists before any of them can run.
   const analyzer = new Analyzer(vscode.Uri.joinPath(ctx.globalStorageUri, 'cache').fsPath, 2000, 30, () => view.refresh(), relevance);
   const commitMessages = new CommitMessages(ctx.secrets, analyzer, bg, () => view.refresh());
+
+  const riskIndex = new RiskIndex(vscode.Uri.joinPath(ctx.globalStorageUri, 'risk', 'index.json').fsPath);
+  let scanProgressShown = false;
+  const riskScanner: RiskScanner<RunContext> = new RiskScanner<RunContext>({
+    queue: bg,
+    index: riskIndex,
+    context: async () => {
+      try {
+        return await runContext(ctx.secrets);
+      } catch {
+        return undefined;
+      }
+    },
+    allowed: (c) => shouldPrewarm(c.settings.backgroundPrewarm, c.cfg),
+    session: (root, sha) => commitSession(root, sha, settings().exclude, settings().sendSecretFiles, { images: false }),
+    analyzer,
+    onChange: () => {
+      const p = riskScanner.progress();
+      void vscode.commands.executeCommand('setContext', 'prThis.riskScanning', p.scanning);
+      void vscode.commands.executeCommand('setContext', 'prThis.riskScanPaused', p.paused);
+      if (p.scanning && !scanProgressShown) {
+        scanProgressShown = true;
+        void vscode.window
+          .withProgress({ location: { viewId: 'prThis.changes' } }, () => riskScanner.idle())
+          .then(() => (scanProgressShown = false));
+      }
+      view.refresh();
+    },
+  });
   const view: ChangesView = new ChangesView(
     () => currentRoot(false),
     (root, sha) => cachedCommits.has(`${root}:${sha}`),
     onCommitsListed,
     commitMessages,
+    {
+      get: (root, sha) => riskIndex.get(root, sha),
+      model: () => currentModel,
+      state: (sha) => riskScanner.state(sha),
+      progress: () => riskScanner.progress(),
+      window: (root, commits) => {
+        if (!commits) {
+          if (riskScanner.active) riskScanner.stop();
+          return;
+        }
+        riskScanner.sync(root, settings().riskScanOrder === 'oldest' ? [...commits].reverse() : commits);
+      },
+      summary: (matches) => {
+        // Only called while listing commits, after `treeView` below exists.
+        treeView.badge = matches ? { value: matches, tooltip: `${matches} commit${matches === 1 ? '' : 's'} match the risk filter` } : undefined;
+      },
+    },
   );
   const treeView = vscode.window.createTreeView('prThis.changes', { treeDataProvider: view });
+  void riskIndex.load().then(refreshModel);
   ctx.subscriptions.push(
     treeView,
     commitMessages,
-    { dispose: () => { clearTimeout(headTimer); bg.dispose(); } },
+    { dispose: () => { clearTimeout(headTimer); bg.dispose(); void riskIndex.flush(); } },
   );
 
+  /**
+   * Before a risk filter spends cloud requests, ask once per provider and model. Returns false when the user only
+   * wants ratings PR This already has.
+   */
+  const approveRiskScan = async (): Promise<boolean> => {
+    let rc: RunContext;
+    try {
+      rc = await runContext(ctx.secrets);
+    } catch {
+      return false;
+    }
+    if (shouldPrewarm(rc.settings.backgroundPrewarm, rc.cfg) || riskScanner.approved(rc.cfg)) return true;
+    const n = rc.settings.riskScanCount;
+    const scan = 'Rate Commits';
+    const pick = await vscode.window.showInformationMessage(
+      `Rate the risk of up to ${n} commits with ${modelLabel(modelSignature(rc.cfg))}?`,
+      {
+        modal: true,
+        detail:
+          `Commits already explained are free. Each other commit is one AI request to your provider, run in the background (prThis.riskScan.count is ${n}). ` +
+          'Without rating, the filter uses only ratings PR This already has.',
+      },
+      scan,
+      'Use Existing Ratings Only',
+    );
+    if (pick !== scan) return false;
+    riskScanner.approve(rc.cfg);
+    return true;
+  };
+
   const applyCommitFilter = async (filter: CommitFilter) => {
+    const before = view.filter;
+    if (hasRiskFilter(filter) && (filter.minRisk !== before.minRisk || filter.maxRisk !== before.maxRisk)) await approveRiskScan();
     view.setFilter(filter);
+    await vscode.commands.executeCommand('setContext', 'prThis.riskFiltered', hasRiskFilter(view.filter));
     treeView.description = view.filtered ? describeFilter(view.filter) : undefined;
     await vscode.commands.executeCommand('setContext', 'prThis.commitsFiltered', view.filtered);
   };
@@ -142,6 +247,8 @@ export function activate(ctx: vscode.ExtensionContext): PrThisApi {
   const editCommitFilter = async () => {
     const current = view.filter;
     type Item = vscode.QuickPickItem & { field?: keyof CommitFilter; clear?: boolean };
+    const riskLabel = (min?: RiskLevel, max?: RiskLevel) =>
+      min && max ? (min === max ? min : `${min}–${max}`) : min ? `≥ ${min}` : max ? `≤ ${max}` : '';
     const items: Item[] = [
       { label: '$(comment) Commit message contains…', description: current.message ?? '', field: 'message' },
       { label: '$(person) Author contains…', description: current.author ?? '', field: 'author' },
@@ -169,12 +276,35 @@ export function activate(ctx: vscode.ExtensionContext): PrThisApi {
         description: current.maxLines !== undefined ? `≤ ${current.maxLines}` : '',
         field: 'maxLines',
       },
+      { label: '$(warning) Risk at least…', description: current.minRisk ? riskLabel(current.minRisk) : '', field: 'minRisk' },
+      { label: '$(shield) Risk at most…', description: current.maxRisk ? riskLabel(undefined, current.maxRisk) : '', field: 'maxRisk' },
     ];
     if (view.filtered) items.push({ label: '$(clear-all) Clear filter', clear: true });
     const pick = await vscode.window.showQuickPick(items, { title: 'Filter commits', placeHolder: 'Narrow commits by…' });
     if (!pick) return;
     if (pick.clear) return applyCommitFilter({});
     const field = pick.field!;
+    if (field === 'minRisk' || field === 'maxRisk') {
+      const isMin = field === 'minRisk';
+      const other = isMin ? current.maxRisk : current.minRisk;
+      const rank = (l: RiskLevel) => RISK_LEVELS.indexOf(l);
+      type LevelItem = vscode.QuickPickItem & { level?: RiskLevel };
+      const levels: LevelItem[] = [
+        ...RISK_LEVELS.filter((l) => !other || (isMin ? rank(l) <= rank(other) : rank(l) >= rank(other)))
+          .slice()
+          .reverse()
+          .map((l) => ({ label: l, description: current[field] === l ? 'current' : '', level: l })),
+        { label: isMin ? 'Any (stop filtering by minimum risk)' : 'Any (stop filtering by maximum risk)' },
+      ];
+      const s = settings();
+      const choice = await vscode.window.showQuickPick(levels, {
+        title: isMin ? 'Risk at least' : 'Risk at most',
+        placeHolder: `Rates the ${s.riskScanOrder} ${s.riskScanCount} commits matching the rest of the filter in the background`,
+      });
+      if (!choice) return;
+      await applyCommitFilter({ ...current, [field]: choice.level });
+      return;
+    }
     if (field === 'minFiles' || field === 'maxFiles' || field === 'minLines' || field === 'maxLines') {
       const isFiles = field === 'minFiles' || field === 'maxFiles';
       const isMin = field === 'minFiles' || field === 'minLines';
@@ -412,7 +542,10 @@ export function activate(ctx: vscode.ExtensionContext): PrThisApi {
       }
     }),
     vscode.commands.registerCommand('prThis.configureProvider', async () => {
-      if (await configureProvider(ctx.secrets)) LensPanel.broadcastProvider(ctx.secrets);
+      if (await configureProvider(ctx.secrets)) {
+        LensPanel.broadcastProvider(ctx.secrets);
+        void refreshModel();
+      }
     }),
     vscode.commands.registerCommand('prThis.refreshCommits', () => view.refresh()),
     vscode.commands.registerCommand('prThis.filterCommits', () => editCommitFilter()),
@@ -429,9 +562,16 @@ export function activate(ctx: vscode.ExtensionContext): PrThisApi {
       await applyCommitFilter({ ...view.filter, path: rel });
       await vscode.commands.executeCommand('prThis.changes.focus');
     }),
+    vscode.commands.registerCommand('prThis.riskScan.pause', () => riskScanner.pause()),
+    vscode.commands.registerCommand('prThis.riskScan.resume', () => riskScanner.resume()),
+    vscode.commands.registerCommand('prThis.riskScan.approve', async () => {
+      if (await approveRiskScan()) riskScanner.resume();
+    }),
     vscode.commands.registerCommand('prThis.clearCache', async () => {
       cachedCommits.clear();
       probedCommits.clear();
+      await riskIndex.clear();
+      riskScanner.reset();
       await analyzer.clearCache();
       commitMessages.reset();
       vscode.window.showInformationMessage('PR This: explanation cache cleared.');
@@ -442,7 +582,8 @@ export function activate(ctx: vscode.ExtensionContext): PrThisApi {
         cachedCommits.clear();
         probedCommits.clear();
         LensPanel.broadcastProvider(ctx.secrets);
-        view.refresh();
+        riskScanner.reset();
+        void refreshModel();
       }
       if (e.affectsConfiguration('prThis.metrics')) LensPanel.remeasure();
       if (e.affectsConfiguration('prThis.logic')) LensPanel.redistill();
