@@ -61,3 +61,17 @@ export function hunkForRule(file: Pick<DiffFile, 'hunks'>, r: ChangedRule): Diff
       (r.before && overlaps(h.oldStart, h.oldLines, r.before.start, r.before.end)),
   );
 }
+
+const ACCESSORS = new Set(['get', 'set', 'init', 'add', 'remove']);
+
+/**
+ * The word a call to the rule `qualified` must contain: its last name part (`Billing.lateFee` → `lateFee`), or the
+ * property's name for a C# accessor (`A.Total.get` → `Total`). Undefined when that word is too short or too odd to
+ * search for usefully.
+ */
+export function callName(qualified: string): string | undefined {
+  const parts = qualified.split('.').map((p) => p.replace(/^\[|\]$/g, '')).filter(Boolean);
+  let n = parts.at(-1);
+  if (n && ACCESSORS.has(n) && parts.length > 1) n = parts.at(-2);
+  return n && n.length >= 3 && /^[\p{L}\p{N}_$@#]+$/u.test(n) ? n : undefined;
+}

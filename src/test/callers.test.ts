@@ -1,0 +1,245 @@
+import { after, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'child_process';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import { logicFacts } from '../ai/prompts';
+import { commitSession, workingSession } from '../core/git';
+import { callName, filesMentioning, toCallers } from '../logic/callers';
+import { WorkerDistiller } from '../logic/client';
+import { LogicModuleStore } from '../logic/modules';
+import { RuleIrCache, RuleIrSource } from '../logic/ruleIr';
+import { SessionLogic } from '../logic/session';
+import { relocate } from '../logic/worker';
+import type { ChangeSession, ChangedRule, DiffFile, FileLogic, LogicLanguage } from '../shared/types';
+
+// The real modules, downloaded once per machine into the folder the logic and metrics tests share.
+const distiller = new WorkerDistiller(path.join(process.cwd(), 'dist-test-worker', 'logicWorker.js'), new LogicModuleStore(path.join(os.tmpdir(), 'pr-this-test-logic-modules')));
+after(() => distiller.dispose());
+
+function repo() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-this-callers-'));
+  const git = (...a: string[]) => execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', '-c', 'init.defaultBranch=main', ...a], { cwd: dir, encoding: 'utf8' });
+  const write = (f: string, c: string) => {
+    fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
+    fs.writeFileSync(path.join(dir, f), c);
+  };
+  const remove = (f: string) => fs.rmSync(path.join(dir, f));
+  const commit = (m: string) => {
+    git('add', '-A');
+    git('commit', '-q', '-m', m);
+    return git('rev-parse', 'HEAD').trim();
+  };
+  git('init', '-q');
+  return { dir, git, write, remove, commit };
+}
+
+async function withCallers(session: ChangeSession, enabled: LogicLanguage[], exclude: string[] = [], cacheDir?: string) {
+  const dir = cacheDir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'pr-this-callers-cache-'));
+  const logic = new SessionLogic(new RuleIrSource(distiller, new RuleIrCache(dir)));
+  await logic.distill(session, { enabled: new Set(enabled), callers: { exclude }, onChange: () => undefined });
+  const rule = (file: string, name: string) => session.files.find((f) => f.path === file)?.logic?.rules.find((r) => r.name === name);
+  return { rule };
+}
+
+const callersOf = (r?: ChangedRule) => r?.callers?.callers.map((c) => `${c.name}@${c.path}:${c.line}${c.via ? ` via ${c.via}` : ''}`);
+
+const FEES = `package p;
+public class Fees implements IFees {
+  public int lateFee(int days) {
+    return days > 5 ? 10 : 0;
+  }
+  public int waive(int days) {
+    return 0;
+  }
+}
+`;
+const IFEES = 'package p;\npublic interface IFees {\n  int lateFee(int days);\n}\n';
+const INVOICE = `package p;
+public class Invoice {
+  private IFees fees;
+  private Fees direct;
+  int close(int days) {
+    int a = fees.lateFee(days);
+    int b = direct.lateFee(days);
+    return a + b;
+  }
+  int remind(int days) {
+    int w = direct.waive(days);
+    return w;
+  }
+}
+`;
+
+test('callName: the word a call must contain', () => {
+  assert.equal(callName('Billing.lateFee'), 'lateFee');
+  assert.equal(callName('A.Total.get'), 'Total');
+  assert.equal(callName('[dbo].[Settle]'), 'Settle');
+  assert.equal(callName('dbo.Settle'), 'Settle');
+  assert.equal(callName('A.go'), undefined, 'too short to search usefully');
+  assert.equal(callName('A.Q.get'), undefined);
+});
+
+test('toCallers: one entry per caller and line, through an interface noted, without the rule calling itself', () => {
+  const ref = (n: string, p: string, l: number) => ({ qualified_name: n, file_path: p, start_line: l });
+  const out = toCallers(
+    [
+      { caller: ref('Invoice.close', 'src/Invoice.java', 5), line: 6, call: 'fees.lateFee', resolution: { status: 'candidates', via: 'IFees' } },
+      { caller: ref('Invoice.close', 'src/Invoice.java', 5), line: 6, call: 'fees.lateFee', resolution: { status: 'candidates', via: 'IFees' } },
+      { caller: ref('Fees.lateFee', 'src/Fees.java', 3), line: 4, call: 'lateFee', resolution: { status: 'resolved' } },
+      { caller: ref('A.b', 'src/A.java', 9), call: 'x.lateFee', resolution: { status: 'resolved' } },
+    ],
+    'Fees.lateFee',
+    'src/Fees.java',
+  );
+  assert.deepEqual(out, [
+    { name: 'A.b', path: 'src/A.java', line: 9 },
+    { name: 'Invoice.close', path: 'src/Invoice.java', line: 6, via: 'IFees' },
+  ]);
+});
+
+test('relocate points every path in a cached RuleIR document at the file it is read from', () => {
+  const doc = { file_path: 'old/A.java', rules: [{ location: { file_path: 'old/A.java' }, name: 'old/A.java is mentioned' }] };
+  assert.deepEqual(relocate(doc, 'new/A.java'), { file_path: 'new/A.java', rules: [{ location: { file_path: 'new/A.java' }, name: 'old/A.java is mentioned' }] });
+  assert.equal(relocate(doc, 'old/A.java'), doc);
+});
+
+test('filesMentioning: whole words in a commit tree or the working tree (untracked too), by language', async () => {
+  const r = repo();
+  try {
+    r.write('a/One.java', 'class One { void lateFee() {} }\n');
+    r.write('a/Two.java', 'class Two { void lateFees() {} }\n');
+    r.write('Three.cs', 'class Three { void lateFee() {} }\n');
+    const sha = r.commit('one');
+    r.write('Four.java', 'class Four { void x() { lateFee(); } }\n');
+    assert.deepEqual(await filesMentioning(r.dir, sha, 'lateFee', ['java']), ['a/One.java']);
+    assert.deepEqual((await filesMentioning(r.dir, undefined, 'lateFee', ['java'])).sort(), ['Four.java', 'a/One.java']);
+    assert.deepEqual(await filesMentioning(r.dir, sha, 'lateFee', ['csharp']), ['Three.cs']);
+    assert.deepEqual(await filesMentioning(r.dir, sha, 'nothing', ['java']), []);
+    assert.deepEqual(await filesMentioning(r.dir, sha, '--version', ['java']), [], 'a word is never an option');
+  } finally {
+    fs.rmSync(r.dir, { recursive: true, force: true });
+  }
+});
+
+test('callers (Java): after a change, through an interface and directly; before it for a removed rule; exclusions respected', async () => {
+  const r = repo();
+  try {
+    r.write('src/p/Fees.java', FEES);
+    r.write('src/p/IFees.java', IFEES);
+    r.write('src/p/Invoice.java', INVOICE);
+    r.write('src/p/Notes.java', 'package p;\n// lateFee is described in the wiki.\nclass Notes {}\n');
+    r.write('gen/p/Generated.java', 'package p;\nclass Generated { Fees f; int g() { return f.lateFee(1); } }\n');
+    r.commit('one');
+    r.write('src/p/Fees.java', FEES.replace('days > 5', 'days > 3').replace(/ {2}public int waive[\s\S]*?\n {2}}\n/, ''));
+    r.write('src/p/Invoice.java', INVOICE.replace(/ {2}int remind[\s\S]*?\n {2}}\n/, ''));
+    const sha = r.commit('two');
+
+    const session = await commitSession(r.dir, sha, []);
+    const { rule } = await withCallers(session, ['java'], ['gen/**']);
+    const late = rule('src/p/Fees.java', 'Fees.lateFee');
+    assert.equal(late?.change, 'modified');
+    assert.equal(late?.callers?.side, 'after');
+    assert.deepEqual(callersOf(late), ['Invoice.close@src/p/Invoice.java:6 via IFees', 'Invoice.close@src/p/Invoice.java:7']);
+    // Fees, IFees, Invoice and Notes mention the name; Generated is excluded from AI, so never searched.
+    assert.equal(late?.callers?.mentioned, 4);
+    assert.equal(late?.callers?.searched, 4);
+
+    const waive = rule('src/p/Fees.java', 'Fees.waive');
+    assert.equal(waive?.change, 'removed');
+    assert.equal(waive?.callers?.side, 'before');
+    assert.deepEqual(callersOf(waive), ['Invoice.remind@src/p/Invoice.java:11']);
+
+    // The prompt facts carry them, with where LogicDistillery looked.
+    const fees = session.files.find((f) => f.path === 'src/p/Fees.java')!;
+    const facts = logicFacts(fees, 10_000)!;
+    assert.match(facts, /- modified {2}Fees\.lateFee[^\n]*\n {2}called by: Invoice\.close \(src\/p\/Invoice\.java:6, via IFees\), Invoice\.close \(src\/p\/Invoice\.java:7\); in 4 files that mention its name/);
+    assert.match(facts, /- removed {2}Fees\.waive[^\n]*\n {2}called by \(before this change\): Invoice\.remind \(src\/p\/Invoice\.java:11\)/);
+  } finally {
+    fs.rmSync(r.dir, { recursive: true, force: true });
+  }
+});
+
+test('callers: uncommitted changes search the working tree, including new files; the file limit is reported', async () => {
+  const r = repo();
+  try {
+    r.write('src/p/Fees.java', FEES);
+    r.write('src/p/IFees.java', IFEES);
+    r.write('src/p/Invoice.java', INVOICE);
+    r.commit('one');
+    r.write('src/p/Fees.java', FEES.replace('days > 5', 'days > 1'));
+    r.write('src/p/Late.java', 'package p;\nclass Late { Fees f; int now() { return f.lateFee(9); } }\n');
+    const session = await workingSession(r.dir, []);
+    const { rule } = await withCallers(session, ['java']);
+    assert.ok(callersOf(rule('src/p/Fees.java', 'Fees.lateFee'))?.includes('Late.now@src/p/Late.java:2'));
+
+    const logic = new SessionLogic(new RuleIrSource(distiller, new RuleIrCache(fs.mkdtempSync(path.join(os.tmpdir(), 'pr-this-callers-cache-')))));
+    const again = await workingSession(r.dir, []);
+    await logic.distill(again, { enabled: new Set(['java']), onChange: () => undefined });
+    const { findCallers } = await import('../logic/callers');
+    await findCallers(again, (logic as unknown as { source: RuleIrSource }).source, { enabled: new Set(['java']), exclude: [], onChange: () => undefined, maxFiles: 2 });
+    const c = again.files.find((f) => f.path === 'src/p/Fees.java')!.logic!.rules.find((x) => x.name === 'Fees.lateFee')!.callers!;
+    assert.equal(c.mentioned, 4);
+    assert.equal(c.searched, 2);
+  } finally {
+    fs.rmSync(r.dir, { recursive: true, force: true });
+  }
+});
+
+test('callers (T-SQL): a procedure is called by another procedure and by C# that runs it', async () => {
+  const r = repo();
+  try {
+    r.write('db/Settle.sql', 'CREATE PROCEDURE dbo.Settle @Id INT\nAS\nBEGIN\n  UPDATE dbo.Orders SET State = 1 WHERE Id = @Id;\nEND\nGO\nCREATE PROCEDURE dbo.Nightly\nAS\nBEGIN\n  EXEC dbo.Settle @Id = 1;\nEND\n');
+    r.write('src/Repo.cs', 'using System.Data.SqlClient;\nnamespace App;\npublic class Repo {\n  private readonly SqlConnection conn;\n  public void Settle(int id) {\n    using var cmd = new SqlCommand("dbo.Settle", conn);\n    cmd.CommandType = System.Data.CommandType.StoredProcedure;\n    cmd.ExecuteNonQuery();\n  }\n}\n');
+    r.commit('one');
+    r.write('db/Settle.sql', fs.readFileSync(path.join(r.dir, 'db/Settle.sql'), 'utf8').replace('State = 1', 'State = 2'));
+    const sha = r.commit('two');
+    const session = await commitSession(r.dir, sha, []);
+    const { rule } = await withCallers(session, ['tsql', 'csharp']);
+    assert.deepEqual(callersOf(rule('db/Settle.sql', 'dbo.Settle')), ['dbo.Nightly@db/Settle.sql:10', 'Repo.Settle@src/Repo.cs:6']);
+
+    // With C# turned off, only T-SQL files are searched.
+    const { rule: sqlOnly } = await withCallers(await commitSession(r.dir, sha, []), ['tsql']);
+    assert.deepEqual(callersOf(sqlOnly('db/Settle.sql', 'dbo.Settle')), ['dbo.Nightly@db/Settle.sql:10']);
+  } finally {
+    fs.rmSync(r.dir, { recursive: true, force: true });
+  }
+});
+
+test('callers are not looked for without the option, for reformatted rules, or for languages that cannot resolve calls', async () => {
+  const r = repo();
+  try {
+    r.write('calc.py', 'def total(x):\n    return x\n\ndef use():\n    return total(1)\n');
+    r.write('src/p/Fees.java', FEES);
+    r.write('src/p/Invoice.java', INVOICE);
+    r.commit('one');
+    r.write('calc.py', 'def total(x):\n    return x + 1\n\ndef use():\n    return total(1)\n');
+    r.write('src/p/Fees.java', FEES.replace('days > 5', 'days > 4'));
+    const sha = r.commit('two');
+    const plain = await commitSession(r.dir, sha, []);
+    const logic = new SessionLogic(new RuleIrSource(distiller, new RuleIrCache(fs.mkdtempSync(path.join(os.tmpdir(), 'pr-this-callers-cache-')))));
+    await logic.distill(plain, { enabled: new Set(['java', 'python']), onChange: () => undefined });
+    assert.equal(plain.files.find((f) => f.path === 'src/p/Fees.java')!.logic!.rules.find((x) => x.name === 'Fees.lateFee')!.callers, undefined);
+
+    const session = await commitSession(r.dir, sha, []);
+    const { rule } = await withCallers(session, ['java', 'python']);
+    assert.equal(rule('calc.py', 'total')?.callers, undefined, 'Python calls are not resolved yet');
+    assert.ok(rule('src/p/Fees.java', 'Fees.lateFee')?.callers);
+  } finally {
+    fs.rmSync(r.dir, { recursive: true, force: true });
+  }
+});
+
+test('prompt facts: "none found" names where LogicDistillery looked, and long lists are cut to a count', () => {
+  const file = (callers: ChangedRule['callers']): DiffFile =>
+    ({
+      path: 'src/Fees.java', status: 'modified', additions: 1, deletions: 1, binary: false, hunks: [], logicStatus: 'ready',
+      logic: { language: 'java', distiller: '1.5.0', outsideRules: [], rules: [{ name: 'Fees.lateFee', change: 'modified', after: { start: 3, end: 5 }, callers }] } as FileLogic,
+    }) as DiffFile;
+  assert.match(logicFacts(file({ side: 'after', callers: [], searched: 3, mentioned: 3 }), 10_000)!, /called by: none found in 3 files that mention its name/);
+  const many = Array.from({ length: 14 }, (_, i) => ({ name: `C${i}.go`, path: `src/C${i}.java`, line: i + 1 }));
+  const facts = logicFacts(file({ side: 'after', callers: many, searched: 200, mentioned: 640 }), 10_000)!;
+  assert.match(facts, /C9\.go \(src\/C9\.java:10\), and 4 more; searched 200 of 640 files that mention its name/);
+  assert.doesNotMatch(facts, /C10\.go/);
+});

@@ -303,6 +303,7 @@ test('SessionMetrics: both sides of a commit, renames, additions, deletions, lan
         return distiller.distill(l, p, src);
       },
       changedRules: (...a) => distiller.changedRules(...a),
+      callers: (...a) => distiller.callers(...a),
       dispose: () => undefined,
     };
     const metrics = new SessionMetrics(new RuleIrSource(counting, new RuleIrCache(cacheDir)));

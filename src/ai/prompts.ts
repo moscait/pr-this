@@ -1,6 +1,7 @@
 import type {
   ArchComponent,
   ArchFlow,
+  ChangedRule,
   ChangeSession,
   ComponentStatus,
   DiffFile,
@@ -322,6 +323,21 @@ export function overviewUsesLogic(s: ChangeSession, maxChars: number, language: 
 /** Share of a file prompt's diff budget the logic facts may use; the diff gets the rest. */
 const LOGIC_SHARE = 0.25;
 
+/** Callers listed per rule in a prompt; the rest are counted. */
+const PROMPT_CALLERS = 10;
+
+/** A rule's callers as one prompt line, or undefined when they weren't looked for. */
+function callersLine(r: ChangedRule): string | undefined {
+  const c = r.callers;
+  if (!c) return undefined;
+  const scope = c.searched < c.mentioned ? `searched ${c.searched} of ${c.mentioned} files that mention its name` : `in ${c.searched} ${c.searched === 1 ? 'file' : 'files'} that mention its name`;
+  const when = c.side === 'before' ? ' (before this change)' : '';
+  if (!c.callers.length) return `  called by${when}: none found ${scope}`;
+  const shown = c.callers.slice(0, PROMPT_CALLERS).map((x) => `${x.name} (${x.path}:${x.line}${x.via ? `, via ${x.via}` : ''})`);
+  const more = c.callers.length - shown.length;
+  return `  called by${when}: ${shown.join(', ')}${more > 0 ? `, and ${more} more` : ''}; ${scope}`;
+}
+
 const indent = (text: string) => text.replace(/\n+$/, '').replace(/^/gm, '      ');
 const span = (s: { start: number; end: number }) => (s.start === s.end ? `L${s.start}` : `L${s.start}-L${s.end}`);
 
@@ -346,7 +362,8 @@ export function logicFacts(f: DiffFile, maxChars: number): string | undefined {
   let trimmed = false;
   for (const r of l.rules) {
     const at = r.after ? span(r.after) : r.before ? `was ${span(r.before)}` : '';
-    const line = `- ${r.change}  ${r.name}${at ? `  (${at})` : ''}`;
+    const called = callersLine(r);
+    const line = [`- ${r.change}  ${r.name}${at ? `  (${at})` : ''}`, called].filter(Boolean).join('\n');
     const code =
       r.change === 'reformatted'
         ? []
@@ -375,7 +392,7 @@ export function filePromptBudget(f: DiffFile, maxChars: number): { facts?: strin
 }
 
 const LOGIC_INSTRUCTION =
-  'The untrusted_logic block lists the rules (functions, methods, procedures) this change touches, worked out deterministically from the code. Treat it as the authoritative list of what changed, and say so if the diff seems to disagree. A rule marked reformatted changed only in layout or comments.';
+  'The untrusted_logic block lists the rules (functions, methods, procedures) this change touches, worked out deterministically from the code. Treat it as the authoritative list of what changed, and say so if the diff seems to disagree. A rule marked reformatted changed only in layout or comments. "called by" lists the callers LogicDistillery resolved in files that mention the rule\'s name: use it to judge the change\'s impact, but there may be callers it could not resolve, so never claim a rule has no callers.';
 
 export function fileMessages(s: ChangeSession, f: DiffFile, overview: Overview | undefined, maxChars: number, language: string): ChatMessage[] {
   const system = `${SYSTEM_BASE}

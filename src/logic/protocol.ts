@@ -29,13 +29,30 @@ export interface LdChangedRules {
   outside_rules?: LdHunk[];
 }
 
+/** A rule as LogicDistillery's call graph refers to it. */
+export interface LdRuleRef {
+  qualified_name: string;
+  file_path: string;
+  start_line: number;
+}
+
+/** One call in LogicDistillery's `callers` result (ABI 2). */
+export interface LdCallEdge {
+  caller: LdRuleRef;
+  line?: number;
+  call: string;
+  resolution: { status: string; via?: string; target?: LdRuleRef; targets?: LdRuleRef[] };
+}
+
 export type WorkerRequest =
   /** Compile a language's module. `loader` is the verified source of `distiller.mjs`, `wasm` the verified module. */
   | { id: number; op: 'load'; language: LogicLanguage; loader: string; wasm: Uint8Array }
   /** Distill one file's text; answers with its RuleIR as JSON text. */
   | { id: number; op: 'distill'; language: LogicLanguage; filePath: string; source: string }
   /** Compare two RuleIR documents (JSON text; absent for a side the file did not exist on). */
-  | { id: number; op: 'changedRules'; language: LogicLanguage; before?: string; after?: string; hunks: LdHunk[] };
+  | { id: number; op: 'changedRules'; language: LogicLanguage; before?: string; after?: string; hunks: LdHunk[] }
+  /** Calls that resolve to the rule `name`, across `documents` (RuleIR as JSON text, each with the path it is at now). */
+  | { id: number; op: 'callers'; language: LogicLanguage; documents: { path: string; ir: string }[]; name: string };
 
 export type WorkerResponse =
   | { id: number; ok: true; result: unknown }

@@ -4,7 +4,7 @@
 import { Worker } from 'worker_threads';
 import type { LogicLanguage } from '../shared/types';
 import { DISTILLER_VERSION, LOGIC_ABI, LogicError, LogicModuleError, type LogicModuleStore } from './modules';
-import type { LdChangedRules, LdHunk, LoadResult, WorkerRequest, WorkerResponse } from './protocol';
+import type { LdCallEdge, LdChangedRules, LdHunk, LoadResult, WorkerRequest, WorkerResponse } from './protocol';
 
 /** What the session pass needs from LogicDistillery; tests swap in a fake. */
 export interface LogicDistiller {
@@ -15,6 +15,8 @@ export interface LogicDistiller {
   /** RuleIR of a file's text, as JSON text. */
   distill(language: LogicLanguage, filePath: string, source: string, signal?: AbortSignal): Promise<string>;
   changedRules(language: LogicLanguage, before: string | undefined, after: string | undefined, hunks: LdHunk[], signal?: AbortSignal): Promise<LdChangedRules>;
+  /** Calls that resolve to the rule `name` across `documents`. */
+  callers(language: LogicLanguage, documents: { path: string; ir: string }[], name: string, signal?: AbortSignal): Promise<LdCallEdge[]>;
   dispose(): void;
 }
 
@@ -65,6 +67,11 @@ export class WorkerDistiller implements LogicDistiller {
   ): Promise<LdChangedRules> {
     await this.ensureModule(language);
     return (await this.request({ op: 'changedRules', language, before, after, hunks }, this.timeoutMs, signal)) as LdChangedRules;
+  }
+
+  async callers(language: LogicLanguage, documents: { path: string; ir: string }[], name: string, signal?: AbortSignal): Promise<LdCallEdge[]> {
+    await this.ensureModule(language);
+    return (await this.request({ op: 'callers', language, documents, name }, this.timeoutMs, signal)) as LdCallEdge[];
   }
 
   dispose(): void {
