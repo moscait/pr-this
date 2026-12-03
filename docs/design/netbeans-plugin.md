@@ -124,7 +124,7 @@ Create a Maven-based NetBeans Platform module (`netbeans-plugin/` or companion r
   - [ ] Parse the startup `{ port, token }` JSON handshake, monitor health, and cleanly terminate the child process on IDE shutdown (`@OnStop`).
   - [ ] Surface clear, actionable notifications if Node.js or `git` is missing.
 - [ ] Implement **Settings & Secrets**:
-  - [ ] Create `OptionsPanelController` under **Tools → Options → Team / PR This** storing non-secret settings via `NbPreferences` (provider, model, base URL, language, exclude globs, commit filter defaults, opt-in metrics/logic languages).
+  - [ ] Create `OptionsPanelController` under **Tools → Options → Team / PR This** storing non-secret settings via `NbPreferences` (provider, model, base URL, language, exclude globs, commit filter defaults, opt-in LogicDistillery languages).
   - [ ] Store API keys securely using NetBeans `org.netbeans.api.keyring.Keyring` (`Keyring.save` / `Keyring.read` / `Keyring.delete`), scoped per origin for `openaiCompatible` and `llmGateway` — mirroring VS Code `SecretStorage`.
   - [ ] Sync config + secret updates to the running local engine over the child process's stdin only (never on disk, in CLI arguments, in environment variables, or over the HTTP API).
 - [ ] Implement **Changes Sidebar (`TopComponent`)**:

@@ -6,7 +6,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { commitSession, workingSession } from '../core/git';
 import { WorkerDistiller, type LogicDistiller } from '../logic/client';
-import { LOGIC_FILES, LogicModuleError, LogicModuleStore, logicLanguageOf } from '../logic/modules';
+import { LOGIC_FILES, LogicModuleError, LogicModuleStore, logicLanguageOf, pickLanguages } from '../logic/modules';
 import type { LdChangedRules, LdHunk } from '../logic/protocol';
 import { RuleIrCache, RuleIrSource, SessionLogic, rulePseudocode, toFileLogic } from '../logic/session';
 import type { ChangeSession, DiffFile, LogicLanguage } from '../shared/types';
@@ -544,4 +544,10 @@ test('overview cache: a grounded overview is found for the same change without f
     globalThis.fetch = realFetch;
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('pickLanguages merges the old logic and metrics settings, ignoring anything that is not a language', () => {
+  assert.deepEqual(pickLanguages(['tsql', 'java'], ['typescript', 'java']), ['java', 'typescript', 'tsql']);
+  assert.deepEqual(pickLanguages(undefined, 'java', ['cobol', 42, 'python']), ['python']);
+  assert.deepEqual(pickLanguages(), []);
 });

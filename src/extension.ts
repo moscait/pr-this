@@ -6,7 +6,7 @@ import { RelevanceScorer } from './ai/relevance';
 import { BackgroundQueue, prewarmSessionFiles } from './ai/prewarm';
 import { StaticAnalysis } from './staticAnalysis';
 import { removeOldMetricsStorage } from './codeMetrics';
-import { createLogicDistillery } from './codeLogic';
+import { createLogicDistillery, migrateLanguageSettings } from './codeLogic';
 import { ChangesView, describeFilter } from './changesView';
 import { CommitMessages, isCommitMessageStyle, pickCommitMessageStyle, type CommitMessageStyle } from './commitMessage';
 import { cleanContext, type PrThisApi } from './api';
@@ -47,6 +47,7 @@ export function activate(ctx: vscode.ExtensionContext): PrThisApi {
   const logicDistillery = createLogicDistillery(ctx);
   ctx.subscriptions.push(analysis, logicDistillery);
   removeOldMetricsStorage(ctx);
+  void migrateLanguageSettings();
   const log = vscode.window.createOutputChannel('PR This', { log: true });
   ctx.subscriptions.push(log);
   const relevance = new RelevanceScorer(decisionEngineConfig, (level, message) => log[level](message));
@@ -585,8 +586,10 @@ export function activate(ctx: vscode.ExtensionContext): PrThisApi {
         riskScanner.reset();
         void refreshModel();
       }
-      if (e.affectsConfiguration('prThis.metrics')) LensPanel.remeasure();
-      if (e.affectsConfiguration('prThis.logic')) LensPanel.redistill();
+      if (['prThis.logicDistillery', 'prThis.metrics', 'prThis.logic'].some((k) => e.affectsConfiguration(k))) {
+        LensPanel.remeasure();
+        LensPanel.redistill();
+      }
     }),
     vscode.window.onDidChangeActiveTextEditor(async () => {
       const prev = lastRoot;

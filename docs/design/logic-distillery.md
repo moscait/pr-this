@@ -5,7 +5,7 @@ are now made here, alongside the code.
 
 ## Status
 
-Phase 1 shipped in PR This 0.8.0 ([PR #26](https://github.com/moscait/pr-this/pull/26)). Phases 2 and 3 are built on `feat/logic-parity` and ship with the next release. This table is updated as each milestone merges.
+Phase 1 shipped in PR This 0.8.0 ([PR #26](https://github.com/moscait/pr-this/pull/26)). Phases 2 and 3 are merged to `main` (#28, #29) and ship with the next release. This table is updated as each milestone merges.
 
 | Milestone | Phase | Status | PR / notes |
 | --- | --- | --- | --- |
@@ -324,8 +324,9 @@ features.
 **Phase 3 gate (met):** for every language turned on, metrics and logic facts come from a single LogicDistillery module, and
 Python and T-SQL show metrics.
 
-**Open:** once both features share one module per language, should `prThis.metrics.languages` and
-`prThis.logic.languages` merge into one setting?
+**Decided:** both features share one module per language, so one setting, `prThis.logicDistillery.languages`, turns both on.
+It replaces `prThis.metrics.languages` and `prThis.logic.languages`; their languages are merged into it on first start,
+and the old settings stay declared as deprecated.
 
 ## Testing strategy
 

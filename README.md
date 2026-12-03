@@ -51,12 +51,12 @@ Inspired by [PR Lens](https://github.com/coldteadotai/pr-lens), built natively b
 
 ## Language support
 
-AI explanations, Ask and commit messages work for changes in any language, because the AI reads the diff itself. The deterministic features below are opt-in and cover these languages:
+AI explanations, Ask and commit messages work for changes in any language, because the AI reads the diff itself. The deterministic features below are opt-in and cover these languages. One setting, `prThis.logicDistillery.languages`, turns both on per language:
 
 | | Java | JavaScript | TypeScript / TSX | C# | Python | T-SQL |
 | --- | --- | --- | --- | --- | --- | --- |
-| [Logic changes](#logic-changes) (`prThis.logic.languages`) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| [Code metrics](#code-metrics) (`prThis.metrics.languages`) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| [Logic changes](#logic-changes) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| [Code metrics](#code-metrics) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 
 [Static analysis](#static-analysis) covers whatever your installed language extensions and linters report, such as Pylance for Python.
 
@@ -221,7 +221,7 @@ PR This shows the problems your installed language extensions and linters report
 
 ## Code metrics
 
-Opt-in, deterministic metrics for **Java, Python, JavaScript, TypeScript, C# and T-SQL**, measured on both sides of every change so you can see whether it made the code more or less complex. Turn languages on with `prThis.metrics.languages` in your user settings, for example `["typescript", "java"]`. Metrics are off by default.
+Opt-in, deterministic metrics for **Java, Python, JavaScript, TypeScript, C# and T-SQL**, measured on both sides of every change so you can see whether it made the code more or less complex. Turn languages on with `prThis.logicDistillery.languages` in your user settings, for example `["typescript", "java"]`; the same setting turns on [logic changes](#logic-changes). Metrics are off by default.
 
 **What is measured**
 - Per function: **cyclomatic complexity** (McCabe: 1 plus each `if`, loop, `case`, `catch`, `?:`, `&&`, `||` and `??`), **nesting depth** of control structures, **parameter count** and **length** in lines.
@@ -243,7 +243,7 @@ Opt-in, deterministic metrics for **Java, Python, JavaScript, TypeScript, C# and
 
 ## Logic changes
 
-Opt-in, deterministic descriptions of the **rules** (functions, methods, procedures) a change touches, from [LogicDistillery](https://github.com/moscait/logic-distillery-releases). Supported languages: **Java, Python, JavaScript, TypeScript, C# and T-SQL**. Turn languages on with `prThis.logic.languages` in your user settings, for example `["java", "tsql"]`, or click the LogicDistillery mark (a small still) in the Change Lens header. It is off by default.
+Opt-in, deterministic descriptions of the **rules** (functions, methods, procedures) a change touches, from [LogicDistillery](https://github.com/moscait/logic-distillery-releases). Supported languages: **Java, Python, JavaScript, TypeScript, C# and T-SQL**. Turn languages on with `prThis.logicDistillery.languages` in your user settings, for example `["java", "tsql"]` (the same setting turns on [code metrics](#code-metrics)), or click the LogicDistillery mark (a small still) in the Change Lens header. It is off by default.
 
 **Where to find it**
 - **Header**: the LogicDistillery mark is in colour while LogicDistillery is describing or has described this change, and grey and hollow when it is off or no file is in a language you turned on. Hover it for details; click it to choose languages.
@@ -293,8 +293,7 @@ Opt-in, deterministic descriptions of the **rules** (functions, methods, procedu
 | `prThis.riskScan.order` | `"newest"` | Workspace | Rate the `newest` or the `oldest` commits that match the rest of the filter. |
 | `prThis.commitMessages` | `"background"` | User (`machine`) | Commit message suggestions under Uncommitted changes: `background`, `onClick`, or `off`. |
 | `prThis.backgroundPrewarm` | `"local"` | User (`machine`) | Pre-compute explanations in the background while idle: `local` only for providers that keep code on this machine, `always` for every provider (this spends cloud API calls on changes you may never open), or `off`. Can only be set in user settings. |
-| `prThis.metrics.languages` | `[]` | User (`machine`) | Languages to measure [code metrics](#code-metrics) for: any of `java`, `python`, `javascript`, `typescript`, `csharp`, `tsql`. A language's LogicDistillery module is downloaded the first time it is used. Can only be set in user settings. |
-| `prThis.logic.languages` | `[]` | User (`machine`) | Languages to describe [logic changes](#logic-changes) for with LogicDistillery: any of `java`, `python`, `javascript`, `typescript`, `csharp`, `tsql`. A language's module is downloaded the first time it is used. Can only be set in user settings. |
+| `prThis.logicDistillery.languages` | `[]` | User (`machine`) | Languages to analyse with LogicDistillery, for both [logic changes](#logic-changes) and [code metrics](#code-metrics): any of `java`, `python`, `javascript`, `typescript`, `csharp`, `tsql`. A language's module is downloaded the first time it is used. Replaces `prThis.logic.languages` and `prThis.metrics.languages`, which are moved here automatically. Can only be set in user settings. |
 | `prThis.staticAnalysis` | `"openFiles"` | Workspace | Show problems language extensions report on changed lines: `openFiles` opens changed files in the background so they get analysed, `reportedOnly` uses only what is already reported (usually just files open in an editor), `off` turns it off. |
 
 ---
@@ -331,14 +330,14 @@ if (api?.version === 1) await api.reviewRange(clonePath, lastSeenSha, 'origin/ma
   - Generated overviews and file explanations (which paraphrase your code changes) are cached as plain-text JSON files in VS Code's extension global storage directory (`globalStorageUri/cache`), keyed by a SHA-256 hash of the prompt and provider configuration.
   - The cache keeps at most **2,000 entries** and automatically prunes entries unused for more than **30 days**.
   - Run **`PR This: Clear Explanation Cache`** (`prThis.clearCache`) from the Command Palette at any time to delete all cached explanations from disk.
-- **Code metrics** (off unless you turn on `prThis.metrics.languages`):
+- **Code metrics** (off unless you turn on `prThis.logicDistillery.languages`):
   - Measured entirely on this machine; no code, file name or metric is sent anywhere.
   - The only network request is a one-time download of each enabled language's LogicDistillery module from `github.com/moscait/logic-distillery-releases`, verified against a pinned SHA-256 checksum before it is used. It is the same module logic changes use.
   - Results are cached with logic changes' in `globalStorageUri/logic`. Delete that folder to remove them.
-- **Logic changes** (off unless you turn on `prThis.logic.languages`):
+- **Logic changes** (off unless you turn on `prThis.logicDistillery.languages`):
   - Distilled entirely on this machine; LogicDistillery reads no files and makes no network requests. The rules it finds are sent to your AI provider only as part of the explanations you ask for, like the diff itself.
   - The only network request is a one-time download of each enabled language's module from `github.com/moscait/logic-distillery-releases`, verified against a pinned SHA-256 checksum before it is used.
   - Results (rule names, line ranges and pseudocode) are cached in `globalStorageUri/logic`. Delete that folder to remove them.
 - **Credentials & Workspace Isolation**:
   - API keys are stored in OS-backed VS Code `SecretStorage` (scoped per origin for `openaiCompatible` and `llmGateway` servers).
-  - Security-sensitive settings (`prThis.provider`, `prThis.model`, `prThis.baseUrl`, `prThis.maxDiffChars`, `prThis.sendSecretFiles`, `prThis.backgroundPrewarm`, `prThis.metrics.languages` and `prThis.logic.languages`) are `machine`-scoped and cannot be overridden by a repository's `.vscode/settings.json`.
+  - Security-sensitive settings (`prThis.provider`, `prThis.model`, `prThis.baseUrl`, `prThis.maxDiffChars`, `prThis.sendSecretFiles`, `prThis.backgroundPrewarm` and `prThis.logicDistillery.languages`) are `machine`-scoped and cannot be overridden by a repository's `.vscode/settings.json`.

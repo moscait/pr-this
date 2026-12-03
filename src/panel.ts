@@ -14,9 +14,8 @@ import { EMPTY_TREE, readImageRef, sameChange } from './core/git';
 import { buildImageSide } from './core/image';
 import type { StaticAnalysis } from './staticAnalysis';
 import type { SessionMetrics } from './metrics/session';
-import { enabledMetricsLanguages } from './codeMetrics';
 import type { SessionLogic } from './logic/session';
-import { enabledLogicLanguages } from './codeLogic';
+import { enabledLanguages, LANGUAGES_SETTING } from './codeLogic';
 
 /** A webview panel showing one change session at all zoom levels. */
 export class LensPanel {
@@ -154,7 +153,7 @@ export class LensPanel {
     const session = this.session;
     try {
       await this.metrics.measure(session, {
-        enabled: enabledMetricsLanguages(),
+        enabled: enabledLanguages(),
         signal: ctl.signal,
         onChange: (f) => {
           if (!ctl.signal.aborted && this.session === session) this.postMetrics(f);
@@ -176,7 +175,7 @@ export class LensPanel {
     this.logicCtl?.abort();
     const ctl = (this.logicCtl = new AbortController());
     const session = this.session;
-    const enabled = enabledLogicLanguages();
+    const enabled = enabledLanguages();
     this.post({ type: 'logic:config', languages: [...enabled] });
     try {
       await this.logic.distill(session, {
@@ -225,7 +224,7 @@ export class LensPanel {
     switch (m.type) {
       case 'ready':
         this.post({ type: 'session', session: this.session });
-        this.post({ type: 'logic:config', languages: [...enabledLogicLanguages()] });
+        this.post({ type: 'logic:config', languages: [...enabledLanguages()] });
         void this.sendProvider(this.ctx.secrets);
         // 'ready' can arrive more than once (handshake retry, webview reload). Never abort an
         // in-flight run for it: local models can spend minutes on prompt processing.
@@ -255,7 +254,7 @@ export class LensPanel {
         }
         break;
       case 'openLogicSettings':
-        await vscode.commands.executeCommand('workbench.action.openSettings', 'prThis.logic.languages');
+        await vscode.commands.executeCommand('workbench.action.openSettings', LANGUAGES_SETTING);
         break;
       case 'copyMarkdown':
         if (this.overview) {
