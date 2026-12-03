@@ -41,7 +41,7 @@ export class LensPanel {
     logic: SessionLogic,
     session: ChangeSession,
     refresh = false,
-    onOverviewCached?: (session: ChangeSession) => void,
+    onOverviewCached?: (session: ChangeSession, overview?: Overview) => void,
   ): void {
     const existing = LensPanel.panels.get(session.id);
     if (existing) {
@@ -87,7 +87,7 @@ export class LensPanel {
     private readonly logic: SessionLogic,
     private readonly panel: vscode.WebviewPanel,
     private session: ChangeSession,
-    private onOverviewCached?: (session: ChangeSession) => void,
+    private onOverviewCached?: (session: ChangeSession, overview?: Overview) => void,
   ) {
     panel.iconPath = vscode.Uri.joinPath(ctx.extensionUri, 'media', 'icon.svg');
     panel.onDidDispose(() => this.dispose(), null, this.disposables);
@@ -314,7 +314,7 @@ export class LensPanel {
       if (ctl.signal.aborted) return;
       this.overview = overview;
       this.post({ type: 'overview', overview, cached });
-      this.onOverviewCached?.(this.session);
+      this.onOverviewCached?.(this.session, overview);
       this.scheduleFilePrewarm(overview);
     } catch (e) {
       // A run replaced by a newer one reports nothing: the newer run owns the UI now.

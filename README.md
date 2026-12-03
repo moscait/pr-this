@@ -26,7 +26,7 @@ Inspired by [PR Lens](https://github.com/coldteadotai/pr-lens), built natively b
 - **Static Analysis on Changed Lines**: problems your language extensions and linters report (TypeScript, ESLint, Pylance, …) on the lines a change adds, shown at every level and passed to the AI. See [Static analysis](#static-analysis).
 - **Opt-In Code Metrics**: deterministic before/after cyclomatic complexity, nesting depth, parameter count, function length, and line counts for Java, JavaScript, TypeScript, and C# using tree-sitter. See [Code metrics](#code-metrics).
 - **Opt-In Logic Changes (LogicDistillery)**: which functions and methods (rules) a change added, removed, changed the logic of, or only reformatted, with before/after pseudocode, for Java, Python, JavaScript, TypeScript, C# and T-SQL. Worked out locally, without an AI model, and given to the AI as facts. See [Logic changes](#logic-changes).
-- **Commit History Filtering**: search the full git history in the Changes view by commit message, author, date range (`since` / `until`), include/exclude file patterns (globs, brace groups, or path substrings), and minimum/maximum files or lines changed — or right-click any file/folder in the Explorer or editor tab and choose **Show Commits Touching This Path**.
+- **Commit History Filtering**: search the full git history in the Changes view by commit message, author, date range (`since` / `until`), include/exclude file patterns (globs, brace groups, or path substrings), and minimum/maximum files or lines changed, or by the AI's risk rating (see [Risk filter](#risk-filter)) — or right-click any file/folder in the Explorer or editor tab and choose **Show Commits Touching This Path**.
 - **Any Git Change Scope**:
   - Uncommitted working changes (staged + unstaged + untracked).
   - Individual commits (browse commit history or right-click from VS Code Timeline).
@@ -48,6 +48,17 @@ Inspired by [PR Lens](https://github.com/coldteadotai/pr-lens), built natively b
   - Also available from the sparkle button in the Source Control view and **PR This: Generate Commit Message…** in the command palette, which use the same cached messages.
 - **Markdown Export**: Copy formatted change summaries ready to paste directly into GitHub / GitLab PR descriptions.
 - **Theme-Native GUI**: Built with React, Vite, Framer Motion, and VS Code CSS design tokens.
+
+## Language support
+
+AI explanations, Ask and commit messages work for changes in any language, because the AI reads the diff itself. The deterministic features below are opt-in and cover these languages:
+
+| | Java | JavaScript | TypeScript / TSX | C# | Python | T-SQL |
+| --- | --- | --- | --- | --- | --- | --- |
+| [Logic changes](#logic-changes) (`prThis.logic.languages`) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| [Code metrics](#code-metrics) (`prThis.metrics.languages`) | ✓ | ✓ | ✓ | ✓ | Planned | Planned |
+
+[Static analysis](#static-analysis) covers whatever your installed language extensions and linters report, such as Pylance for Python.
 
 ---
 
@@ -182,6 +193,16 @@ After opening the extension:
 
 ---
 
+## Risk filter
+
+Every overview rates a change's risk as low, medium or high. **Filter Commits… → Risk at least… / Risk at most…** narrows the Changes view to commits in that range, together with any other filter.
+
+- **What gets rated.** PR This rates the newest 50 commits that match the rest of the filter, in the background. Change how many with `prThis.riskScan.count` (1–500) and which end of history with `prThis.riskScan.order` (`newest` or `oldest`).
+- **As ratings arrive.** Matching commits are listed by date, so new matches slot into place. Commits not rated yet wait under **Not scanned yet**, and rated commits outside the range under **Below the filter** (or **Above**). The filter row shows progress with **Pause** and **Resume**, and the view's badge counts the matches.
+- **Everywhere.** A rated commit shows its risk as a red, amber or green dot with the reasons in its tooltip, filtered or not. A hollow dot means a different model rated it.
+- **Cost.** Rating a commit that hasn't been explained yet is one overview request, the same as opening it. Commits already explained are free. With a local model the scan just runs; with a cloud provider PR This asks first, unless `prThis.backgroundPrewarm` is `always`. Interactive work always goes first.
+- Ratings are kept in `globalStorageUri/risk` and cleared with **PR This: Clear Explanation Cache**.
+
 ## Static analysis
 
 PR This shows the problems your installed language extensions and linters report, limited to the lines the change adds. It runs no analysis of its own, so what you see depends on which extensions you have (TypeScript, ESLint, Pylance, rust-analyzer, …).
@@ -266,6 +287,8 @@ Opt-in, deterministic descriptions of the **rules** (functions, methods, procedu
 | `prThis.sendSecretFiles` | `false` | User (`machine`) | Send diffs of secret-like files (`.env`, private keys, credentials, …) to the AI. Can only be set in user settings. |
 | `prThis.explanationLanguage` | `"English"` | Workspace | Language the AI should write explanations in. |
 | `prThis.commitCount` | `50` | Workspace | Number of recent commits to list in the sidebar. |
+| `prThis.riskScan.count` | `50` | Workspace | How many commits a [risk filter](#risk-filter) rates in the background (1–500). |
+| `prThis.riskScan.order` | `"newest"` | Workspace | Rate the `newest` or the `oldest` commits that match the rest of the filter. |
 | `prThis.commitMessages` | `"background"` | User (`machine`) | Commit message suggestions under Uncommitted changes: `background`, `onClick`, or `off`. |
 | `prThis.backgroundPrewarm` | `"local"` | User (`machine`) | Pre-compute explanations in the background while idle: `local` only for providers that keep code on this machine, `always` for every provider (this spends cloud API calls on changes you may never open), or `off`. Can only be set in user settings. |
 | `prThis.metrics.languages` | `[]` | User (`machine`) | Languages to measure [code metrics](#code-metrics) for: any of `java`, `javascript`, `typescript`, `csharp`. A language's parser is downloaded the first time it is used. Can only be set in user settings. |

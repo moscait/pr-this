@@ -1,7 +1,7 @@
 {
   "name": "pr-this",
   "displayName": "PR This — AI Change Lens",
-  "description": "Understand any commit, branch, or working change at a glance — from intent to line-level AI explanations, with static analysis, code metrics, commit filtering, and commit messages. How-to video: https://youtu.be/p0EruS_rgww",
+  "description": "Understand any commit, branch, or working change at a glance — from intent to line-level AI explanations, with static analysis, code metrics, logic changes from LogicDistillery, commit filtering, and commit messages. How-to video: https://youtu.be/p0EruS_rgww",
   "version": "0.8.0",
   "publisher": "moscait",
   "author": "Mosca IT LLC",
@@ -161,6 +161,24 @@
         "icon": "$(clear-all)"
       },
       {
+        "command": "prThis.riskScan.pause",
+        "title": "Pause Risk Scan",
+        "category": "PR This",
+        "icon": "$(debug-pause)"
+      },
+      {
+        "command": "prThis.riskScan.resume",
+        "title": "Resume Risk Scan",
+        "category": "PR This",
+        "icon": "$(debug-continue)"
+      },
+      {
+        "command": "prThis.riskScan.approve",
+        "title": "Rate Commits for Risk…",
+        "category": "PR This",
+        "icon": "$(play)"
+      },
+      {
         "command": "prThis.filterCommitsByFile",
         "title": "Show Commits Touching This Path (PR This)",
         "category": "PR This"
@@ -223,7 +241,22 @@
       "view/item/context": [
         {
           "command": "prThis.clearCommitFilter",
-          "when": "view == prThis.changes && viewItem == commitFilter",
+          "when": "view == prThis.changes && viewItem =~ /^commitFilter/",
+          "group": "inline@2"
+        },
+        {
+          "command": "prThis.riskScan.pause",
+          "when": "view == prThis.changes && viewItem == commitFilter:scanning",
+          "group": "inline@1"
+        },
+        {
+          "command": "prThis.riskScan.resume",
+          "when": "view == prThis.changes && viewItem == commitFilter:paused",
+          "group": "inline@1"
+        },
+        {
+          "command": "prThis.riskScan.approve",
+          "when": "view == prThis.changes && viewItem == commitFilter:waiting",
           "group": "inline@1"
         },
         {
@@ -279,6 +312,18 @@
         {
           "command": "prThis.reviewTimelineCommit",
           "when": "false"
+        },
+        {
+          "command": "prThis.riskScan.pause",
+          "when": "prThis.riskScanning"
+        },
+        {
+          "command": "prThis.riskScan.resume",
+          "when": "prThis.riskScanPaused"
+        },
+        {
+          "command": "prThis.riskScan.approve",
+          "when": "prThis.riskFiltered"
         },
         {
           "command": "prThis.generateCommitMessage",
@@ -475,6 +520,26 @@
           "default": 50,
           "description": "Number of recent commits to list."
         },
+        "prThis.riskScan.count": {
+          "type": "number",
+          "default": 50,
+          "minimum": 1,
+          "maximum": 500,
+          "markdownDescription": "How many commits a risk filter rates in the background: the newest or oldest (see `#prThis.riskScan.order#`) that match the rest of the filter. Rating a commit not yet explained costs one AI request; with a cloud provider PR This asks first unless `#prThis.backgroundPrewarm#` is `always`."
+        },
+        "prThis.riskScan.order": {
+          "type": "string",
+          "default": "newest",
+          "enum": [
+            "newest",
+            "oldest"
+          ],
+          "enumDescriptions": [
+            "Rate the newest matching commits",
+            "Rate the oldest matching commits"
+          ],
+          "description": "Which end of history a risk filter rates."
+        },
         "prThis.commitMessages": {
           "type": "string",
           "default": "background",
@@ -538,7 +603,7 @@
             "Pre-warm in the background for all providers",
             "Never run background pre-warming"
           ],
-          "description": "Pre-compute explanations in the background (HEAD commit and top review-focus files) while idle, and immediately yield whenever you start an interactive action. Can only be set in user settings.",
+          "description": "Pre-compute explanations in the background (HEAD commit, top review-focus files, and the commits a risk filter rates) while idle, and immediately yield whenever you start an interactive action. With a cloud provider and `local`, a risk filter asks before rating commits. Can only be set in user settings.",
           "scope": "machine"
         }
       }
