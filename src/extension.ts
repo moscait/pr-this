@@ -6,7 +6,7 @@ import { RelevanceScorer } from './ai/relevance';
 import { BackgroundQueue, prewarmSessionFiles } from './ai/prewarm';
 import { StaticAnalysis } from './staticAnalysis';
 import { removeOldMetricsStorage } from './codeMetrics';
-import { createLogicDistillery, migrateLanguageSettings } from './codeLogic';
+import { createLogicDistillery, enabledLanguages, migrateLanguageSettings } from './codeLogic';
 import { ChangesView, describeFilter } from './changesView';
 import { CommitMessages, isCommitMessageStyle, pickCommitMessageStyle, type CommitMessageStyle } from './commitMessage';
 import { cleanContext, type PrThisApi } from './api';
@@ -16,6 +16,7 @@ import { allowExternalRoot, RefContentProvider, REF_SCHEME } from './refContent'
 import type { ChangeSession, CommitInfo, Overview } from './shared/types';
 import { modelLabel, modelSignature, RISK_LEVELS, RiskIndex, type RiskLevel } from './risk/index';
 import { RiskScanner } from './risk/scan';
+import { cosmeticOnly } from './risk/cosmetic';
 
 let lastRoot: string | undefined;
 
@@ -161,6 +162,7 @@ export function activate(ctx: vscode.ExtensionContext): PrThisApi {
     allowed: (c) => shouldPrewarm(c.settings.backgroundPrewarm, c.cfg),
     session: (root, sha) => commitSession(root, sha, settings().exclude, settings().sendSecretFiles, { images: false }),
     analyzer,
+    cosmetic: (s, signal) => cosmeticOnly(logicDistillery.logic, s, enabledLanguages(), signal),
     onChange: () => {
       const p = riskScanner.progress();
       void vscode.commands.executeCommand('setContext', 'prThis.riskScanning', p.scanning);

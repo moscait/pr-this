@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import type { CommitInfo } from './shared/types';
 import { countWorkingChanges, hasCommitFilter, hasRiskFilter, listCommits, type CommitFilter } from './core/git';
 import { settings } from './ai/config';
-import { isRiskLevel, modelLabel, riskMatches, riskSide, type RiskLevel, type RiskRecord } from './risk/index';
+import { isRiskLevel, isStaleRating, modelLabel, riskMatches, riskSide, type RiskLevel, type RiskRecord } from './risk/index';
 import type { ScanProgress, ScanState } from './risk/scan';
 import { COMMIT_MESSAGE_STYLES, type CommitMessages, type CommitMessageStyle } from './commitMessage';
 
@@ -211,7 +211,7 @@ export class ChangesView implements vscode.TreeDataProvider<Node> {
       commit: c,
       cached: !!this.isCommitCached?.(root, c.sha),
       risk,
-      stale: !!risk && !!model && risk.model !== model,
+      stale: !!risk && isStaleRating(risk, model),
       scan: risk ? undefined : this.risk?.state(c.sha),
     };
   }

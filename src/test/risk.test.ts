@@ -6,7 +6,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { commitFilterArgs, hasCommitFilter, hasRiskFilter, listCommits } from '../core/git';
 import { BackgroundQueue } from '../ai/prewarm';
-import { modelLabel, modelSignature, RiskIndex, riskMatches, riskSide, type RiskLevel } from '../risk/index';
+import { COSMETIC_REASON, isStaleRating, LOGIC_SIGNATURE, modelLabel, modelSignature, RiskIndex, riskMatches, riskSide, type RiskLevel } from '../risk/index';
 import { RiskScanner, type RiskScanDeps } from '../risk/scan';
 import type { ChangeSession, Overview } from '../shared/types';
 
@@ -114,7 +114,7 @@ test('listCommits order: oldest returns the oldest matches, still newest first',
 
 type Ctx = { cfg: { id: string; baseUrl?: string; model?: string }; maxChars: number; language: string };
 
-function harness(opts: { levels?: Record<string, RiskLevel>; cached?: string[]; allowed?: boolean; empty?: string[]; fail?: string[]; gate?: Promise<void> } = {}) {
+function harness(opts: { levels?: Record<string, RiskLevel>; cached?: string[]; allowed?: boolean; empty?: string[]; fail?: string[]; gate?: Promise<void>; cosmetic?: string[]; noContext?: boolean } = {}) {
   const queue = new BackgroundQueue();
   const index = new RiskIndex(path.join(tmp, `scan-${Math.random()}.json`), 100, 60_000);
   const calls: string[] = [];
@@ -122,7 +122,7 @@ function harness(opts: { levels?: Record<string, RiskLevel>; cached?: string[]; 
   const deps: RiskScanDeps<Ctx> = {
     queue,
     index,
-    context: async () => ({ cfg: { id: 'cloud', model: 'm' }, maxChars: 1000, language: 'English' }),
+    context: async () => (opts.noContext ? undefined : { cfg: { id: 'cloud', model: 'm' }, maxChars: 1000, language: 'English' }),
     allowed: () => opts.allowed ?? true,
     session: async (_root, sha) =>
       ({ scope: { kind: 'commit', sha }, files: opts.empty?.includes(sha) ? [] : [{ path: 'a.ts' }] }) as unknown as ChangeSession,
@@ -137,6 +137,7 @@ function harness(opts: { levels?: Record<string, RiskLevel>; cached?: string[]; 
         return { overview: { risk: risk(opts.levels?.[sha] ?? 'low') } as Overview };
       },
     },
+    cosmetic: opts.cosmetic ? async (s) => opts.cosmetic!.includes(sessionOf(s)) : undefined,
     onChange: () => undefined,
   };
   const scanner = new RiskScanner<Ctx>(deps);
@@ -247,4 +248,80 @@ test('RiskScanner yields to interactive work and resumes after it', async () => 
   assert.equal(h.index.get('/r', 'a')?.level, 'low');
   assert.deepEqual(h.calls, ['a', 'a'], 'preempted once, then run again');
   h.queue.dispose();
+});
+
+// ---- cosmetic-only commits ----
+
+test('RiskScanner rates cosmetic-only commits low without the model or the cost gate; an existing overview wins', async () => {
+  const h = harness({ allowed: false, cosmetic: ['fmt', 'both'], cached: ['both'], levels: { both: 'high' } });
+  h.scanner.sync('/r', h.commits('fmt', 'both', 'real'));
+  await h.scanner.idle();
+  // Cosmetic and not explained yet: rated by LogicDistillery, no request, even though spending isn't allowed.
+  assert.deepEqual(h.index.get('/r', 'fmt'), { level: 'low', reasons: [COSMETIC_REASON], model: LOGIC_SIGNATURE, at: h.index.get('/r', 'fmt')!.at });
+  // Already explained: the overview's rating is used, as the Change Lens shows it.
+  assert.equal(h.index.get('/r', 'both')?.level, 'high');
+  // A real change still waits for approval.
+  assert.deepEqual(h.scanner.state('real'), { kind: 'waiting' });
+  assert.deepEqual(h.calls, ['both']);
+  h.queue.dispose();
+});
+
+test('RiskScanner rates a cosmetic-only commit even with no usable provider', async () => {
+  const h = harness({ noContext: true, cosmetic: ['fmt'] });
+  h.scanner.sync('/r', h.commits('fmt', 'real'));
+  await h.scanner.idle();
+  assert.equal(h.index.get('/r', 'fmt')?.model, LOGIC_SIGNATURE);
+  assert.deepEqual(h.scanner.state('real'), { kind: 'waiting' });
+  h.queue.dispose();
+});
+
+test('a LogicDistillery rating is never stale and is named plainly', () => {
+  assert.equal(isStaleRating({ model: LOGIC_SIGNATURE }, modelSignature({ id: 'ollama', model: 'q' })), false);
+  assert.equal(isStaleRating({ model: modelSignature({ id: 'a' }) }, modelSignature({ id: 'b' })), true);
+  assert.equal(isStaleRating({ model: modelSignature({ id: 'a' }) }, undefined), false);
+  assert.equal(modelLabel(LOGIC_SIGNATURE), 'LogicDistillery');
+});
+
+import { commitSession } from '../core/git';
+import { WorkerDistiller } from '../logic/client';
+import { LogicModuleStore } from '../logic/modules';
+import { RuleIrCache, RuleIrSource } from '../logic/ruleIr';
+import { SessionLogic } from '../logic/session';
+import { cosmeticOnly } from '../risk/cosmetic';
+
+test('cosmeticOnly: the real Java module tells a reformat from a logic change; other files or languages say no', async () => {
+  const dir = fs.mkdtempSync(path.join(tmp, 'cosmetic-'));
+  const cache = fs.mkdtempSync(path.join(tmp, 'cosmetic-cache-'));
+  const distiller = new WorkerDistiller(path.join(process.cwd(), 'dist-test-worker', 'logicWorker.js'), new LogicModuleStore(path.join(os.tmpdir(), 'pr-this-test-logic-modules')));
+  try {
+    const git = (...a: string[]) => execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...a], { cwd: dir, encoding: 'utf8' });
+    const write = (f: string, c: string) => fs.writeFileSync(path.join(dir, f), c);
+    const commit = (m: string) => {
+      git('add', '-A');
+      git('commit', '-q', '-m', m);
+      return git('rev-parse', 'HEAD').trim();
+    };
+    git('init', '-q');
+    write('Fees.java', 'class Fees {\n  int late(int days) {\n    if (days > 5) { return 10; }\n    return 0;\n  }\n}\n');
+    commit('one');
+    write('Fees.java', 'class Fees {\n  // Late fee.\n  int late(int days)\n  {\n    if (days > 5)\n    {\n      return 10;\n    }\n    return 0;\n  }\n}\n');
+    const fmt = commit('reformat');
+    write('Fees.java', 'class Fees {\n  // Late fee.\n  int late(int days)\n  {\n    if (days > 3)\n    {\n      return 10;\n    }\n    return 0;\n  }\n}\n');
+    const real = commit('change');
+    write('Fees.java', 'class Fees {\n  // Late fee, reformatted again.\n  int late(int days) {\n    if (days > 3) { return 10; }\n    return 0;\n  }\n}\n');
+    write('NOTES.md', 'notes\n');
+    const mixed = commit('reformat plus notes');
+
+    const logic = new SessionLogic(new RuleIrSource(distiller, new RuleIrCache(cache)));
+    const java = new Set(['java'] as const);
+    const check = async (sha: string, enabled: ReadonlySet<'java'> = java) => cosmeticOnly(logic, await commitSession(dir, sha, []), enabled);
+    assert.equal(await check(fmt), true);
+    assert.equal(await check(real), false);
+    assert.equal(await check(mixed), false, 'a file LogicDistillery cannot describe');
+    assert.equal(await check(fmt, new Set()), false, 'Java turned off');
+  } finally {
+    distiller.dispose();
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(cache, { recursive: true, force: true });
+  }
 });

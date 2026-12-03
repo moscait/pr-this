@@ -11,7 +11,7 @@ Started Dec 2, 2026. This file is the design of record for filtering the Changes
 | Background risk scan (newest or oldest n) | Built | `src/risk/scan.ts`, on the existing `BackgroundQueue` |
 | Risk filter in the filter picker | Built | `minRisk` / `maxRisk` on `CommitFilter` |
 | Changes view: risk icons, groups, progress, badge | Built | |
-| Cosmetic-only commits rated low without AI | Planned | Unblocked: logic facts are ready to use. The scan would distill each commit (local, free) before deciding to call the AI. |
+| Cosmetic-only commits rated low without AI | Built | `src/risk/cosmetic.ts`. Checked before the cost gate when no overview is cached; recorded with the `LogicDistillery` signature, which is never stale. |
 
 Built and unit-tested (12 tests); not yet tried in a VS Code window. Ships with the next PR This release, which is on hold until the LogicDistillery design's items are done.
 
@@ -171,6 +171,8 @@ a repository's settings can't make it spend.
 
 ## Later
 
-- **Cosmetic-only commits.** Once LogicDistillery phase 2 lands, a commit whose every file is cosmetic can be rated low
-  without an AI call, which makes scans of tidy-up-heavy histories cheaper.
+- **Cosmetic-only commits** (built). Before asking the model, the scan distills the commit with LogicDistillery (local,
+  free) when every file is in a language turned on. If every change is only layout or comments, the commit is rated low
+  with that reason and no request, even with a cloud provider that hasn't been approved. A cached overview still wins,
+  so the list agrees with the Change Lens. Any file LogicDistillery can't describe sends the commit to the model.
 - **Rescan with current model** as a command on the filter row.

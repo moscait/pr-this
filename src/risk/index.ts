@@ -23,8 +23,23 @@ export function modelSignature(cfg: { id: string; baseUrl?: string; model?: stri
   return JSON.stringify([cfg.id, cfg.baseUrl ?? '', cfg.model ?? '']);
 }
 
+/**
+ * Who rated a commit that LogicDistillery found to be cosmetic only. Deterministic, so it is never stale: a change of
+ * AI model doesn't make it out of date.
+ */
+export const LOGIC_SIGNATURE = JSON.stringify(['logicdistillery', '', '']);
+
+/** Why a cosmetic-only commit is rated low. */
+export const COSMETIC_REASON = 'Cosmetic only: every change is to layout or comments (found by LogicDistillery, without an AI model).';
+
+/** Whether a rating came from a model other than `current` (and so may differ from what it would say now). */
+export function isStaleRating(r: Pick<RiskRecord, 'model'>, current: string | undefined): boolean {
+  return !!current && r.model !== current && r.model !== LOGIC_SIGNATURE;
+}
+
 /** A readable name for a signature, e.g. `ollama · qwen2.5-coder`. */
 export function modelLabel(signature: string): string {
+  if (signature === LOGIC_SIGNATURE) return 'LogicDistillery';
   try {
     const [id, , model] = JSON.parse(signature) as string[];
     return model ? `${id} · ${model}` : id;

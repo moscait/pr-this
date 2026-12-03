@@ -1,6 +1,6 @@
 import type { BackgroundQueue } from '../ai/prewarm';
 import type { ChangeSession, CommitInfo, Overview } from '../shared/types';
-import { modelSignature, type RiskIndex } from './index';
+import { COSMETIC_REASON, LOGIC_SIGNATURE, modelSignature, type RiskIndex } from './index';
 
 /** Why a commit in the scan window has no rating yet. */
 export type ScanState =
@@ -43,6 +43,11 @@ export interface RiskScanDeps<C extends ScanContext = ScanContext> {
     hasOverview(s: ChangeSession, cfg: C['cfg'], o: { maxChars: number; language: string }): Promise<boolean>;
     overview(s: ChangeSession, cfg: C['cfg'], o: { maxChars: number; language: string; signal?: AbortSignal }): Promise<{ overview: Overview }>;
   };
+  /**
+   * Whether every change in the commit is cosmetic (layout or comments only), worked out locally without an AI model.
+   * Such a commit is rated low without a request.
+   */
+  cosmetic?: (s: ChangeSession, signal: AbortSignal) => Promise<boolean>;
   /** Called whenever progress or a rating changes. */
   onChange: () => void;
 }
@@ -170,15 +175,26 @@ export class RiskScanner<C extends ScanContext = ScanContext> {
       else this.states.delete(sha);
       this.changed();
     };
+    const aborted = () => {
+      if (signal.aborted) throw signal.reason ?? new Error('aborted');
+    };
     try {
       const ctx = await this.deps.context();
-      if (signal.aborted) throw signal.reason ?? new Error('aborted');
-      if (!ctx) return set({ kind: 'waiting' });
+      aborted();
       const session = await this.deps.session(root, sha);
-      if (signal.aborted) throw signal.reason ?? new Error('aborted');
+      aborted();
       if (!session.files.length) return set({ kind: 'skipped' });
-      const o = { maxChars: ctx.maxChars, language: ctx.language };
-      const cached = await this.deps.analyzer.hasOverview(session, ctx.cfg, o);
+      const o = ctx && { maxChars: ctx.maxChars, language: ctx.language };
+      // An overview already made is the rating the Change Lens shows, so it wins; otherwise a cosmetic-only commit is
+      // rated without asking the model (and without the cost gate, since it costs nothing).
+      const cached = !!ctx && !!o && (await this.deps.analyzer.hasOverview(session, ctx.cfg, o));
+      if (!cached && (await this.deps.cosmetic?.(session, signal))) {
+        aborted();
+        this.deps.index.record(root, sha, { level: 'low', reasons: [COSMETIC_REASON] }, LOGIC_SIGNATURE);
+        return set(undefined);
+      }
+      aborted();
+      if (!ctx || !o) return set({ kind: 'waiting' });
       if (!cached && !this.deps.allowed(ctx) && !this.approved(ctx.cfg)) return set({ kind: 'waiting' });
       const { overview } = await this.deps.analyzer.overview(session, ctx.cfg, { ...o, signal });
       this.deps.index.record(root, sha, overview.risk, modelSignature(ctx.cfg));
