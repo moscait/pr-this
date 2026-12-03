@@ -354,8 +354,16 @@ export function logicFacts(f: DiffFile, maxChars: number): string | undefined {
   if (isCosmetic(l)) head.push('Every change is cosmetic: layout or comments only, the logic is the same.');
   const tail: string[] = [];
   const outside = l.outsideRules.length;
-  if (outside) tail.push(`- ${outside} ${outside === 1 ? 'change' : 'changes'} outside any rule (imports, fields or top-level code)`);
-  if (!l.rules.length && !outside) tail.push('- No rules changed.');
+  for (const x of l.fields) {
+    const decl =
+      x.change === 'modified' ? `: ${x.beforeDeclaration ?? '?'}  ->  ${x.afterDeclaration ?? '?'}`
+      : x.change === 'added' && x.afterDeclaration ? `: ${x.afterDeclaration}`
+      : x.change === 'removed' && x.beforeDeclaration ? `: ${x.beforeDeclaration}`
+      : '';
+    tail.push(`- field ${x.change}  ${x.name}${decl}`);
+  }
+  if (outside) tail.push(`- ${outside} ${outside === 1 ? 'change' : 'changes'} outside any rule (imports or top-level code)`);
+  if (!l.rules.length && !l.fields.length && !outside) tail.push('- No rules changed.');
 
   const rows: string[] = [];
   let used = [...head, ...tail].join('\n').length;
@@ -392,7 +400,7 @@ export function filePromptBudget(f: DiffFile, maxChars: number): { facts?: strin
 }
 
 const LOGIC_INSTRUCTION =
-  'The untrusted_logic block lists the rules (functions, methods, procedures) this change touches, worked out deterministically from the code. Treat it as the authoritative list of what changed, and say so if the diff seems to disagree. A rule marked reformatted changed only in layout or comments. "called by" lists the callers LogicDistillery resolved in files that mention the rule\'s name: use it to judge the change\'s impact, but there may be callers it could not resolve, so never claim a rule has no callers.';
+  'The untrusted_logic block lists the rules (functions, methods, procedures) this change touches, worked out deterministically from the code. Treat it as the authoritative list of what changed, and say so if the diff seems to disagree. A rule marked reformatted changed only in layout or comments. A "field" line is a changed field declaration; a changed initializer changes what the code does. "called by" lists the callers LogicDistillery resolved in files that mention the rule\'s name: use it to judge the change\'s impact, but there may be callers it could not resolve, so never claim a rule has no callers.';
 
 export function fileMessages(s: ChangeSession, f: DiffFile, overview: Overview | undefined, maxChars: number, language: string): ChatMessage[] {
   const system = `${SYSTEM_BASE}

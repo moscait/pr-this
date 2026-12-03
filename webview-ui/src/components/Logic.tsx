@@ -1,5 +1,5 @@
 import { useEffect, useState, type Dispatch } from 'react';
-import type { ChangedRule, DiffFile, LineSpan, LogicLanguage } from '../../../src/shared/types';
+import type { ChangedField, ChangedRule, DiffFile, LineSpan, LogicLanguage } from '../../../src/shared/types';
 import { callName, hunkForRule, isCosmetic, logicLanguageOf, logicPillText, LOGIC_LANGUAGE_LABELS, suggestedLanguages } from '../../../src/shared/logic';
 import type { Action, State } from '../state';
 import { formatBytes } from '../../../src/shared/format';
@@ -194,6 +194,42 @@ function RuleRow({ file, rule }: { file: DiffFile; rule: ChangedRule }) {
   );
 }
 
+/** A changed field declaration: a changed initializer is a logic change, so the old and new declarations are shown. */
+function FieldRow({ file, field }: { file: DiffFile; field: ChangedField }) {
+  const at = field.after ?? field.before;
+  const decl =
+    field.change === 'modified' && field.beforeDeclaration && field.afterDeclaration
+      ? [field.beforeDeclaration, field.afterDeclaration]
+      : [field.afterDeclaration ?? field.beforeDeclaration].filter((x): x is string => !!x);
+  return (
+    <li className={`rule-row rule-${field.change}`}>
+      <div className="rule-head">
+        <span className={`fn-kind ${field.change}`}>{KIND_LABEL[field.change]}</span>
+        <span className="muted small">field</span>
+        <button
+          className="link mono rule-name"
+          title="Open in the editor"
+          onClick={() => at && send({ type: 'openFile', path: file.path, line: at.start, side: field.after ? 'new' : 'old' })}
+        >
+          {field.name}
+        </button>
+        <span className="muted small mono">{field.after ? lines(field.after) : field.before ? `was ${lines(field.before)}` : ''}</span>
+      </div>
+      {decl.length > 0 && (
+        <div className="field-decl mono small">
+          {decl.length === 2 ? (
+            <>
+              <span className="field-before">{decl[0]}</span> <span className="muted">→</span> <span className="field-after">{decl[1]}</span>
+            </>
+          ) : (
+            <span>{decl[0]}</span>
+          )}
+        </div>
+      )}
+    </li>
+  );
+}
+
 /** The Lines-level card of rules a file's change touches, or the file's logic state (downloading, unavailable, off). */
 export function FileLogicPanel({ file }: { file: DiffFile }) {
   const status = file.logicStatus;
@@ -228,15 +264,22 @@ export function FileLogicPanel({ file }: { file: DiffFile }) {
       {l.rules.length > 0 ? (
         <ul className="rule-list">
           {l.rules.map((r) => (
-            <RuleRow key={`${r.change}:${r.name}`} file={file} rule={r} />
+            <RuleRow key={`${r.change}:${r.key ?? r.name}`} file={file} rule={r} />
           ))}
         </ul>
       ) : (
         <p className="muted small">No rule's logic changed.</p>
       )}
+      {l.fields.length > 0 && (
+        <ul className="rule-list field-list">
+          {l.fields.map((x) => (
+            <FieldRow key={`${x.change}:${x.name}`} file={file} field={x} />
+          ))}
+        </ul>
+      )}
       {outside > 0 && (
         <p className="muted small">
-          Also changed outside any rule (imports, fields or top-level code): {outside} {outside === 1 ? 'place' : 'places'}.
+          Also changed outside any rule (imports or top-level code): {outside} {outside === 1 ? 'place' : 'places'}.
         </p>
       )}
     </section>

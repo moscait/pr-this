@@ -3,7 +3,7 @@
 
 import { isSecretPath } from '../core/diff';
 import { BlobTooLargeError, sessionSides, type Side } from '../core/sides';
-import type { ChangeSession, ChangedRule, DiffFile, FileLogic, LogicLanguage } from '../shared/types';
+import type { ChangeSession, ChangedField, ChangedRule, DiffFile, FileLogic, LogicLanguage } from '../shared/types';
 import { formatBytes } from '../shared/format';
 import { LOGIC_FILES, LOGIC_LANGUAGE_LABELS, LogicModuleError, logicLanguageOf } from './modules';
 import type { LdChangedRules, LdSpan } from './protocol';
@@ -42,6 +42,7 @@ const span = (s: LdSpan | null | undefined) => (s ? { start: s.start_line, end: 
 export function toFileLogic(language: LogicLanguage, distiller: string, r: LdChangedRules): FileLogic {
   const rules: ChangedRule[] = (r.rules ?? []).map((x) => ({
     name: x.qualified_name,
+    ...(x.rule_key ? { key: x.rule_key } : {}),
     change: x.change,
     before: span(x.before_lines),
     after: span(x.after_lines),
@@ -54,7 +55,15 @@ export function toFileLogic(language: LogicLanguage, distiller: string, r: LdCha
     newStart: h.new_start,
     newLines: h.new_lines,
   }));
-  return { language, distiller, rules, outsideRules };
+  const fields: ChangedField[] = (r.fields ?? []).map((x) => ({
+    name: x.qualified_name,
+    change: x.change,
+    before: span(x.before_lines),
+    after: span(x.after_lines),
+    beforeDeclaration: x.before_declaration?.trim() || undefined,
+    afterDeclaration: x.after_declaration?.trim() || undefined,
+  }));
+  return { language, distiller, rules, fields, outsideRules };
 }
 
 export interface DistillOptions {

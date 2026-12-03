@@ -587,6 +587,10 @@ button.crumb:hover { background: var(--card-hover); color: var(--fg); }
 .logic-card .link { background: none; border: 0; padding: 0; color: var(--link); cursor: pointer; font: inherit; text-align: left; }
 .logic-card .link:hover { text-decoration: underline; }
 .rule-removed .rule-name { text-decoration: line-through; }
+.field-list { margin-top: 6px; }
+.field-decl { margin: 4px 0 0 2px; overflow-x: auto; white-space: pre; }
+.field-decl .field-before { color: var(--c-del); }
+.field-decl .field-after { color: var(--c-add); }
 .rule-callers { margin: 4px 0 0 2px; line-height: 1.6; }
 .rule-callers .link { font-size: inherit; }
 .rule-callers-more { margin-left: 4px; }

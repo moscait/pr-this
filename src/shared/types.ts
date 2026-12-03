@@ -152,6 +152,8 @@ export interface LineSpan {
 export interface ChangedRule {
   /** Qualified where the language has classes, e.g. `Invoice.total`. */
   name: string;
+  /** LogicDistillery's stable identity for the rule, which tells overloads apart. */
+  key?: string;
   change: 'added' | 'removed' | 'modified' | 'reformatted';
   before?: LineSpan;
   after?: LineSpan;
@@ -199,8 +201,21 @@ export interface FileLogic {
   /** LogicDistillery's distiller version the facts come from. */
   distiller: string;
   rules: ChangedRule[];
-  /** Changes outside any rule (imports, fields, top-level statements). */
+  /** Field declarations the change touches (Java and C#); a changed initializer is a logic change. */
+  fields: ChangedField[];
+  /** Changes outside any rule or recorded field (imports, top-level statements, fields in other languages). */
   outsideRules: HunkSpan[];
+}
+
+export interface ChangedField {
+  /** `Type.field`. */
+  name: string;
+  change: ChangedRule['change'];
+  before?: LineSpan;
+  after?: LineSpan;
+  /** The declaration as tokens without comments, e.g. `int rate = 7`. */
+  beforeDeclaration?: string;
+  afterDeclaration?: string;
 }
 
 export type ChangeScope =

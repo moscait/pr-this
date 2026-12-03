@@ -7,6 +7,11 @@ All notable changes to PR This are listed here. The format follows [Keep a Chang
 ### Added
 
 - The Change Lens suggests turning LogicDistillery on when a change has files in a supported language that is off: a banner names the languages and the download sizes, and **Turn on** adds them to `prThis.logicDistillery.languages` and describes the change straight away. **Not now** hides it for that change; **Don't suggest again** stops suggesting those languages on this computer. It replaces the per-file hint at the Lines level.
+- Field changes in Java and C#: the *Logic changes* card lists each field declaration the change touched, with its old and new declaration (`int rate = 5` → `int rate = 7`), and the file card counts them. A changed initializer is a logic change, so the file is no longer called cosmetic and the AI is told about it; a field that was only reformatted still counts as cosmetic.
+
+### Changed
+
+- LogicDistillery is pinned at v0.1.6 (distiller 1.7.0). Rules are matched by a stable key that includes parameter types, so adding an overload above an existing method no longer shows the existing one as removed and added. Results cached by older versions are worked out again on first use; this happens locally, but an overview of a large change that used logic facts is requested again once.
 
 ## [1.0.0] - 2026-12-02
 
