@@ -516,12 +516,32 @@
           "default": 50,
           "description": "Number of recent commits to list."
         },
+        "prThis.scan.count": {
+          "type": "number",
+          "default": 50,
+          "minimum": 1,
+          "maximum": 500,
+          "markdownDescription": "How many commits a risk or logic filter scans in the background: the newest or oldest (see `#prThis.scan.order#`) that match the rest of the filter. Logic filters are local and free. Rating the risk of a commit not yet explained costs one AI request; with a cloud provider PR This asks first unless `#prThis.backgroundPrewarm#` is `always`."
+        },
+        "prThis.scan.order": {
+          "type": "string",
+          "default": "newest",
+          "enum": [
+            "newest",
+            "oldest"
+          ],
+          "enumDescriptions": [
+            "Scan the newest matching commits",
+            "Scan the oldest matching commits"
+          ],
+          "description": "Which end of history a risk or logic filter scans."
+        },
         "prThis.riskScan.count": {
           "type": "number",
           "default": 50,
           "minimum": 1,
           "maximum": 500,
-          "markdownDescription": "How many commits a risk filter rates in the background: the newest or oldest (see `#prThis.riskScan.order#`) that match the rest of the filter. Rating a commit not yet explained costs one AI request; with a cloud provider PR This asks first unless `#prThis.backgroundPrewarm#` is `always`."
+          "markdownDeprecationMessage": "Renamed to `#prThis.scan.count#`. Your value is moved there automatically."
         },
         "prThis.riskScan.order": {
           "type": "string",
@@ -530,11 +550,7 @@
             "newest",
             "oldest"
           ],
-          "enumDescriptions": [
-            "Rate the newest matching commits",
-            "Rate the oldest matching commits"
-          ],
-          "description": "Which end of history a risk filter rates."
+          "markdownDeprecationMessage": "Renamed to `#prThis.scan.order#`. Your value is moved there automatically."
         },
         "prThis.commitMessages": {
           "type": "string",

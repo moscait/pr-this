@@ -52,7 +52,7 @@ export async function workingSide(root: string, rel: string, maxBytes: number): 
 
 /** Reads the before and after side of each of `files` in a session: from git, or from disk for uncommitted changes. */
 export async function sessionSides(
-  session: ChangeSession,
+  session: Pick<ChangeSession, 'repoRoot' | 'leftRef' | 'rightRef'>,
   files: DiffFile[],
   maxBytes: number,
 ): Promise<Map<DiffFile, { before: Side; after: Side }>> {

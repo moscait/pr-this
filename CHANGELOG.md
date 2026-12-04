@@ -2,6 +2,17 @@
 
 All notable changes to PR This are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Logic filters for the commit list, from LogicDistillery: **Rule changed…** keeps commits that changed the logic of a matching rule or field (a glob such as `*Fee*`, or part of a qualified name), and **Hide cosmetic-only commits** leaves out commits that only reformat code or change comments. A rule moved to another file unchanged doesn't count as a change. They combine with every other filter, including risk, and work through the scan window in the background, locally and without asking. Each commit's summary (rule names and change kinds, no code) is kept in a local index, cleared with **Clear Explanation Cache**.
+
+### Changed
+
+- `prThis.riskScan.count` and `prThis.riskScan.order` are now `prThis.scan.count` and `prThis.scan.order`, since the logic filters use the same window. Values you set are moved automatically.
+- The risk scan reuses a commit's logic summary, when there is one, to tell that a commit is cosmetic only.
+
 ## [1.1.0] - 2026-12-03
 
 ### Added

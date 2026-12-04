@@ -1,9 +1,11 @@
 import * as vscode from 'vscode';
 import type { CommitInfo } from './shared/types';
-import { countWorkingChanges, hasCommitFilter, hasRiskFilter, listCommits, type CommitFilter } from './core/git';
+import { countWorkingChanges, hasCommitFilter, hasLogicFilter, hasRiskFilter, listCommits, type CommitFilter } from './core/git';
 import { settings } from './ai/config';
 import { isRiskLevel, isStaleRating, modelLabel, riskMatches, riskSide, type RiskLevel, type RiskRecord } from './risk/index';
 import type { ScanProgress, ScanState } from './risk/scan';
+import { logicChanges, logicMatches, type CommitLogic } from './logic/history';
+import type { LogicScanProgress, LogicScanState } from './logic/historyScan';
 import { COMMIT_MESSAGE_STYLES, type CommitMessages, type CommitMessageStyle } from './commitMessage';
 
 type Node =
@@ -13,7 +15,17 @@ type Node =
   | { kind: 'compare' }
   | { kind: 'header'; label: string }
   | { kind: 'filter'; filter: CommitFilter }
-  | { kind: 'commit'; commit: CommitInfo; cached: boolean; risk?: RiskRecord; stale?: boolean; scan?: ScanState }
+  | {
+      kind: 'commit';
+      commit: CommitInfo;
+      cached: boolean;
+      risk?: RiskRecord;
+      stale?: boolean;
+      scan?: ScanState;
+      /** Set only while a logic filter is. */
+      logic?: CommitLogic;
+      logicScan?: LogicScanState;
+    }
   | { kind: 'riskGroup'; group: 'unscanned' | 'outside'; label: string; commits: Node[] }
   | { kind: 'empty'; label: string; error?: boolean };
 
@@ -26,9 +38,24 @@ export interface RiskSource {
   progress(): ScanProgress;
   /** The risk filter's window was listed, newest first; `undefined` when no risk filter is set. */
   window(root: string, commits: CommitInfo[] | undefined): void;
-  /** How many commits match the risk filter, for the view's badge; `undefined` when no risk filter is set. */
+  /** How many commits match the risk or logic filter, for the view's badge; `undefined` when neither is set. */
   summary(matches: number | undefined): void;
 }
+
+/** What the Changes view needs from the logic index and its scanner. */
+export interface LogicSource {
+  /** The commit's summary under the current distiller version and settings. */
+  get(root: string, sha: string): CommitLogic | undefined;
+  state(sha: string): LogicScanState | undefined;
+  progress(): LogicScanProgress;
+  /** The logic filter's window was listed, newest first; `undefined` when no logic filter is set. */
+  window(root: string, commits: CommitInfo[] | undefined): void;
+}
+
+/** Why a scanned commit is outside the filter. */
+type Miss = 'below' | 'above' | 'cosmetic' | 'rule';
+
+const MISS_LABEL: Record<Miss, string> = { below: 'Below the filter', above: 'Above the filter', cosmetic: 'Cosmetic only', rule: 'Outside the filter' };
 
 const RISK_COLOR: Record<RiskLevel, string> = { high: 'charts.red', medium: 'charts.yellow', low: 'charts.green' };
 
@@ -76,6 +103,8 @@ export function describeFilter(f: CommitFilter): string {
   if (f.minRisk && f.maxRisk) parts.push(f.minRisk === f.maxRisk ? `risk: ${f.minRisk}` : `risk: ${f.minRisk}–${f.maxRisk}`);
   else if (f.minRisk) parts.push(`risk: ≥${f.minRisk}`);
   else if (f.maxRisk) parts.push(`risk: ≤${f.maxRisk}`);
+  if (f.rule?.trim()) parts.push(`rule: "${f.rule.trim()}"`);
+  if (f.hideCosmetic) parts.push('no cosmetic-only');
   return parts.join(' · ');
 }
 
@@ -91,6 +120,7 @@ export class ChangesView implements vscode.TreeDataProvider<Node> {
     private readonly onCommitsListed?: (root: string, commits: CommitInfo[]) => void,
     private readonly commitMessages?: CommitMessages,
     private readonly risk?: RiskSource,
+    private readonly logic?: LogicSource,
   ) {}
 
   private commitMessagesOn(): boolean {
@@ -122,6 +152,8 @@ export class ChangesView implements vscode.TreeDataProvider<Node> {
       maxLines: bound(filter.maxLines),
       minRisk: isRiskLevel(filter.minRisk) ? filter.minRisk : undefined,
       maxRisk: isRiskLevel(filter.maxRisk) ? filter.maxRisk : undefined,
+      rule: clean(filter.rule),
+      hideCosmetic: filter.hideCosmetic === true || undefined,
     };
     clearTimeout(this.timer);
     this.emitter.fire();
@@ -138,39 +170,50 @@ export class ChangesView implements vscode.TreeDataProvider<Node> {
     if (!el) {
       const count = await countWorkingChanges(root);
       const filtered = this.filtered;
-      const risky = hasRiskFilter(this.commitFilter);
+      const risky = hasRiskFilter(this.commitFilter) && !!this.risk;
+      const logical = hasLogicFilter(this.commitFilter) && !!this.logic;
+      const scanned = risky || logical;
       const s = settings();
       let commits: CommitInfo[] = [];
       let listError: string | undefined;
       try {
         commits = await listCommits(
           root,
-          risky ? s.riskScanCount : s.commitCount,
+          scanned ? s.scanCount : s.commitCount,
           undefined,
           filtered ? this.commitFilter : undefined,
-          risky ? s.riskScanOrder : 'newest',
+          scanned ? s.scanOrder : 'newest',
         );
       } catch (e) {
         listError = `Couldn't list commits: ${(e as Error).message.split('\n')[0]}`;
       }
       if (commits.length) this.onCommitsListed?.(root, commits);
       this.risk?.window(root, risky && !listError ? commits : undefined);
-      const nodes = commits.map((c) => this.commitNode(root, c));
-      if (risky && this.risk && commits.length) {
-        const { minRisk, maxRisk } = this.commitFilter;
-        const matches = nodes.filter((n) => n.kind === 'commit' && n.risk && riskMatches(n.risk.level, minRisk, maxRisk));
-        const unscanned = nodes.filter((n) => n.kind === 'commit' && !n.risk);
-        const outside = nodes.filter((n) => n.kind === 'commit' && n.risk && !riskMatches(n.risk.level, minRisk, maxRisk));
-        this.risk.summary(matches.length);
-        const sides = new Set(outside.map((n) => (n.kind === 'commit' && n.risk ? riskSide(n.risk.level, minRisk) : 'above')));
-        const outsideLabel = sides.size === 1 ? `${[...sides][0] === 'below' ? 'Below' : 'Above'} the filter` : 'Outside the filter';
-        const p = this.risk.progress();
+      this.logic?.window(root, logical && !listError ? commits : undefined);
+      const nodes = commits.map((c) => this.commitNode(root, c, logical));
+      if (scanned && commits.length) {
+        const matches: Node[] = [];
+        const unscanned: Node[] = [];
+        const outside: Node[] = [];
+        const misses = new Set<Miss>();
+        for (const n of nodes) {
+          const v = this.verdict(n, risky, logical);
+          if (v === 'match') matches.push(n);
+          else if (v === 'unknown') unscanned.push(n);
+          else {
+            outside.push(n);
+            misses.add(v);
+          }
+        }
+        this.risk?.summary(matches.length);
+        const outsideLabel = misses.size === 1 ? MISS_LABEL[[...misses][0]] : 'Outside the filter';
+        const busy = (risky && this.risk!.progress().scanning) || (logical && this.logic!.progress().scanning);
         return [
           ...(count ? [{ kind: 'working', count } as Node] : []),
           { kind: 'compare' },
           { kind: 'header', label: 'Matching commits' },
           { kind: 'filter', filter: this.filter },
-          ...(matches.length ? matches : [{ kind: 'empty', label: p.scanning ? 'No matches yet' : 'No rated commit matches' } as Node]),
+          ...(matches.length ? matches : [{ kind: 'empty', label: busy ? 'No matches yet' : 'No scanned commit matches' } as Node]),
           ...(unscanned.length ? [{ kind: 'riskGroup', group: 'unscanned', label: 'Not scanned yet', commits: unscanned } as Node] : []),
           ...(outside.length ? [{ kind: 'riskGroup', group: 'outside', label: outsideLabel, commits: outside } as Node] : []),
         ];
@@ -203,9 +246,10 @@ export class ChangesView implements vscode.TreeDataProvider<Node> {
     return [];
   }
 
-  private commitNode(root: string, c: CommitInfo): Node {
+  private commitNode(root: string, c: CommitInfo, logical: boolean): Node {
     const risk = this.risk?.get(root, c.sha);
     const model = this.risk?.model();
+    const logic = logical ? this.logic?.get(root, c.sha) : undefined;
     return {
       kind: 'commit',
       commit: c,
@@ -213,18 +257,44 @@ export class ChangesView implements vscode.TreeDataProvider<Node> {
       risk,
       stale: !!risk && isStaleRating(risk, model),
       scan: risk ? undefined : this.risk?.state(c.sha),
+      ...(logical ? { logic, logicScan: logic ? undefined : this.logic?.state(c.sha) } : {}),
     };
   }
 
-  /** The filter row's progress text and its context value, which picks its inline buttons. */
+  /** Whether a commit passes every scanned condition: any miss puts it outside, else anything unscanned leaves it waiting. */
+  private verdict(n: Node, risky: boolean, logical: boolean): 'match' | 'unknown' | Miss {
+    if (n.kind !== 'commit') return 'unknown';
+    const f = this.commitFilter;
+    let unknown = false;
+    if (risky) {
+      if (!n.risk) unknown = true;
+      else if (!riskMatches(n.risk.level, f.minRisk, f.maxRisk)) return riskSide(n.risk.level, f.minRisk);
+    }
+    if (logical) {
+      if (!n.logic) unknown = true;
+      else if (!logicMatches(n.logic, f)) return f.hideCosmetic && n.logic.cosmetic && n.logic.complete ? 'cosmetic' : 'rule';
+    }
+    return unknown ? 'unknown' : 'match';
+  }
+
+  /** The filter row's progress text and its context value, which picks its inline buttons (risk scans only). */
   private scanStatus(): { text: string; context: string } {
-    if (!hasRiskFilter(this.commitFilter) || !this.risk) return { text: '', context: 'commitFilter' };
-    const p = this.risk.progress();
-    const done = p.rated + p.skipped + p.failed;
-    if (p.scanning) return { text: `rating ${done}/${p.total}`, context: 'commitFilter:scanning' };
-    if (p.paused) return { text: `paused at ${done}/${p.total}`, context: 'commitFilter:paused' };
-    if (p.waiting) return { text: `${p.waiting} not rated · ▶ to rate`, context: 'commitFilter:waiting' };
-    return { text: `rated ${p.rated}/${p.total}`, context: 'commitFilter' };
+    const parts: string[] = [];
+    let context = 'commitFilter';
+    if (hasRiskFilter(this.commitFilter) && this.risk) {
+      const p = this.risk.progress();
+      const done = p.rated + p.skipped + p.failed;
+      if (p.scanning) [context, parts[0]] = ['commitFilter:scanning', `rating ${done}/${p.total}`];
+      else if (p.paused) [context, parts[0]] = ['commitFilter:paused', `paused at ${done}/${p.total}`];
+      else if (p.waiting) [context, parts[0]] = ['commitFilter:waiting', `${p.waiting} not rated · ▶ to rate`];
+      else parts.push(`rated ${p.rated}/${p.total}`);
+    }
+    if (hasLogicFilter(this.commitFilter) && this.logic) {
+      const p = this.logic.progress();
+      if (p.scanning) parts.push(`reading logic ${p.done + p.failed}/${p.total}`);
+      else parts.push(`logic ${p.done}/${p.total}${p.failed ? ` · ${p.failed} failed` : ''}`);
+    }
+    return { text: parts.join(' · '), context };
   }
 
   getTreeItem(n: Node): vscode.TreeItem {
@@ -270,11 +340,15 @@ export class ChangesView implements vscode.TreeDataProvider<Node> {
         t.description = status.text;
         t.iconPath = new vscode.ThemeIcon('filter-filled');
         t.command = { command: 'prThis.filterCommits', title: 'Edit Filter' };
-        if (hasRiskFilter(n.filter)) {
+        if (hasRiskFilter(n.filter) || hasLogicFilter(n.filter)) {
           const s = settings();
+          const what = [
+            ...(hasRiskFilter(n.filter) ? ['risk is rated by the AI'] : []),
+            ...(hasLogicFilter(n.filter) ? ['logic is read by LogicDistillery, locally'] : []),
+          ].join(' and ');
           t.tooltip =
-            `Risk is rated by the AI for the ${s.riskScanOrder} ${s.riskScanCount} commits that match the rest of the filter ` +
-            '(prThis.riskScan.count and prThis.riskScan.order). Commits move out of "Not scanned yet" as they are rated. Click to change the filter.';
+            `${what[0].toUpperCase()}${what.slice(1)} for the ${s.scanOrder} ${s.scanCount} commits that match the rest of the filter ` +
+            '(prThis.scan.count and prThis.scan.order). Commits move out of "Not scanned yet" as they are scanned. Click to change the filter.';
         } else {
           t.tooltip = 'Searching all history. Click to change the filter.';
         }
@@ -287,8 +361,8 @@ export class ChangesView implements vscode.TreeDataProvider<Node> {
         t.iconPath = new vscode.ThemeIcon(n.group === 'unscanned' ? 'history' : 'eye-closed');
         t.tooltip =
           n.group === 'unscanned'
-            ? 'Commits in the scan window without a risk rating yet. They move up as they are rated.'
-            : 'Rated commits whose risk is outside the filter.';
+            ? 'Commits in the scan window not scanned yet. They move up as they are scanned.'
+            : 'Scanned commits outside the filter.';
         return t;
       }
       case 'empty': {
@@ -305,7 +379,20 @@ export class ChangesView implements vscode.TreeDataProvider<Node> {
         const r = n.risk;
         const scan = n.scan;
         const note = r ? ` · ${r.level} risk` : scan?.kind === 'queued' ? ' · queued' : scan?.kind === 'failed' ? ' · not rated' : scan?.kind === 'skipped' ? ' · nothing to rate' : n.cached ? ' · ready' : '';
-        t.description = `${c.author} · ${relTime(c.date)}${note}`;
+        const lg = n.logic;
+        const changes = lg ? logicChanges(lg) : [];
+        const logicNote = lg
+          ? lg.cosmetic
+            ? ' · cosmetic'
+            : changes.length
+              ? ` · ${changes.length} logic change${changes.length === 1 ? '' : 's'}`
+              : ''
+          : n.logicScan?.kind === 'failed'
+            ? ' · logic unavailable'
+            : n.logicScan?.kind === 'queued' && !note
+              ? ' · queued'
+              : '';
+        t.description = `${c.author} · ${relTime(c.date)}${note}${logicNote}`;
         t.iconPath = r
           ? new vscode.ThemeIcon(n.stale ? 'circle-outline' : 'circle-filled', new vscode.ThemeColor(RISK_COLOR[r.level]))
           : scan?.kind === 'failed'
@@ -340,6 +427,24 @@ export class ChangesView implements vscode.TreeDataProvider<Node> {
           md.appendText(`Couldn't rate the risk: ${scan.message}`);
         } else if (scan?.kind === 'skipped') {
           md.appendMarkdown('\n\nNothing to rate: the commit has no changes PR This can explain.');
+        }
+        if (lg) {
+          if (lg.cosmetic) md.appendMarkdown('\n\n**Logic:** cosmetic only (layout or comments)');
+          else if (changes.length) {
+            md.appendMarkdown('\n\n**Logic changes**');
+            for (const ch of changes.slice(0, 10)) {
+              md.appendMarkdown('\n- ');
+              md.appendText(`${ch.name} (${ch.change})`);
+            }
+            if (changes.length > 10) md.appendText(`\n…and ${changes.length - 10} more`);
+          } else md.appendMarkdown('\n\n**Logic:** no rule changed in the files described');
+          if (!lg.complete) {
+            md.appendMarkdown('\n\n');
+            md.appendText(`${lg.undescribed} file${lg.undescribed === 1 ? '' : 's'} couldn't be described (another language, a language turned off, excluded, or too large).`);
+          }
+        } else if (n.logicScan?.kind === 'failed') {
+          md.appendMarkdown('\n\n$(warning) ');
+          md.appendText(`Couldn't read the logic: ${n.logicScan.message}`);
         }
         md.appendMarkdown(n.cached ? '\n\n$(sparkle) Explanation cached — click to open instantly' : '\n\n$(telescope) Click to explain');
         t.tooltip = md;

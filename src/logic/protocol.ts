@@ -55,6 +55,37 @@ export interface LdCallEdge {
   resolution: { status: string; via?: string; target?: LdRuleRef; targets?: LdRuleRef[] };
 }
 
+type LdChange = 'added' | 'removed' | 'modified' | 'reformatted';
+
+/** LogicDistillery's commit logic summary, `commit-logic/1` (its docs/COMMIT_LOGIC.md), from v0.1.7. */
+export interface LdCommitLogic {
+  schema: 'commit-logic/1';
+  distiller_version: string;
+  files: {
+    path: string;
+    old_path?: string | null;
+    language: string;
+    rules: { rule_key: string; qualified_name: string; change: LdChange }[];
+    fields?: { qualified_name: string; change: LdChange }[];
+    outside_rules: number;
+    data_changed?: boolean;
+  }[];
+  moved: { rule_key: string; qualified_name: string; from: string; to: string; change: 'unchanged' | 'modified' }[];
+  cosmetic: boolean;
+  complete: boolean;
+  undescribed: string[];
+}
+
+/** One file of a `commit_changes` request: RuleIR as JSON text, absent for a side the file didn't exist on. */
+export interface LdCommitFile {
+  path: string;
+  old_path?: string;
+  language: LogicLanguage;
+  before?: string;
+  after?: string;
+  hunks: LdHunk[];
+}
+
 export type WorkerRequest =
   /** Compile a language's module. `loader` is the verified source of `distiller.mjs`, `wasm` the verified module. */
   | { id: number; op: 'load'; language: LogicLanguage; loader: string; wasm: Uint8Array }
@@ -63,7 +94,9 @@ export type WorkerRequest =
   /** Compare two RuleIR documents (JSON text; absent for a side the file did not exist on). */
   | { id: number; op: 'changedRules'; language: LogicLanguage; before?: string; after?: string; hunks: LdHunk[] }
   /** Calls that resolve to the rule `name`, across `documents` (RuleIR as JSON text, each with the path it is at now). */
-  | { id: number; op: 'callers'; language: LogicLanguage; documents: { path: string; ir: string }[]; name: string };
+  | { id: number; op: 'callers'; language: LogicLanguage; documents: { path: string; ir: string }[]; name: string }
+  /** A commit's logic summary from every changed file at once; answers with the summary only. Any loaded module can. */
+  | { id: number; op: 'commitChanges'; language: LogicLanguage; files: LdCommitFile[]; undescribed: string[] };
 
 export type WorkerResponse =
   | { id: number; ok: true; result: unknown }

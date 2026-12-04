@@ -78,7 +78,7 @@ overview cache's 30-day pruning.
 ### Which commits are candidates
 
 - With a risk filter set, the list shows the **scan window**: the n newest (or oldest) commits that match the rest of
-  the filter. `prThis.riskScan.count` (default 50, 1–500) is n; `prThis.riskScan.order` (`newest` or `oldest`) picks the
+  the filter. `prThis.scan.count` (default 50, 1–500; `prThis.riskScan.count` before 1.2) is n; `prThis.scan.order` (`newest` or `oldest`) picks the
   end of history to start from.
 - `listCommits` gains an `order` option. For `oldest` it counts the matches (`git rev-list --count` with the same
   filter arguments) and skips to the last n; for filters that need a file scan, it walks history oldest-first
@@ -149,8 +149,8 @@ rated it. Unrated commits keep today's icons (sparkle when an explanation is cac
 
 | Setting | Default | Scope | Description |
 | --- | --- | --- | --- |
-| `prThis.riskScan.count` | `50` | Window | How many commits a risk filter rates: the newest or oldest that match the rest of the filter (1–500). |
-| `prThis.riskScan.order` | `newest` | Window | Rate the `newest` or the `oldest` matching commits. |
+| `prThis.scan.count` | `50` | Window | How many commits a risk filter rates: the newest or oldest that match the rest of the filter (1–500). |
+| `prThis.scan.order` | `newest` | Window | Rate the `newest` or the `oldest` matching commits. |
 
 Whether the scan may spend cloud calls stays with `prThis.backgroundPrewarm` (machine scope) plus the prompt above, so
 a repository's settings can't make it spend.

@@ -1,7 +1,7 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { Analyzer } from './ai/analyzer';
-import { configureProvider, decisionEngineConfig, prewarmContext, runContext, settings, shouldPrewarm, type RunContext } from './ai/config';
+import { configureProvider, decisionEngineConfig, migrateScanSettings, prewarmContext, runContext, settings, shouldPrewarm, type RunContext } from './ai/config';
 import { RelevanceScorer } from './ai/relevance';
 import { BackgroundQueue, prewarmSessionFiles } from './ai/prewarm';
 import { StaticAnalysis } from './staticAnalysis';
@@ -17,6 +17,8 @@ import type { ChangeSession, CommitInfo, Overview } from './shared/types';
 import { modelLabel, modelSignature, RISK_LEVELS, RiskIndex, type RiskLevel } from './risk/index';
 import { RiskScanner } from './risk/scan';
 import { cosmeticOnly } from './risk/cosmetic';
+import { buildCommitLogic, LogicIndex, logicScope } from './logic/history';
+import { LogicScanner } from './logic/historyScan';
 
 let lastRoot: string | undefined;
 
@@ -49,6 +51,7 @@ export function activate(ctx: vscode.ExtensionContext): PrThisApi {
   ctx.subscriptions.push(analysis, logicDistillery);
   removeOldMetricsStorage(ctx);
   void migrateLanguageSettings();
+  void migrateScanSettings();
   const log = vscode.window.createOutputChannel('PR This', { log: true });
   ctx.subscriptions.push(log);
   const relevance = new RelevanceScorer(decisionEngineConfig, (level, message) => log[level](message));
@@ -148,6 +151,31 @@ export function activate(ctx: vscode.ExtensionContext): PrThisApi {
   const commitMessages = new CommitMessages(ctx.secrets, analyzer, bg, () => view.refresh());
 
   const riskIndex = new RiskIndex(vscode.Uri.joinPath(ctx.globalStorageUri, 'risk', 'index.json').fsPath);
+
+  // Commit logic summaries for the logic filters: local and free, so the scan never asks first.
+  const logicIndex = new LogicIndex(vscode.Uri.joinPath(ctx.globalStorageUri, 'logic-history', 'index.json').fsPath);
+  const logicSource = logicDistillery.source;
+  const currentScope = () => logicScope(enabledLanguages(), settings().exclude);
+  const indexedLogic = (root: string, sha: string) => logicIndex.get(root, sha, logicSource.version, currentScope());
+  let logicProgressShown = false;
+  const logicScanner: LogicScanner = new LogicScanner({
+    queue: bg,
+    get: indexedLogic,
+    build: async (root, sha, signal) => {
+      const scope = currentScope();
+      const summary = await buildCommitLogic(logicSource, root, sha, { enabled: enabledLanguages(), exclude: settings().exclude, signal });
+      if (!signal.aborted) logicIndex.record(root, sha, logicSource.version, scope, summary);
+    },
+    onChange: () => {
+      if (logicScanner.progress().scanning && !logicProgressShown) {
+        logicProgressShown = true;
+        void vscode.window
+          .withProgress({ location: { viewId: 'prThis.changes' } }, () => logicScanner.idle())
+          .then(() => (logicProgressShown = false));
+      }
+      view.refresh();
+    },
+  });
   let scanProgressShown = false;
   const riskScanner: RiskScanner<RunContext> = new RiskScanner<RunContext>({
     queue: bg,
@@ -162,7 +190,11 @@ export function activate(ctx: vscode.ExtensionContext): PrThisApi {
     allowed: (c) => shouldPrewarm(c.settings.backgroundPrewarm, c.cfg),
     session: (root, sha) => commitSession(root, sha, settings().exclude, settings().sendSecretFiles, { images: false }),
     analyzer,
-    cosmetic: (s, signal) => cosmeticOnly(logicDistillery.logic, s, enabledLanguages(), signal),
+    cosmetic: (s, signal) => {
+      // A commit already summarized for a logic filter needs no second look.
+      const known = s.scope.kind === 'commit' ? indexedLogic(s.repoRoot, s.scope.sha) : undefined;
+      return known ? Promise.resolve(known.cosmetic && known.complete) : cosmeticOnly(logicDistillery.logic, s, enabledLanguages(), signal);
+    },
     onChange: () => {
       const p = riskScanner.progress();
       void vscode.commands.executeCommand('setContext', 'prThis.riskScanning', p.scanning);
@@ -191,20 +223,33 @@ export function activate(ctx: vscode.ExtensionContext): PrThisApi {
           if (riskScanner.active) riskScanner.stop();
           return;
         }
-        riskScanner.sync(root, settings().riskScanOrder === 'oldest' ? [...commits].reverse() : commits);
+        riskScanner.sync(root, settings().scanOrder === 'oldest' ? [...commits].reverse() : commits);
       },
       summary: (matches) => {
         // Only called while listing commits, after `treeView` below exists.
-        treeView.badge = matches ? { value: matches, tooltip: `${matches} commit${matches === 1 ? '' : 's'} match the risk filter` } : undefined;
+        treeView.badge = matches ? { value: matches, tooltip: `${matches} commit${matches === 1 ? '' : 's'} match the filter` } : undefined;
+      },
+    },
+    {
+      get: indexedLogic,
+      state: (sha) => logicScanner.state(sha),
+      progress: () => logicScanner.progress(),
+      window: (root, commits) => {
+        if (!commits) {
+          if (logicScanner.active) logicScanner.stop();
+          return;
+        }
+        logicScanner.sync(root, settings().scanOrder === 'oldest' ? [...commits].reverse() : commits);
       },
     },
   );
   const treeView = vscode.window.createTreeView('prThis.changes', { treeDataProvider: view });
   void riskIndex.load().then(refreshModel);
+  void logicIndex.load().then(() => view.refresh());
   ctx.subscriptions.push(
     treeView,
     commitMessages,
-    { dispose: () => { clearTimeout(headTimer); bg.dispose(); void riskIndex.flush(); } },
+    { dispose: () => { clearTimeout(headTimer); bg.dispose(); void riskIndex.flush(); void logicIndex.flush(); } },
   );
 
   /**
@@ -219,14 +264,14 @@ export function activate(ctx: vscode.ExtensionContext): PrThisApi {
       return false;
     }
     if (shouldPrewarm(rc.settings.backgroundPrewarm, rc.cfg) || riskScanner.approved(rc.cfg)) return true;
-    const n = rc.settings.riskScanCount;
+    const n = rc.settings.scanCount;
     const scan = 'Rate Commits';
     const pick = await vscode.window.showInformationMessage(
       `Rate the risk of up to ${n} commits with ${modelLabel(modelSignature(rc.cfg))}?`,
       {
         modal: true,
         detail:
-          `Commits already explained are free. Each other commit is one AI request to your provider, run in the background (prThis.riskScan.count is ${n}). ` +
+          `Commits already explained are free. Each other commit is one AI request to your provider, run in the background (prThis.scan.count is ${n}). ` +
           'Without rating, the filter uses only ratings PR This already has.',
       },
       scan,
@@ -244,6 +289,18 @@ export function activate(ctx: vscode.ExtensionContext): PrThisApi {
     await vscode.commands.executeCommand('setContext', 'prThis.riskFiltered', hasRiskFilter(view.filter));
     treeView.description = view.filtered ? describeFilter(view.filter) : undefined;
     await vscode.commands.executeCommand('setContext', 'prThis.commitsFiltered', view.filtered);
+  };
+
+  /** Logic filters read only the languages turned on: with none, say so instead of scanning for nothing. */
+  const logicFilterReady = async (): Promise<boolean> => {
+    if (enabledLanguages().size) return true;
+    const open = 'Open Settings';
+    const pick = await vscode.window.showInformationMessage(
+      'PR This: logic filters use LogicDistillery, which has no language turned on. Turn on the languages to read in prThis.logicDistillery.languages.',
+      open,
+    );
+    if (pick === open) await vscode.commands.executeCommand('workbench.action.openSettings', 'prThis.logicDistillery.languages');
+    return false;
   };
 
   /** Let the user set or change what the commit list is filtered by. */
@@ -281,12 +338,24 @@ export function activate(ctx: vscode.ExtensionContext): PrThisApi {
       },
       { label: '$(warning) Risk at least…', description: current.minRisk ? riskLabel(current.minRisk) : '', field: 'minRisk' },
       { label: '$(shield) Risk at most…', description: current.maxRisk ? riskLabel(undefined, current.maxRisk) : '', field: 'maxRisk' },
+      { label: '$(symbol-method) Rule changed…', description: current.rule ?? '', field: 'rule' },
+      {
+        label: current.hideCosmetic ? '$(eye) Show cosmetic-only commits' : '$(eye-closed) Hide cosmetic-only commits',
+        description: current.hideCosmetic ? 'hidden now' : '',
+        field: 'hideCosmetic',
+      },
     ];
     if (view.filtered) items.push({ label: '$(clear-all) Clear filter', clear: true });
     const pick = await vscode.window.showQuickPick(items, { title: 'Filter commits', placeHolder: 'Narrow commits by…' });
     if (!pick) return;
     if (pick.clear) return applyCommitFilter({});
     const field = pick.field!;
+    if (field === 'hideCosmetic') {
+      if (!current.hideCosmetic && !(await logicFilterReady())) return;
+      await applyCommitFilter({ ...current, hideCosmetic: !current.hideCosmetic });
+      return;
+    }
+    if (field === 'rule' && !(await logicFilterReady())) return;
     if (field === 'minRisk' || field === 'maxRisk') {
       const isMin = field === 'minRisk';
       const other = isMin ? current.maxRisk : current.minRisk;
@@ -302,7 +371,7 @@ export function activate(ctx: vscode.ExtensionContext): PrThisApi {
       const s = settings();
       const choice = await vscode.window.showQuickPick(levels, {
         title: isMin ? 'Risk at least' : 'Risk at most',
-        placeHolder: `Rates the ${s.riskScanOrder} ${s.riskScanCount} commits matching the rest of the filter in the background`,
+        placeHolder: `Rates the ${s.scanOrder} ${s.scanCount} commits matching the rest of the filter in the background`,
       });
       if (!choice) return;
       await applyCommitFilter({ ...current, [field]: choice.level });
@@ -333,7 +402,13 @@ export function activate(ctx: vscode.ExtensionContext): PrThisApi {
       await applyCommitFilter({ ...current, [field]: trimmed ? Number(trimmed) : undefined });
       return;
     }
-    const prompts: Record<'message' | 'author' | 'since' | 'until' | 'path' | 'excludePath', { title: string; prompt: string; placeHolder: string }> = {
+    const prompts: Record<'message' | 'author' | 'since' | 'until' | 'path' | 'excludePath' | 'rule', { title: string; prompt: string; placeHolder: string }> = {
+      rule: {
+        title: 'Rule changed',
+        prompt:
+          `A rule or field whose logic the commit changed: a glob (*Fee*) or part of its qualified name (Fees.lateFee). LogicDistillery reads the ${settings().scanOrder} ${settings().scanCount} matching commits locally. Leave empty to stop filtering by rule.`,
+        placeHolder: 'e.g. *Fee*, Fees.lateFee',
+      },
       message: {
         title: 'Commit message contains',
         prompt: 'Case-insensitive, matched literally. Leave empty to stop filtering by message.',
@@ -575,6 +650,8 @@ export function activate(ctx: vscode.ExtensionContext): PrThisApi {
       probedCommits.clear();
       await riskIndex.clear();
       riskScanner.reset();
+      await logicIndex.clear();
+      logicScanner.reset();
       await analyzer.clearCache();
       commitMessages.reset();
       vscode.window.showInformationMessage('PR This: explanation cache cleared.');
@@ -586,6 +663,7 @@ export function activate(ctx: vscode.ExtensionContext): PrThisApi {
         probedCommits.clear();
         LensPanel.broadcastProvider(ctx.secrets);
         riskScanner.reset();
+        logicScanner.reset();
         void refreshModel();
       }
       if (['prThis.logicDistillery', 'prThis.metrics', 'prThis.logic'].some((k) => e.affectsConfiguration(k))) {

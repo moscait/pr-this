@@ -300,6 +300,23 @@ export interface CommitFilter {
   minRisk?: 'low' | 'medium' | 'high';
   /** Highest AI risk rating to show (inclusive). Applied by the Changes view after git, never by git. */
   maxRisk?: 'low' | 'medium' | 'high';
+  /**
+   * A rule whose logic the commit changed, by qualified name: a glob (`*Fee*`) or a case-insensitive substring
+   * (`Fees.lateFee`). Applied by the Changes view from LogicDistillery's commit summaries, never by git.
+   */
+  rule?: string;
+  /** Leave out commits LogicDistillery found to be cosmetic only. Applied by the Changes view, never by git. */
+  hideCosmetic?: boolean;
+}
+
+/** True when the filter needs LogicDistillery's commit summaries. */
+export function hasLogicFilter(filter?: CommitFilter): boolean {
+  return !!(filter?.rule?.trim() || filter?.hideCosmetic);
+}
+
+/** True when the filter is applied after git, from summaries or ratings made in the background. */
+export function hasScanFilter(filter?: CommitFilter): boolean {
+  return hasRiskFilter(filter) || hasLogicFilter(filter);
 }
 
 /** True when the filter bounds the AI risk rating. */
@@ -422,7 +439,7 @@ export function hasCommitFilter(filter?: CommitFilter): boolean {
     validFileBound(filter.maxFiles) !== undefined ||
     validFileBound(filter.minLines) !== undefined ||
     validFileBound(filter.maxLines) !== undefined ||
-    hasRiskFilter(filter)
+    hasScanFilter(filter)
   );
 }
 
@@ -806,4 +823,44 @@ export async function workingSession(
     tooLarge,
     options,
   );
+}
+
+/** The commit-logic/1 contract's diff: plumbing, so the user's diff settings (`diff.algorithm` and the like) never apply. */
+function diffTreeArgs(parent: string, sha: string): string[] {
+  return ['diff-tree', '-r', '-M', '-p', '-U3', '--no-commit-id', '--no-ext-diff', '--no-textconv', '--no-color', parent, sha];
+}
+
+/**
+ * A commit's changed files as LogicDistillery's commit logic summary reads them: compared with the first parent (the
+ * empty tree for a root commit) by `git diff-tree -r -M`, with three lines of context. Over `maxFiles`, only the paths
+ * are listed (`files` is undefined), since such a commit is summarized without distilling. `special` holds the paths
+ * that are a symlink or a submodule on either side, which are never distilled.
+ */
+export async function commitLogicFiles(
+  root: string,
+  sha: string,
+  exclude: string[],
+  maxFiles: number,
+): Promise<{ parent: string; sha: string; files?: DiffFile[]; paths: string[]; special: Set<string> }> {
+  const full = await resolve(root, sha);
+  if (!full) throw new Error(`Unknown commit: ${sha}`);
+  const parent = (await resolve(root, `${full}^`)) ?? EMPTY_TREE;
+  const raw = (await git(root, ['diff-tree', '-r', '-M', '-z', '--no-commit-id', parent, full])).split('\0');
+  const paths: string[] = [];
+  const special = new Set<string>();
+  for (let i = 0; i < raw.length; i++) {
+    const m = /^:(\d+) (\d+) \S+ \S+ ([A-Z])\d*$/.exec(raw[i]);
+    if (!m) continue;
+    const renamed = m[3] === 'R' || m[3] === 'C';
+    const p = raw[renamed ? i + 2 : i + 1];
+    i += renamed ? 2 : 1;
+    if (!p) continue;
+    paths.push(p);
+    if ([m[1], m[2]].some((mode) => mode === '120000' || mode === '160000')) special.add(p);
+  }
+  if (paths.length > maxFiles) return { parent, sha: full, paths, special };
+  const files = parseDiff(await git(root, diffTreeArgs(parent, full)));
+  await populateUtf16Diffs(root, parent, full, files, exclude, false);
+  markExcluded(files, exclude);
+  return { parent, sha: full, files, paths, special };
 }
