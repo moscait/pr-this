@@ -6,7 +6,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { logicFacts } from '../ai/prompts';
 import { commitSession, workingSession } from '../core/git';
-import { callName, filesMentioning, toCallers } from '../logic/callers';
+import { callName, filesDeclaring, filesMentioning, toCallers, typeNames } from '../logic/callers';
 import { WorkerDistiller } from '../logic/client';
 import { LogicModuleStore } from '../logic/modules';
 import { RuleIrCache, RuleIrSource } from '../logic/ruleIr';
@@ -242,4 +242,46 @@ test('prompt facts: "none found" names where LogicDistillery looked, and long li
   const facts = logicFacts(file({ side: 'after', callers: many, searched: 200, mentioned: 640 }), 10_000)!;
   assert.match(facts, /C9\.go \(src\/C9\.java:10\), and 4 more; searched 200 of 640 files that mention its name/);
   assert.doesNotMatch(facts, /C10\.go/);
+});
+
+test('callers (Java): a call inherited through a class whose file never names the rule is found', async () => {
+  const r = repo();
+  try {
+    r.write('p/Base.java', 'package p;\npublic class Base {\n  public int fee(int x) {\n    return x * 2;\n  }\n}\n');
+    r.write('p/Mid.java', 'package p;\npublic class Mid extends Base {\n  public int extra() {\n    return 1;\n  }\n}\n');
+    r.write('p/Foo.java', 'package p;\npublic class Foo extends Mid {\n  int total(int x) {\n    return fee(x) + extra();\n  }\n}\n');
+    r.commit('init');
+    r.write('p/Base.java', 'package p;\npublic class Base {\n  public int fee(int x) {\n    return x * 3;\n  }\n}\n');
+    const sha = r.commit('raise fee');
+    const session = await commitSession(r.dir, sha, []);
+    const { rule } = await withCallers(session, ['java']);
+    const fee = rule('p/Base.java', 'Base.fee');
+    assert.deepEqual(callersOf(fee), ['Foo.total@p/Foo.java:3'], JSON.stringify(fee?.callers));
+    // Mid.java doesn't mention `fee`; it was searched because it declares Foo's supertype.
+    assert.equal(fee?.callers?.mentioned, 2);
+    assert.equal(fee?.callers?.related, 1);
+  } finally {
+    fs.rmSync(r.dir, { recursive: true, force: true });
+  }
+});
+
+test('typeNames and filesDeclaring: supertypes by simple name; only declarations match; names must be identifiers', async () => {
+  const ir = JSON.stringify({ types: { types: [{ name: 'Outer.Foo', supertypes: ['com.acme.Mid', 'IThing<T>', 'Sys::IBase'] }, { name: 'Bar' }] } });
+  assert.deepEqual(typeNames(ir), { declared: ['Foo', 'Bar'], supertypes: ['Mid', 'IThing', 'IBase'] });
+  assert.deepEqual(typeNames('not json'), { declared: [], supertypes: [] });
+
+  const r = repo();
+  try {
+    r.write('a/Mid.java', 'package a;\npublic abstract class Mid extends Base {}\n');
+    r.write('a/Uses.java', 'package a;\nclass Uses { Mid m; }\n');
+    r.write('b/IMid.cs', 'namespace B { public interface Mid {} }\n');
+    r.write('b/Other.cs', 'namespace B { class MidPoint {} }\n');
+    const sha = r.commit('c');
+    assert.deepEqual((await filesDeclaring(r.dir, sha, 'Mid', ['java', 'csharp'])).sort(), ['a/Mid.java', 'b/IMid.cs']);
+    assert.deepEqual(await filesDeclaring(r.dir, sha, 'Mid', ['tsql']), []);
+    assert.deepEqual(await filesDeclaring(r.dir, sha, 'Mid|Uses', ['java']), []);
+    assert.deepEqual(await filesDeclaring(r.dir, sha, '-e', ['java']), []);
+  } finally {
+    fs.rmSync(r.dir, { recursive: true, force: true });
+  }
 });

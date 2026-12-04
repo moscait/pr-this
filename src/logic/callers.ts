@@ -30,6 +30,17 @@ const PATTERNS: Partial<Record<LogicLanguage, string[]>> = {
 
 /** Most candidate files distilled for one side of a change. */
 export const MAX_CANDIDATE_FILES = 200;
+/** Most files added for one side of a change because they declare a supertype of a type already in the search. */
+export const MAX_SUPERTYPE_FILES = 100;
+/** How many levels of supertypes are followed. */
+const SUPERTYPE_ROUNDS = 4;
+
+/** Keywords that declare a type, per language whose RuleIR records supertypes. */
+const DECLARES: Partial<Record<LogicLanguage, string>> = {
+  java: 'class|interface|enum|record',
+  csharp: 'class|interface|struct|record',
+};
+const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const MAX_FILE_BYTES = 1024 * 1024;
 /**
  * Files in `languages` that contain `word` as a whole word: in the tree of `rev`, or the working tree (tracked and
@@ -45,6 +56,39 @@ export async function filesMentioning(root: string, rev: string | undefined, wor
     .split('\0')
     .filter(Boolean)
     .map((p) => (prefix && p.startsWith(prefix) ? p.slice(prefix.length) : p));
+}
+
+/**
+ * Files in `languages` that declare a type named `name`, in the tree of `rev` or the working tree. `name` must be a
+ * plain identifier, so it can be put in the pattern as is.
+ */
+export async function filesDeclaring(root: string, rev: string | undefined, name: string, languages: readonly LogicLanguage[]): Promise<string[]> {
+  const withKeywords = languages.filter((l) => DECLARES[l]);
+  const keywords = [...new Set(withKeywords.flatMap((l) => DECLARES[l]!.split('|')))].join('|');
+  const patterns = withKeywords.flatMap((l) => PATTERNS[l] ?? []);
+  if (!IDENTIFIER.test(name) || !keywords || !patterns.length) return [];
+  const re = `(^|[^A-Za-z0-9_$])(${keywords})[[:space:]]+${name}([^A-Za-z0-9_$]|$)`;
+  const args = ['grep', '-l', '-I', '-E', '-z', '-e', re, ...(rev ? [rev] : ['--untracked']), '--', ...patterns];
+  const out = await git(root, args, [1]); // 1: no match
+  const prefix = rev ? `${rev}:` : '';
+  return out
+    .split('\0')
+    .filter(Boolean)
+    .map((p) => (prefix && p.startsWith(prefix) ? p.slice(prefix.length) : p));
+}
+
+/** The types a RuleIR document declares and the supertypes they name, by simple name. */
+export function typeNames(ir: string): { declared: string[]; supertypes: string[] } {
+  const simple = (n: string) => n.replace(/<.*$/, '').split(/[.:]/).filter(Boolean).pop() ?? '';
+  try {
+    const types = (JSON.parse(ir) as { types?: { types?: { name?: unknown; supertypes?: unknown }[] } }).types?.types ?? [];
+    return {
+      declared: types.map((t) => (typeof t.name === 'string' ? simple(t.name) : '')).filter(Boolean),
+      supertypes: types.flatMap((t) => (Array.isArray(t.supertypes) ? t.supertypes : [])).filter((s): s is string => typeof s === 'string').map(simple).filter(Boolean),
+    };
+  } catch {
+    return { declared: [], supertypes: [] };
+  }
 }
 
 export interface CallersOptions {
@@ -122,9 +166,50 @@ export async function findCallers(session: ChangeSession, source: RuleIrSource, 
     const docs = await loadDocs(root, rev, kept, source, opts);
     if (opts.signal?.aborted) return;
 
+    // A call through an inherited method resolves only when the files declaring the caller's supertypes are in the
+    // set too, and those often don't mention the rule's name. Follow them, a few levels deep, within a budget.
+    const names = new Map<string, ReturnType<typeof typeNames>>();
+    const namesOf = (p: string) => {
+      if (!names.has(p)) names.set(p, typeNames(docs.get(p)!));
+      return names.get(p)!;
+    };
+    const declaring = new Map<string, Promise<string[]>>();
+    const tried = new Set<string>(kept);
+    let budget = MAX_SUPERTYPE_FILES;
+    const withSupertypes = async (j: Job, start: string[]): Promise<string[]> => {
+      const languages = (FAMILY[j.language] ?? [j.language]).filter((l) => opts.enabled.has(l) && DECLARES[l]);
+      const set = new Set(start);
+      if (!languages.length) return [...set];
+      const looked = new Set<string>();
+      for (let round = 0; round < SUPERTYPE_ROUNDS; round++) {
+        const declared = new Set([...set].flatMap((p) => namesOf(p).declared));
+        const wanted = [...new Set([...set].flatMap((p) => namesOf(p).supertypes))].filter((n) => !declared.has(n) && !looked.has(n));
+        if (!wanted.length) break;
+        const found: string[] = [];
+        for (const n of wanted) {
+          looked.add(n);
+          const key = `${n}\0${languages.join()}`;
+          if (!declaring.has(key)) declaring.set(key, filesDeclaring(root, rev, n, languages).catch(() => []));
+          for (const p of await declaring.get(key)!) if (allowed(p) && !set.has(p)) found.push(p);
+        }
+        const load = [...new Set(found)].filter((p) => !tried.has(p)).slice(0, budget);
+        budget -= load.length;
+        for (const p of load) tried.add(p);
+        for (const [p, ir] of await loadDocs(root, rev, load, source, opts)) docs.set(p, ir);
+        if (opts.signal?.aborted) return [...set];
+        const added = found.filter((p) => docs.has(p) && !set.has(p));
+        if (!added.length) break;
+        for (const p of added) set.add(p);
+      }
+      return [...set];
+    };
+
     for (const j of sideJobs) {
       const mentioned = mentions.get(j)!;
-      const documents = mentioned.filter((p) => docs.has(p)).map((p) => ({ path: p, ir: docs.get(p)! }));
+      const searched = mentioned.filter((p) => docs.has(p));
+      const paths = await withSupertypes(j, searched);
+      if (opts.signal?.aborted) return;
+      const documents = paths.map((p) => ({ path: p, ir: docs.get(p)! }));
       let callers: RuleCaller[] = [];
       if (documents.length) {
         try {
@@ -135,7 +220,8 @@ export async function findCallers(session: ChangeSession, source: RuleIrSource, 
           continue; // this rule stays without callers
         }
       }
-      j.rule.callers = { side, callers, searched: documents.length, mentioned: mentioned.length };
+      const related = documents.length - searched.length;
+      j.rule.callers = { side, callers, searched: searched.length, mentioned: mentioned.length, ...(related ? { related } : {}) };
       done.add(j.file);
     }
   }

@@ -102,9 +102,10 @@ function CallersRow({ rule }: { rule: ChangedRule }) {
   if (!c) return null;
   const word = callName(rule.name) ?? rule.name;
   const where =
-    c.searched < c.mentioned
+    (c.searched < c.mentioned
       ? `searched ${c.searched} of ${c.mentioned} files that mention ${word}`
-      : `in ${c.searched} ${c.searched === 1 ? 'file' : 'files'} that mention ${word}`;
+      : `in ${c.searched} ${c.searched === 1 ? 'file' : 'files'} that mention ${word}`) +
+    (c.related ? ` and ${c.related} that ${c.related === 1 ? 'declares a supertype' : 'declare supertypes'}` : '');
   const label = c.side === 'before' ? 'Called before this change by' : 'Called by';
   if (!c.callers.length) {
     return (
