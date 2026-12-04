@@ -57,7 +57,7 @@ export interface LdCallEdge {
 
 type LdChange = 'added' | 'removed' | 'modified' | 'reformatted';
 
-/** LogicDistillery's commit logic summary, `commit-logic/1` (its docs/COMMIT_LOGIC.md), from v0.1.7. */
+/** LogicDistillery's commit logic summary (its docs/COMMIT_LOGIC.md): `commit-logic/1` from v0.1.7, `/2` from v0.1.9. */
 export interface LdCommitLogic {
   /** `COMMIT_LOGIC_SCHEMA` for the pinned release. */
   schema: string;
@@ -66,7 +66,8 @@ export interface LdCommitLogic {
     path: string;
     old_path?: string | null;
     language: string;
-    rules: { rule_key: string; qualified_name: string; change: LdChange }[];
+    /** `previous_rule_key` (commit-logic/2): the rule's key before the commit, when it changed (a parameter-type change). */
+    rules: { rule_key: string; previous_rule_key?: string; qualified_name: string; change: LdChange }[];
     fields?: { qualified_name: string; change: LdChange }[];
     outside_rules: number;
     data_changed?: boolean;

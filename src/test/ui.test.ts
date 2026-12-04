@@ -11,6 +11,7 @@ import { ChangesView, describeFilter, type LogicSource, type RiskSource } from '
 import type { CommitFilter } from '../core/git';
 import { editCommitFilter } from '../filterPicker';
 import type { CommitLogic } from '../logic/history';
+import { COMMIT_LOGIC_SCHEMA } from '../logic/modules';
 import type { LogicScanProgress, LogicScanState } from '../logic/historyScan';
 import type { RiskRecord } from '../risk/index';
 import type { CommitInfo } from '../shared/types';
@@ -37,7 +38,7 @@ function repo(): { dir: string; sha: Record<string, string> } {
 }
 
 const logicOf = (over: Partial<CommitLogic> = {}): CommitLogic => ({
-  schema: 'commit-logic/1',
+  schema: COMMIT_LOGIC_SCHEMA,
   distiller_version: '1.7.0',
   files: [],
   moved: [],
