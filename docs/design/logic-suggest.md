@@ -8,7 +8,7 @@ the design and the code land in one PR.
 | Milestone | Status | Notes |
 | --- | --- | --- |
 | Design (this page) | Done | Decisions below |
-| Banner in the Change Lens | Built | `LogicSuggestBanner` in `webview-ui/src/components/Logic.tsx` |
+| Banner in the Change Lens | Released (1.1.0) | `LogicSuggestBanner` in `webview-ui/src/components/Logic.tsx` |
 
 ## Problem
 

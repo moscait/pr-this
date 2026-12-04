@@ -7,11 +7,11 @@ Started Dec 2, 2026. This file is the design of record for filtering the Changes
 | Milestone | Status | Notes |
 | --- | --- | --- |
 | Design doc (this page) | Done | |
-| Risk index (persistent, per model) | Built | `src/risk/index.ts` |
-| Background risk scan (newest or oldest n) | Built | `src/risk/scan.ts`, on the existing `BackgroundQueue` |
-| Risk filter in the filter picker | Built | `minRisk` / `maxRisk` on `CommitFilter` |
-| Changes view: risk icons, groups, progress, badge | Built | |
-| Cosmetic-only commits rated low without AI | Built | `src/risk/cosmetic.ts`. Checked before the cost gate when no overview is cached; recorded with the `LogicDistillery` signature, which is never stale. |
+| Risk index (persistent, per model) | Released (1.0.0) | `src/risk/index.ts` |
+| Background risk scan (newest or oldest n) | Released (1.0.0) | `src/risk/scan.ts`, on the existing `BackgroundQueue` |
+| Risk filter in the filter picker | Released (1.0.0) | `minRisk` / `maxRisk` on `CommitFilter` |
+| Changes view: risk icons, groups, progress, badge | Released (1.0.0) | |
+| Cosmetic-only commits rated low without AI | Released (1.0.0) | `src/risk/cosmetic.ts`. Checked before the cost gate when no overview is cached; recorded with the `LogicDistillery` signature, which is never stale. |
 
 Built and unit-tested (12 tests); not yet tried in a VS Code window. Ships with the next PR This release, which is on hold until the LogicDistillery design's items are done.
 
