@@ -6,7 +6,7 @@ import * as path from 'path';
 import { commitLogicFiles, type CommitFilter } from '../core/git';
 import { sessionSides, type Side } from '../core/sides';
 import type { DiffFile, LogicLanguage } from '../shared/types';
-import { LogicModuleError, logicLanguageOf } from './modules';
+import { COMMIT_LOGIC_SCHEMA, LogicModuleError, logicLanguageOf } from './modules';
 import type { LdCommitFile, LdCommitLogic } from './protocol';
 import type { RuleIrSource } from './ruleIr';
 import { logicApplies, MAX_DISTILL_BYTES } from './session';
@@ -44,7 +44,7 @@ export function logicScope(enabled: ReadonlySet<LogicLanguage>, exclude: readonl
 
 function summaryOf(version: string, undescribed: string[], files: LdCommitLogic['files'] = []): LdCommitLogic {
   const complete = undescribed.length === 0;
-  return { schema: 'commit-logic/1', distiller_version: version, files, moved: [], cosmetic: complete && !files.length, complete, undescribed: [...undescribed].sort() };
+  return { schema: COMMIT_LOGIC_SCHEMA, distiller_version: version, files, moved: [], cosmetic: complete && !files.length, complete, undescribed: [...undescribed].sort() };
 }
 
 const compact = (s: LdCommitLogic): CommitLogic => ({ ...s, undescribed: s.undescribed.length });
@@ -150,7 +150,7 @@ const FILE_VERSION = 1;
 
 /**
  * Commit logic summaries by repository and commit, persisted as one JSON file like the risk index. Summaries hold rule
- * names and change kinds only, no code. Rebuildable: a summary from another distiller version or scope is ignored.
+ * names and change kinds only, no code. Rebuildable: a summary from another distiller version, schema or scope is ignored.
  */
 export class LogicIndex {
   private records = new Map<string, LogicRecord>();
@@ -174,7 +174,7 @@ export class LogicIndex {
         const raw = JSON.parse(await fs.readFile(this.file, 'utf8')) as { version?: number; records?: Record<string, LogicRecord> };
         if (raw.version !== FILE_VERSION || !raw.records) return;
         for (const [k, r] of Object.entries(raw.records)) {
-          if (r && typeof r.distiller === 'string' && typeof r.scope === 'string' && r.summary?.schema === 'commit-logic/1' && Array.isArray(r.summary.files)) {
+          if (r && typeof r.distiller === 'string' && typeof r.scope === 'string' && r.summary?.schema === COMMIT_LOGIC_SCHEMA && Array.isArray(r.summary.files)) {
             this.records.set(k, r);
           }
         }
@@ -188,7 +188,7 @@ export class LogicIndex {
   /** The commit's summary, when one was built by this distiller version under these settings. */
   get(root: string, sha: string, distiller: string, scope: string): CommitLogic | undefined {
     const r = this.records.get(LogicIndex.key(root, sha));
-    return r && r.distiller === distiller && r.scope === scope ? r.summary : undefined;
+    return r && r.distiller === distiller && r.scope === scope && r.summary.schema === COMMIT_LOGIC_SCHEMA ? r.summary : undefined;
   }
 
   get size(): number {

@@ -199,12 +199,14 @@ test('logic index: kept per distiller version and settings, persisted', async ()
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'pr-this-logic-index-')), 'index.json');
   const scope = logicScope(on('python', 'java'), ['b', 'a']);
   assert.equal(scope, logicScope(on('java', 'python'), ['a', 'b']), 'order does not matter');
-  const index = new LogicIndex(file, 2, 1);
+  const index = new LogicIndex(file, 3, 1);
   await index.load();
   index.record('/r', 'a', '1.7.0', scope, summary());
   assert.ok(index.get('/r', 'a', '1.7.0', scope));
   assert.equal(index.get('/r', 'a', '1.8.0', scope), undefined, 'another distiller version');
   assert.equal(index.get('/r', 'a', '1.7.0', logicScope(on('python'), [])), undefined, 'other settings');
+  index.record('/r', 'old', '1.7.0', scope, summary({ schema: 'commit-logic/0' }));
+  assert.equal(index.get('/r', 'old', '1.7.0', scope), undefined, 'another schema, same distiller version');
   index.record('/r', 'b', '1.7.0', scope, summary());
   index.record('/r', 'c', '1.7.0', scope, summary());
   assert.equal(index.get('/r', 'a', '1.7.0', scope), undefined, 'the oldest is dropped');

@@ -59,7 +59,8 @@ type LdChange = 'added' | 'removed' | 'modified' | 'reformatted';
 
 /** LogicDistillery's commit logic summary, `commit-logic/1` (its docs/COMMIT_LOGIC.md), from v0.1.7. */
 export interface LdCommitLogic {
-  schema: 'commit-logic/1';
+  /** `COMMIT_LOGIC_SCHEMA` for the pinned release. */
+  schema: string;
   distiller_version: string;
   files: {
     path: string;

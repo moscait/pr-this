@@ -10,6 +10,11 @@ import type { LogicLanguage } from '../shared/types';
 export const LOGIC_RELEASE = '0.1.7';
 /** What the release's modules report as `default_distiller_version`; results are cached per distiller version. */
 export const DISTILLER_VERSION = '1.7.0';
+/**
+ * The commit logic summary schema the pinned release answers `commit_changes` with. Stored summaries of any other
+ * schema are rebuilt: a schema can change while the distiller version stays the same.
+ */
+export const COMMIT_LOGIC_SCHEMA = 'commit-logic/1';
 /** The module ABI the loader and modules speak. */
 export const LOGIC_ABI = 2;
 
