@@ -12,10 +12,10 @@ logic over git history**. It says what each project builds, what they share, and
 | `rule_key` in RuleIR | LogicDistillery | Released (v0.1.6) | Stable rule identity, including overloads; a RuleIR schema bump |
 | Shared contract: commit logic summary | LogicDistillery | Released (v0.1.7) | `commit-logic/1`, with a JSON Schema (LogicDistillery's `docs/COMMIT_LOGIC.md`); see [Shared contract](#shared-contract) |
 | `commit_changes` query (moved rules, summary) | LogicDistillery | Released (v0.1.7) | Ask 1; PR This pins v0.1.7 in 1.1.0 |
-| Logic index per commit | PR This | Not started | Like the risk index; local and free |
-| Commit filter: rule changed, hide cosmetic-only | PR This | Not started | Reuses the risk filter's scan window |
+| Logic index per commit | PR This | Done (unreleased) | `src/logic/history.ts`; hunks from `git diff-tree -p -U3` per LogicDistillery's clarification |
+| Commit filter: rule changed, hide cosmetic-only | PR This | Done (unreleased) | Reuses the risk filter's scan window; `prThis.scan.*` settings |
 | Rule history (from a rule card, or at the cursor) | PR This | Not started | |
-| Store per project and commit; CLI and MCP history queries | LogicDistillery | Not started | P4, for LogicDistillery's own users |
+| Store per project and commit; CLI and MCP history queries | LogicDistillery | In progress (LogicDistillery #29) | P4, for LogicDistillery's own users; #29 also pins down hunks, the 300-file cap and undescribed files |
 
 ## Summary
 
@@ -179,6 +179,21 @@ Building a summary for a commit:
 
 Only languages turned on in `prThis.logicDistillery.languages` are described; other files make the summary incomplete.
 Excluded and secret files are never read.
+
+**As built (Dec 4, 2026).**
+
+- Hunks come from `git diff-tree -r -M -p -U3 --no-ext-diff --no-textconv --no-color <first parent> <commit>`, as
+  LogicDistillery's #29 specifies, rather than from the Change Lens's porcelain `git diff`, so `diff.algorithm` and
+  similar user settings can't change a summary.
+- Over 300 files: every path is undescribed and nothing is distilled, as in LogicDistillery's CLI.
+- Undescribed: no language turned on, excluded or secret-like, a symlink or submodule on either side, over 1 MB, not
+  text, or failing to parse. A module that can't be downloaded or loaded fails the commit instead, so it is retried
+  rather than recorded as incomplete.
+- A summary is kept with the distiller version and the settings it depends on (the languages turned on and
+  `prThis.excludeFromAI`); one built under other settings is ignored. The index stores the count of undescribed files,
+  not their paths.
+- A summary with no file to describe (an empty commit, or every file undescribed) is built locally in the same shape,
+  without loading a module.
 
 ### Commit filter: logic
 

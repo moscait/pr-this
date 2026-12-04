@@ -4,7 +4,7 @@
 import { Worker } from 'worker_threads';
 import type { LogicLanguage } from '../shared/types';
 import { DISTILLER_VERSION, LOGIC_ABI, LogicError, LogicModuleError, type LogicModuleStore } from './modules';
-import type { LdCallEdge, LdChangedRules, LdHunk, LoadResult, WorkerRequest, WorkerResponse } from './protocol';
+import type { LdCallEdge, LdChangedRules, LdCommitFile, LdCommitLogic, LdHunk, LoadResult, WorkerRequest, WorkerResponse } from './protocol';
 
 /** What the session pass needs from LogicDistillery; tests swap in a fake. */
 export interface LogicDistiller {
@@ -17,6 +17,8 @@ export interface LogicDistiller {
   changedRules(language: LogicLanguage, before: string | undefined, after: string | undefined, hunks: LdHunk[], signal?: AbortSignal): Promise<LdChangedRules>;
   /** Calls that resolve to the rule `name` across `documents`. */
   callers(language: LogicLanguage, documents: { path: string; ir: string }[], name: string, signal?: AbortSignal): Promise<LdCallEdge[]>;
+  /** A commit's logic summary, answered by `language`'s module (any module reads every language's RuleIR). */
+  commitChanges(language: LogicLanguage, files: LdCommitFile[], undescribed: string[], signal?: AbortSignal): Promise<LdCommitLogic>;
   dispose(): void;
 }
 
@@ -72,6 +74,13 @@ export class WorkerDistiller implements LogicDistiller {
   async callers(language: LogicLanguage, documents: { path: string; ir: string }[], name: string, signal?: AbortSignal): Promise<LdCallEdge[]> {
     await this.ensureModule(language);
     return (await this.request({ op: 'callers', language, documents, name }, this.timeoutMs, signal)) as LdCallEdge[];
+  }
+
+  async commitChanges(language: LogicLanguage, files: LdCommitFile[], undescribed: string[], signal?: AbortSignal): Promise<LdCommitLogic> {
+    await this.ensureModule(language);
+    const summary = (await this.request({ op: 'commitChanges', language, files, undescribed }, this.timeoutMs, signal)) as LdCommitLogic | undefined;
+    if (summary?.schema !== 'commit-logic/1') throw new LogicError('LogicDistillery returned no commit summary.');
+    return summary;
   }
 
   dispose(): void {

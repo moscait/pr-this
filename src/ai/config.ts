@@ -78,13 +78,52 @@ export function settings() {
     reasoningEffort: effortSetting(c.get<string>('reasoningEffort', 'medium')),
     backgroundPrewarm: prewarmSetting(c.get<string>('backgroundPrewarm', 'local')),
     commitMessages: commitMessagesSetting(c.get<string>('commitMessages', 'background')),
-    riskScanCount: riskScanCount(c.get<number>('riskScan.count', 50)),
-    riskScanOrder: c.get<string>('riskScan.order', 'newest') === 'oldest' ? ('oldest' as const) : ('newest' as const),
+    scanCount: scanCount(scanSetting<number>(c, 'count', 50)),
+    scanOrder: scanSetting<string>(c, 'order', 'newest') === 'oldest' ? ('oldest' as const) : ('newest' as const),
   };
 }
 
-/** How many commits a risk filter rates: a whole number from 1 to 500. */
-export function riskScanCount(v: unknown): number {
+/**
+ * `prThis.scan.<name>`, or the `prThis.riskScan.<name>` it replaced when only that is set (its value is moved over at
+ * startup, but the settings file may not be writable).
+ */
+function scanSetting<T>(c: vscode.WorkspaceConfiguration, name: string, fallback: T): T {
+  const set = (i?: { globalValue?: unknown; workspaceValue?: unknown; workspaceFolderValue?: unknown }) =>
+    !!i && (i.globalValue !== undefined || i.workspaceValue !== undefined || i.workspaceFolderValue !== undefined);
+  if (!set(c.inspect(`scan.${name}`)) && set(c.inspect(`riskScan.${name}`))) return c.get<T>(`riskScan.${name}`, fallback);
+  return c.get<T>(`scan.${name}`, fallback);
+}
+
+/** The settings `prThis.scan.*` replaced in 1.2.0. */
+export const OLD_SCAN_SETTINGS = ['count', 'order'] as const;
+
+/**
+ * Moves `prThis.riskScan.count` and `.order` to `prThis.scan.*`, in user and workspace settings, without overwriting a
+ * value already set under the new name.
+ */
+export async function migrateScanSettings(): Promise<void> {
+  const c = vscode.workspace.getConfiguration('prThis');
+  for (const name of OLD_SCAN_SETTINGS) {
+    const old = c.inspect<unknown>(`riskScan.${name}`);
+    const now = c.inspect<unknown>(`scan.${name}`);
+    const targets: [unknown, unknown, vscode.ConfigurationTarget][] = [
+      [old?.globalValue, now?.globalValue, vscode.ConfigurationTarget.Global],
+      [old?.workspaceValue, now?.workspaceValue, vscode.ConfigurationTarget.Workspace],
+    ];
+    for (const [value, current, target] of targets) {
+      if (value === undefined) continue;
+      try {
+        if (current === undefined) await c.update(`scan.${name}`, value, target);
+        await c.update(`riskScan.${name}`, undefined, target);
+      } catch {
+        /* not writable (or no workspace): settings() keeps reading the old name */
+      }
+    }
+  }
+}
+
+/** How many commits a risk or logic filter scans: a whole number from 1 to 500. */
+export function scanCount(v: unknown): number {
   return typeof v === 'number' && Number.isFinite(v) ? Math.min(500, Math.max(1, Math.floor(v))) : 50;
 }
 

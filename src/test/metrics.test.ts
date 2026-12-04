@@ -301,6 +301,7 @@ test('SessionMetrics: both sides of a commit, renames, additions, deletions, lan
       },
       changedRules: (...a) => distiller.changedRules(...a),
       callers: (...a) => distiller.callers(...a),
+      commitChanges: (...a) => distiller.commitChanges(...a),
       dispose: () => undefined,
     };
     const metrics = new SessionMetrics(new RuleIrSource(counting, new RuleIrCache(cacheDir)));

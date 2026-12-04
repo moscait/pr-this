@@ -72,7 +72,7 @@ export async function migrateLanguageSettings(): Promise<void> {
  * Logic facts and code metrics both come from LogicDistillery: one worker, one set of modules and one RuleIR cache,
  * in the extension's global storage and shared by every workspace. The worker starts on first use.
  */
-export function createLogicDistillery(ctx: vscode.ExtensionContext): { logic: SessionLogic; metrics: SessionMetrics; dispose: () => void } {
+export function createLogicDistillery(ctx: vscode.ExtensionContext): { logic: SessionLogic; metrics: SessionMetrics; source: RuleIrSource; dispose: () => void } {
   const distiller = new WorkerDistiller(
     vscode.Uri.joinPath(ctx.extensionUri, 'dist', 'logicWorker.js').fsPath,
     new LogicModuleStore(vscode.Uri.joinPath(ctx.globalStorageUri, 'logic-distillery').fsPath),
@@ -81,6 +81,7 @@ export function createLogicDistillery(ctx: vscode.ExtensionContext): { logic: Se
   return {
     logic: new SessionLogic(source),
     metrics: new SessionMetrics(source),
+    source,
     dispose: () => distiller.dispose(),
   };
 }

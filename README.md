@@ -197,11 +197,23 @@ After opening the extension:
 
 Every overview rates a change's risk as low, medium or high. **Filter Commits… → Risk at least… / Risk at most…** narrows the Changes view to commits in that range, together with any other filter.
 
-- **What gets rated.** PR This rates the newest 50 commits that match the rest of the filter, in the background. Change how many with `prThis.riskScan.count` (1–500) and which end of history with `prThis.riskScan.order` (`newest` or `oldest`).
+- **What gets rated.** PR This rates the newest 50 commits that match the rest of the filter, in the background. Change how many with `prThis.scan.count` (1–500) and which end of history with `prThis.scan.order` (`newest` or `oldest`). The [logic filters](#logic-filters) share this window.
 - **As ratings arrive.** Matching commits are listed by date, so new matches slot into place. Commits not rated yet wait under **Not scanned yet**, and rated commits outside the range under **Below the filter** (or **Above**). The filter row shows progress with **Pause** and **Resume**, and the view's badge counts the matches.
 - **Everywhere.** A rated commit shows its risk as a red, amber or green dot with the reasons in its tooltip, filtered or not. A hollow dot means a different model rated it.
 - **Cost.** Rating a commit that hasn't been explained yet is one overview request, the same as opening it. Commits already explained are free, and so is a commit that only reformats code or changes comments in languages turned on in `prThis.logicDistillery.languages`: LogicDistillery finds that on this machine and the commit is rated low without asking the model. With a local model the scan just runs; with a cloud provider PR This asks first, unless `prThis.backgroundPrewarm` is `always`. Interactive work always goes first.
 - Ratings are kept in `globalStorageUri/risk` and cleared with **PR This: Clear Explanation Cache**.
+
+## Logic filters
+
+With LogicDistillery turned on for a language (see [Logic changes](#logic-changes)), the commit filter can look at what each commit did to the code's logic, not just which files it touched:
+
+- **Filter Commits… → Rule changed…** keeps commits that added, removed or changed the logic of a matching rule or field. Type a glob (`*Fee*`) or part of a qualified name (`Fees.lateFee`), case-insensitive. Reformatting doesn't count, and neither does a rule moved to another file unchanged; one moved *and* changed does.
+- **Filter Commits… → Hide cosmetic-only commits** leaves out commits that only reformat code or change comments.
+
+Both combine with every other filter, including the risk filter, and scan the same window (`prThis.scan.count` and `prThis.scan.order`). The work is local and free, so it starts without asking: LogicDistillery reads each commit in the background, against its first parent, and commits move out of **Not scanned yet** as it goes. Each commit's tooltip lists the rules it changed.
+
+- **What can be read.** Files in a language turned on, up to 1 MB per version. Excluded and secret-like files are never read, and commits changing more than 300 files are not read at all. A commit with a file that couldn't be read is never called cosmetic-only, and its tooltip says how many files were left out.
+- Summaries hold rule names and change kinds only, no code. They are kept in `globalStorageUri/logic-history` and cleared with **PR This: Clear Explanation Cache**.
 
 ## Static analysis
 
@@ -293,8 +305,8 @@ When a change has files in a supported language that is off, the Change Lens off
 | `prThis.sendSecretFiles` | `false` | User (`machine`) | Send diffs of secret-like files (`.env`, private keys, credentials, …) to the AI. Can only be set in user settings. |
 | `prThis.explanationLanguage` | `"English"` | Workspace | Language the AI should write explanations in. |
 | `prThis.commitCount` | `50` | Workspace | Number of recent commits to list in the sidebar. |
-| `prThis.riskScan.count` | `50` | Workspace | How many commits a [risk filter](#risk-filter) rates in the background (1–500). |
-| `prThis.riskScan.order` | `"newest"` | Workspace | Rate the `newest` or the `oldest` commits that match the rest of the filter. |
+| `prThis.scan.count` | `50` | Workspace | How many commits a [risk filter](#risk-filter) or [logic filter](#logic-filters) scans in the background (1–500). Replaces `prThis.riskScan.count`, which is moved here automatically. |
+| `prThis.scan.order` | `"newest"` | Workspace | Scan the `newest` or the `oldest` commits that match the rest of the filter. Replaces `prThis.riskScan.order`. |
 | `prThis.commitMessages` | `"background"` | User (`machine`) | Commit message suggestions under Uncommitted changes: `background`, `onClick`, or `off`. |
 | `prThis.backgroundPrewarm` | `"local"` | User (`machine`) | Pre-compute explanations in the background while idle: `local` only for providers that keep code on this machine, `always` for every provider (this spends cloud API calls on changes you may never open), or `off`. Can only be set in user settings. |
 | `prThis.logicDistillery.languages` | `[]` | User (`machine`) | Languages to analyse with LogicDistillery, for both [logic changes](#logic-changes) and [code metrics](#code-metrics): any of `java`, `python`, `javascript`, `typescript`, `csharp`, `tsql`. A language's module is downloaded the first time it is used. Replaces `prThis.logic.languages` and `prThis.metrics.languages`, which are moved here automatically. Can only be set in user settings. |
