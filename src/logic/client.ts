@@ -3,7 +3,7 @@
 
 import { Worker } from 'worker_threads';
 import type { LogicLanguage } from '../shared/types';
-import { DISTILLER_VERSION, LOGIC_ABI, LogicError, LogicModuleError, type LogicModuleStore } from './modules';
+import { COMMIT_LOGIC_SCHEMA, DISTILLER_VERSION, LOGIC_ABI, LogicError, LogicModuleError, type LogicModuleStore } from './modules';
 import type { LdCallEdge, LdChangedRules, LdCommitFile, LdCommitLogic, LdHunk, LoadResult, WorkerRequest, WorkerResponse } from './protocol';
 
 /** What the session pass needs from LogicDistillery; tests swap in a fake. */
@@ -79,7 +79,7 @@ export class WorkerDistiller implements LogicDistiller {
   async commitChanges(language: LogicLanguage, files: LdCommitFile[], undescribed: string[], signal?: AbortSignal): Promise<LdCommitLogic> {
     await this.ensureModule(language);
     const summary = (await this.request({ op: 'commitChanges', language, files, undescribed }, this.timeoutMs, signal)) as LdCommitLogic | undefined;
-    if (summary?.schema !== 'commit-logic/1') throw new LogicError('LogicDistillery returned no commit summary.');
+    if (summary?.schema !== COMMIT_LOGIC_SCHEMA) throw new LogicError(`LogicDistillery returned no ${COMMIT_LOGIC_SCHEMA} summary.`);
     return summary;
   }
 

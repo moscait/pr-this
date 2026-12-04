@@ -14,7 +14,7 @@ logic over git history**. It says what each project builds, what they share, and
 | `commit_changes` query (moved rules, summary) | LogicDistillery | Released (v0.1.7) | Ask 1; PR This pins v0.1.7 in 1.1.0 |
 | Logic index per commit | PR This | Done (unreleased) | `src/logic/history.ts`; hunks from `git diff-tree -p -U3` per LogicDistillery's clarification |
 | Commit filter: rule changed, hide cosmetic-only | PR This | Done (unreleased) | Reuses the risk filter's scan window; `prThis.scan.*` settings |
-| Rule history (from a rule card, or at the cursor) | PR This | Not started | |
+| Rule history (from a rule card, or at the cursor) | PR This | Not started | Needs `previous_rule_key` (`commit-logic/2`, LogicDistillery v0.1.9, in progress) |
 | Store per project and commit; CLI and MCP history queries | LogicDistillery | In progress (LogicDistillery #29) | P4, for LogicDistillery's own users; #29 also pins down hunks, the 300-file cap and undescribed files |
 
 ## Summary
@@ -196,6 +196,9 @@ Excluded and secret files are never read.
 - A summary is kept with the distiller version and the settings it depends on (the languages turned on and
   `prThis.excludeFromAI`); one built under other settings is ignored. The index stores the count of undescribed files,
   not their paths.
+- Stored summaries are also keyed by schema (`COMMIT_LOGIC_SCHEMA` in `src/logic/modules.ts`): LogicDistillery v0.1.9
+  brings `commit-logic/2` (`previous_rule_key`, for rule history across a parameter-type change) with the same distiller
+  version, so summaries of another schema are rebuilt.
 - A summary with no file to describe (an empty commit, or every file undescribed) is built locally in the same shape,
   without loading a module.
 
