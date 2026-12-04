@@ -215,6 +215,15 @@ Both combine with every other filter, including the risk filter, and scan the sa
 - **What can be read.** Files in a language turned on, up to 1 MB per version. Excluded and secret-like files are never read, and commits changing more than 300 files are not read at all. A commit with a file that couldn't be read is never called cosmetic-only, and its tooltip says how many files were left out.
 - Summaries hold rule names and change kinds only, no code. They are kept in `globalStorageUri/logic-history` and cleared with **PR This: Clear Explanation Cache**.
 
+## Logic history
+
+**PR This: Show Logic History** (also in the editor's context menu) lists the commits that changed the logic of the function or method under the cursor, newest first, in a **Logic History** view in the PR This sidebar. A rule card in the Change Lens has a **History** button that does the same.
+
+- **What counts.** Commits that added, removed or changed what the rule does. Reformatting doesn't count. The history follows the rule when its file is renamed, when it moves to another file, and when its parameter types change.
+- **Each entry** shows the commit, its author and the kind of change. Click it to compare the rule's pseudocode before and after that commit; **Open Commit** opens it in the Change Lens.
+- **How far back.** At most the last 100 commits of the file. The view says how far back it looked, whether it reached the commit that added the rule, and how many commits had files it couldn't read. It never claims a rule has no history. Merge commits are skipped: the commit that made a change on a branch is listed instead.
+- It starts from the last commit, so changes you haven't committed aren't in it. It uses the same local summaries as the [logic filters](#logic-filters), so it is free and nothing leaves your machine.
+
 ## Static analysis
 
 PR This shows the problems your installed language extensions and linters report, limited to the lines the change adds. It runs no analysis of its own, so what you see depends on which extensions you have (TypeScript, ESLint, Pylance, rust-analyzer, …).

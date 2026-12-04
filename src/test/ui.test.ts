@@ -10,7 +10,10 @@ import { migrateScanSettings, settings } from '../ai/config';
 import { ChangesView, describeFilter, type LogicSource, type RiskSource } from '../changesView';
 import type { CommitFilter } from '../core/git';
 import { editCommitFilter } from '../filterPicker';
+import { historyScope, LogicHistoryView } from '../logicHistoryView';
+import type { HistoryEntry, RuleHistory } from '../logic/ruleHistory';
 import type { CommitLogic } from '../logic/history';
+import { COMMIT_LOGIC_SCHEMA } from '../logic/modules';
 import type { LogicScanProgress, LogicScanState } from '../logic/historyScan';
 import type { RiskRecord } from '../risk/index';
 import type { CommitInfo } from '../shared/types';
@@ -37,7 +40,7 @@ function repo(): { dir: string; sha: Record<string, string> } {
 }
 
 const logicOf = (over: Partial<CommitLogic> = {}): CommitLogic => ({
-  schema: 'commit-logic/1',
+  schema: COMMIT_LOGIC_SCHEMA,
   distiller_version: '1.7.0',
   files: [],
   moved: [],
@@ -236,4 +239,42 @@ test('scan settings: the old names are still read when they could not be moved',
   assert.deepEqual([settings().scanCount, settings().scanOrder], [7, 'oldest']);
   config.global['scan.count'] = 9000;
   assert.equal(settings().scanCount, 500, 'the new name wins once set, clamped to 500');
+});
+
+const commitInfo = (subject: string, date = '2025-03-10T12:00:00Z'): CommitInfo => ({ sha: `${subject}`.padEnd(40, '0'), shortSha: subject.slice(0, 7), author: 'Ann', email: 'a@example.com', date, subject, body: '' });
+
+test('Logic History view: entries, how far back it looked, and partial commits', () => {
+  const view = new LogicHistoryView();
+  assert.deepEqual(view.getChildren(), [], 'empty until a history is asked for');
+
+  view.set({ kind: 'loading', name: 'Fees.fee', path: 'src/Fees.java', looked: 4 });
+  const [loading] = view.getChildren();
+  assert.equal((view.getTreeItem(loading) as unknown as TreeItem).description, "reading src/Fees.java's history… 4");
+
+  const entries: HistoryEntry[] = [
+    { commit: commitInfo('widen fee'), change: 'modified', key: 'method Fees.fee(long)', previousKey: 'method Fees.fee(int)', name: 'Fees.fee', path: 'src/Fees.java' },
+    { commit: commitInfo('move'), change: 'moved', key: 'method Fees.fee(int)', name: 'Fees.fee', path: 'src/Fees.java', from: 'src/Old.java' },
+  ];
+  const history: RuleHistory = { name: 'Fees.fee', key: 'method Fees.fee(long)', path: 'src/Fees.java', entries, looked: 100, oldest: commitInfo('first'), complete: false, limited: true, partial: 3 };
+  view.set({ kind: 'done', history });
+  const items = view.getChildren().map((n) => view.getTreeItem(n) as unknown as TreeItem);
+  assert.deepEqual(
+    items.map((t) => (t.description ? `${t.label} [${String(t.description).replace(/ · Ann · .*$/, '')}]` : t.label)),
+    [
+      'Fees.fee [2 logic changes · src/Fees.java]',
+      'widen fee [modified]',
+      'move [moved]',
+      'Looked at the last 100 commits that changed Fees.java, back to Mar 2025; older history not read',
+      "3 of them couldn't be fully read",
+    ],
+  );
+  assert.equal(items[1].command?.command, 'prThis.logicHistory.compare');
+  assert.equal(items[1].contextValue, 'logicHistoryEntry');
+  assert.match(tip(items[1]), /Its signature changed: was method Fees\\\.fee\\\(int\\\)/);
+  assert.match(tip(items[2]), /moved: src\/Old\\\.java → src\/Fees\\\.java/);
+
+  assert.equal(historyScope({ ...history, limited: false, complete: true, looked: 1 }), 'Complete: looked at 1 commit that changed Fees.java, back to Mar 2025');
+  view.set({ kind: 'done', history: { ...history, entries: [], partial: 0, limited: false } });
+  const none = view.getChildren().map((n) => (view.getTreeItem(n) as unknown as TreeItem).label);
+  assert.deepEqual(none.slice(1), ['No logic change found in those commits', 'Looked at 100 commits that changed Fees.java, back to Mar 2025'], 'never claims the rule has no history');
 });

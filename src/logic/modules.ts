@@ -7,14 +7,14 @@ import { PinnedStore, type PinnedFile } from '../core/pinned';
 import type { LogicLanguage } from '../shared/types';
 
 /** The release the pins below come from. */
-export const LOGIC_RELEASE = '0.1.7';
+export const LOGIC_RELEASE = '0.1.9';
 /** What the release's modules report as `default_distiller_version`; results are cached per distiller version. */
 export const DISTILLER_VERSION = '1.7.0';
 /**
  * The commit logic summary schema the pinned release answers `commit_changes` with. Stored summaries of any other
  * schema are rebuilt: a schema can change while the distiller version stays the same.
  */
-export const COMMIT_LOGIC_SCHEMA = 'commit-logic/1';
+export const COMMIT_LOGIC_SCHEMA = 'commit-logic/2';
 /** The module ABI the loader and modules speak. */
 export const LOGIC_ABI = 2;
 
@@ -28,13 +28,13 @@ const pin = (file: string, sha256: string, bytes: number): PinnedFile => ({ file
  * release lists the checksums; check them with `shasum -a 256 <file>` after downloading), and `DISTILLER_VERSION`.
  */
 export const LOGIC_FILES: Record<LogicFileId, PinnedFile> = {
-  loader: pin('distiller.mjs', '85a85a9f60de6faaae8faa51d9efede5200f864e4b45b8d55d00ebfc5518799b', 6842),
-  java: pin('logic-distillery-java.wasm', '5dda99753d2e08f40f1e53f68315a74676f45b6755f3d64feced97e07cb99cb9', 1753473),
-  python: pin('logic-distillery-python.wasm', 'bee5786b1a93c8f19dd44102eca4b922ac0c0c38fa274c1f82e42c3547f66319', 1774468),
-  javascript: pin('logic-distillery-javascript.wasm', '43764460975bbd9e3133b02ac76b4a53a07242e2d25e1c7e9cba74fa178d62a2', 1740050),
-  typescript: pin('logic-distillery-typescript.wasm', 'e4d9580ba6fabea5c6c15e1163baa98a73ce3bd339a282a2c0fa43e5bafa19b6', 4173242),
-  csharp: pin('logic-distillery-csharp.wasm', '20e3a94da78ba6b33c19842eb0229760da2eb974d32b6bef415c691dbf499ca7', 8653174),
-  tsql: pin('logic-distillery-tsql.wasm', 'c109b43645459a313100184e7f9fa03b0d30d69a3aa7286b7ab9c01455287501', 11673606),
+  loader: pin('distiller.mjs', '97408c163b51d7d6ba705cdd4fefa9b67703b0196fa0e09888cbcccc947a7675', 6842),
+  java: pin('logic-distillery-java.wasm', 'bdbf3d290926abd4ac73fa4e39d60a482288b515f0d2d71654682e2fb92cb2a4', 1753614),
+  python: pin('logic-distillery-python.wasm', '7790f83aae30fc9e2a736e0ea4dae9c5e8a32ca844b41c610133016848e4f6b7', 1774609),
+  javascript: pin('logic-distillery-javascript.wasm', 'fb4e2c94258ff16422f496b2aa5a88d2e7f8c8c3193216f0297d206952f298e8', 1740191),
+  typescript: pin('logic-distillery-typescript.wasm', 'cef9b444def211a07539a464c938175445320e4999c3d1b7820d433e70ff8c0e', 4173383),
+  csharp: pin('logic-distillery-csharp.wasm', 'ae560ed078e1138ba2365e23d410bc8f7e05870a1f827abdda7caca6c60a2c19', 8653315),
+  tsql: pin('logic-distillery-tsql.wasm', '3cdacc734171489f0bb6f21d1c3a85d833608739601a13b94754f76e6ec70a70', 11673731),
 };
 
 export const LOGIC_LANGUAGES: readonly LogicLanguage[] = ['java', 'python', 'javascript', 'typescript', 'csharp', 'tsql'];

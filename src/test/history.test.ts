@@ -9,7 +9,7 @@ import { hasCommitFilter, hasLogicFilter, hasScanFilter } from '../core/git';
 import { WorkerDistiller } from '../logic/client';
 import { buildCommitLogic, logicChanges, skippedPath, LogicIndex, logicMatches, logicScope, ruleMatcher, type CommitLogic } from '../logic/history';
 import { LogicScanner } from '../logic/historyScan';
-import { LogicModuleStore } from '../logic/modules';
+import { COMMIT_LOGIC_SCHEMA, LogicModuleStore } from '../logic/modules';
 import { RuleIrCache, RuleIrSource } from '../logic/ruleIr';
 import type { LogicLanguage } from '../shared/types';
 
@@ -68,7 +68,7 @@ test('commit logic: a changed rule, a reformat, a move, and the root commit', as
 
   const opts = { enabled: on('python'), exclude: [] };
   const first = await buildCommitLogic(src, r.dir, root, opts);
-  assert.equal(first.schema, 'commit-logic/1');
+  assert.equal(first.schema, COMMIT_LOGIC_SCHEMA);
   assert.equal(first.complete, true);
   assert.deepEqual(first.files[0].rules.map((x) => `${x.qualified_name}:${x.change}`).sort(), ['late_fee:added', 'round_money:added', 'total:added']);
 
@@ -87,6 +87,21 @@ test('commit logic: a changed rule, a reformat, a move, and the root commit', as
     ['round_money billing.py->money.py unchanged'],
   );
   assert.deepEqual(logicChanges(move), [], 'a pure move is not a logic change');
+});
+
+test('commit logic: a parameter-type change keeps the rule key it had (commit-logic/2)', async () => {
+  const r = repo();
+  r.write('Fees.java', 'class Fees {\n  int fee(int days) {\n    return days * 2;\n  }\n}\n');
+  r.commit('one');
+  r.write('Fees.java', 'class Fees {\n  long fee(long days) {\n    return days * 2;\n  }\n}\n');
+  const sha = r.commit('two');
+  const s = await buildCommitLogic(source(), r.dir, sha, { enabled: on('java'), exclude: [] });
+  const [rule] = s.files[0].rules;
+  assert.equal(rule.change, 'modified', JSON.stringify(s));
+  assert.notEqual(rule.previous_rule_key, undefined);
+  assert.notEqual(rule.previous_rule_key, rule.rule_key);
+  assert.match(rule.previous_rule_key!, /int/);
+  assert.match(rule.rule_key, /long/);
 });
 
 test('commit logic: files it cannot describe make the summary incomplete', async () => {
@@ -133,7 +148,7 @@ test('commit logic: a merge is compared with its first parent', async () => {
 });
 
 const summary = (over: Partial<CommitLogic> = {}): CommitLogic => ({
-  schema: 'commit-logic/1',
+  schema: COMMIT_LOGIC_SCHEMA,
   distiller_version: '1.7.0',
   files: [
     {

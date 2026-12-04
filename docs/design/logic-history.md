@@ -14,8 +14,8 @@ logic over git history**. It says what each project builds, what they share, and
 | `commit_changes` query (moved rules, summary) | LogicDistillery | Released (v0.1.7) | Ask 1; PR This pins v0.1.7 in 1.1.0 |
 | Logic index per commit | PR This | Done (unreleased) | `src/logic/history.ts`; hunks from `git diff-tree -p -U3` per LogicDistillery's clarification |
 | Commit filter: rule changed, hide cosmetic-only | PR This | Done (unreleased) | Reuses the risk filter's scan window; `prThis.scan.*` settings |
-| Rule history (from a rule card, or at the cursor) | PR This | Not started | Needs `previous_rule_key` (`commit-logic/2`, LogicDistillery v0.1.9, in progress) |
-| Store per project and commit; CLI and MCP history queries | LogicDistillery | In progress (LogicDistillery #29) | P4, for LogicDistillery's own users; #29 also pins down hunks, the 300-file cap and undescribed files |
+| Rule history (from a rule card, or at the cursor) | PR This | Done (unreleased) | `src/logic/ruleHistory.ts`, the Logic History view; pins v0.1.9 for `previous_rule_key` (`commit-logic/2`) |
+| Store per project and commit; CLI and MCP history queries | LogicDistillery | Released (v0.1.8) | P4, for LogicDistillery's own users; #29 also pins down hunks, the 300-file cap and undescribed files |
 
 ## Summary
 
@@ -233,6 +233,22 @@ From a rule card's menu, or **PR This: Show Logic History** with the cursor in a
 
 The panel says how far back it looked ("12 commits that changed Fees.java, back to Mar 2025") and never claims a rule
 has no history.
+
+**As built (Dec 4, 2026).**
+
+- A view in the PR This sidebar rather than a webview panel: entries are short, and the pseudocode opens in VS Code's
+  diff editor, before against after.
+- The rule at the cursor: the file as it is in the editor is distilled, and LogicDistillery's `changed_rules` against
+  nothing lists every rule with its `rule_key` and lines; the innermost rule containing the cursor is taken. PR This
+  never builds a `rule_key` itself.
+- `git log --follow --no-merges` lists the file's commits from HEAD (or the change's newer side, from a rule card).
+  Merges are skipped so a change made on a branch is shown at the commit that made it, not again at the merge.
+- A move continues the walk in the file the rule came from, from the commit before the move; `previous_rule_key`
+  continues it under the rule's earlier key. The walk stops at the commit that added the rule.
+- The shared test repository: `scripts/commit-logic-fixture.sh <dir>` builds it with fixed authors and dates, so its
+  commit ids are the same everywhere. `src/test/fixture.test.ts` checks every commit's summary and four rule histories
+  on it; `PR_THIS_SUMMARIES_OUT=<file> npm test` writes PR This's summaries to a file to compare with LogicDistillery's
+  CLI.
 
 ### Limits
 

@@ -363,7 +363,9 @@ export type WebviewMessage =
   /** Turn LogicDistillery on for these languages, from the suggestion banner. */
   | { type: 'logic:enable'; languages: LogicLanguage[] }
   /** Stop suggesting these languages on this computer. */
-  | { type: 'logic:dismiss'; languages: LogicLanguage[] };
+  | { type: 'logic:dismiss'; languages: LogicLanguage[] }
+  /** Show the commits that changed a rule's logic, from a rule card. */
+  | { type: 'logic:history'; path: string; key: string; name: string };
 
 /** What the Change Lens needs to suggest turning LogicDistillery on for the languages in a change. */
 export interface LogicSuggest {

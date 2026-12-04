@@ -59,7 +59,7 @@ const MISS_LABEL: Record<Miss, string> = { below: 'Below the filter', above: 'Ab
 
 const RISK_COLOR: Record<RiskLevel, string> = { high: 'charts.red', medium: 'charts.yellow', low: 'charts.green' };
 
-function relTime(iso: string): string {
+export function relTime(iso: string): string {
   const s = (Date.now() - new Date(iso).getTime()) / 1000;
   const units: [number, string][] = [
     [60, 'second'],

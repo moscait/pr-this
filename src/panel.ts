@@ -275,6 +275,16 @@ export class LensPanel {
           void this.sendLogicConfig(); // lets the banner's button be used again
         });
         break;
+      case 'logic:history':
+        // From the change's newer side; uncommitted changes start from HEAD.
+        await vscode.commands.executeCommand('prThis.showLogicHistory', {
+          root: this.session.repoRoot,
+          rev: this.session.rightRef ?? 'HEAD',
+          path: m.path,
+          key: m.key,
+          name: m.name,
+        });
+        break;
       case 'logic:dismiss':
         await dismissSuggestions(this.ctx, m.languages);
         LensPanel.sendLogicConfigAll();

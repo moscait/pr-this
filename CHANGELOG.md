@@ -6,11 +6,13 @@ All notable changes to PR This are listed here. The format follows [Keep a Chang
 
 ### Added
 
+- Logic history: **PR This: Show Logic History** (editor context menu, or **History** on a rule card in the Change Lens) lists the commits that changed a function's logic, newest first, in a new **Logic History** view. It follows the rule through file renames, moves between files and parameter-type changes, compares the pseudocode before and after each commit, and says how far back it looked (at most 100 commits of the file).
 - Logic filters for the commit list, from LogicDistillery: **Rule changed…** keeps commits that changed the logic of a matching rule or field (a glob such as `*Fee*`, or part of a qualified name), and **Hide cosmetic-only commits** leaves out commits that only reformat code or change comments. A rule moved to another file unchanged doesn't count as a change. They combine with every other filter, including risk, and work through the scan window in the background, locally and without asking. Each commit's summary (rule names and change kinds, no code) is kept in a local index, cleared with **Clear Explanation Cache**.
 
 ### Changed
 
 - `prThis.riskScan.count` and `prThis.riskScan.order` are now `prThis.scan.count` and `prThis.scan.order`, since the logic filters use the same window. Values you set are moved automatically.
+- LogicDistillery is pinned at v0.1.9 (distiller 1.7.0, `commit-logic/2`), which tells history when a rule's parameter types changed. Cached RuleIR stays valid.
 - The risk scan reuses a commit's logic summary, when there is one, to tell that a commit is cosmetic only.
 
 ## [1.1.0] - 2026-12-03

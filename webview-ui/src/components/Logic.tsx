@@ -179,6 +179,15 @@ function RuleRow({ file, rule }: { file: DiffFile; rule: ChangedRule }) {
             {open ? 'Hide pseudocode' : 'Pseudocode'}
           </button>
         )}
+        {rule.key && rule.change !== 'removed' && (
+          <button
+            className="btn ghost small"
+            title="The commits that changed this rule's logic"
+            onClick={() => send({ type: 'logic:history', path: file.path, key: rule.key!, name: rule.name })}
+          >
+            History
+          </button>
+        )}
       </div>
       <CallersRow rule={rule} />
       {open && (
