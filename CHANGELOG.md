@@ -12,7 +12,7 @@ All notable changes to PR This are listed here. The format follows [Keep a Chang
 ### Changed
 
 - Callers find calls made through an inherited method: the search also distills the files that declare the supertypes of the types it found (up to 100 more files per change), even when those files don't mention the rule's name. On LogicDistillery's measurements this raises the share of callers found from 76–97% to 97–99.6%.
-- LogicDistillery is pinned at v0.1.6 (distiller 1.7.0). Rules are matched by a stable key that includes parameter types, so adding an overload above an existing method no longer shows the existing one as removed and added. Results cached by older versions are worked out again on first use; this happens locally, but an overview of a large change that used logic facts is requested again once.
+- LogicDistillery is pinned at v0.1.7 (distiller 1.7.0). Rules are matched by a stable key that includes parameter types, so adding an overload above an existing method no longer shows the existing one as removed and added. Results cached by older versions are worked out again on first use; this happens locally, but an overview of a large change that used logic facts is requested again once.
 
 ## [1.0.0] - 2026-12-02
 

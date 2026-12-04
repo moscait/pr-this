@@ -9,9 +9,9 @@ logic over git history**. It says what each project builds, what they share, and
 | Milestone | Side | Status | Notes |
 | --- | --- | --- | --- |
 | Joint design (this page) | Both | Reviewed | Scope decided and LogicDistillery's review folded in; see [Decisions](#decisions-dec-3-2026) and [Review](#logicdistillery-review-dec-3-2026) |
-| `rule_key` in RuleIR | LogicDistillery | Not started | Stable rule identity, including overloads; a RuleIR schema bump |
-| Shared contract: commit logic summary | LogicDistillery | Not started | A versioned JSON shape, built by LogicDistillery; see [Shared contract](#shared-contract) |
-| `commit_changes` query (moved rules, summary) | LogicDistillery | Not started | Ask 1 |
+| `rule_key` in RuleIR | LogicDistillery | Released (v0.1.6) | Stable rule identity, including overloads; a RuleIR schema bump |
+| Shared contract: commit logic summary | LogicDistillery | Released (v0.1.7) | `commit-logic/1`, with a JSON Schema (LogicDistillery's `docs/COMMIT_LOGIC.md`); see [Shared contract](#shared-contract) |
+| `commit_changes` query (moved rules, summary) | LogicDistillery | Released (v0.1.7) | Ask 1; PR This pins v0.1.7 in 1.1.0 |
 | Logic index per commit | PR This | Not started | Like the risk index; local and free |
 | Commit filter: rule changed, hide cosmetic-only | PR This | Not started | Reuses the risk filter's scan window |
 | Rule history (from a rule card, or at the cursor) | PR This | Not started | |
