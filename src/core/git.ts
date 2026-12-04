@@ -864,3 +864,13 @@ export async function commitLogicFiles(
   markExcluded(files, exclude);
   return { parent, sha: full, files, paths, special };
 }
+
+/**
+ * The newest `max` commits before and including `rev` that changed `path`, following renames, newest first. Merge
+ * commits are left out: the commit that made a change on a branch is listed instead.
+ */
+export async function fileCommits(root: string, rev: string, path: string, max: number): Promise<CommitInfo[]> {
+  if (max <= 0) return [];
+  if (rev !== 'HEAD' && !/^[0-9a-f]{7,64}\^?$/.test(rev)) throw new Error(`Not a commit id: ${rev}`);
+  return parseLog(await git(root, ['log', '--follow', '--no-merges', LOG_FORMAT, `-n${max}`, rev, '--', path]));
+}

@@ -62,6 +62,12 @@
           "id": "prThis.changes",
           "name": "Changes",
           "icon": "media/icon.svg"
+        },
+        {
+          "id": "prThis.logicHistory",
+          "name": "Logic History",
+          "icon": "media/icon.svg",
+          "when": "prThis.logicHistoryShown"
         }
       ]
     },
@@ -182,6 +188,30 @@
         "command": "prThis.filterCommitsByFile",
         "title": "Show Commits Touching This Path (PR This)",
         "category": "PR This"
+      },
+      {
+        "command": "prThis.showLogicHistory",
+        "title": "Show Logic History",
+        "category": "PR This",
+        "icon": "$(history)"
+      },
+      {
+        "command": "prThis.logicHistory.compare",
+        "title": "Compare Pseudocode",
+        "category": "PR This",
+        "icon": "$(diff)"
+      },
+      {
+        "command": "prThis.logicHistory.openCommit",
+        "title": "Open Commit",
+        "category": "PR This",
+        "icon": "$(git-commit)"
+      },
+      {
+        "command": "prThis.logicHistory.close",
+        "title": "Close Logic History",
+        "category": "PR This",
+        "icon": "$(close)"
       }
     ],
     "menus": {
@@ -210,6 +240,11 @@
           "command": "prThis.configureProvider",
           "when": "view == prThis.changes",
           "group": "navigation@3"
+        },
+        {
+          "command": "prThis.logicHistory.close",
+          "when": "view == prThis.logicHistory",
+          "group": "navigation@9"
         }
       ],
       "scm/title": [
@@ -283,6 +318,21 @@
           "command": "prThis.commitMessage.regenerate",
           "when": "view == prThis.changes && viewItem =~ /^commitMessage:(ready|error)$/",
           "group": "2_generate@1"
+        },
+        {
+          "command": "prThis.logicHistory.openCommit",
+          "when": "view == prThis.logicHistory && viewItem == logicHistoryEntry",
+          "group": "inline@1"
+        },
+        {
+          "command": "prThis.logicHistory.compare",
+          "when": "view == prThis.logicHistory && viewItem == logicHistoryEntry",
+          "group": "navigation@1"
+        },
+        {
+          "command": "prThis.logicHistory.openCommit",
+          "when": "view == prThis.logicHistory && viewItem == logicHistoryEntry",
+          "group": "navigation@2"
         }
       ],
       "scm/resourceGroup/context": [
@@ -344,6 +394,25 @@
         {
           "command": "prThis.commitMessage.regenerate",
           "when": "false"
+        },
+        {
+          "command": "prThis.logicHistory.compare",
+          "when": "false"
+        },
+        {
+          "command": "prThis.logicHistory.openCommit",
+          "when": "false"
+        },
+        {
+          "command": "prThis.logicHistory.close",
+          "when": "prThis.logicHistoryShown"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "prThis.showLogicHistory",
+          "when": "resourceScheme == file && editorLangId =~ /^(java|python|javascript|javascriptreact|typescript|typescriptreact|csharp|sql)$/",
+          "group": "prThis@1"
         }
       ]
     },

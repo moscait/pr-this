@@ -20,6 +20,11 @@ import { cosmeticOnly } from './risk/cosmetic';
 import { editCommitFilter as editCommitFilter_ } from './filterPicker';
 import { buildCommitLogic, LogicIndex, logicScope } from './logic/history';
 import { LogicScanner } from './logic/historyScan';
+import { entryPseudocode, ruleAt, ruleHistory, type HistoryEntry } from './logic/ruleHistory';
+import { logicLanguageOf } from './logic/modules';
+import { LogicHistoryView } from './logicHistoryView';
+import { globToRegExp, isSecretPath } from './core/diff';
+import { gitBlobSha } from './core/sides';
 
 let lastRoot: string | undefined;
 
@@ -158,15 +163,20 @@ export function activate(ctx: vscode.ExtensionContext): PrThisApi {
   const logicSource = logicDistillery.source;
   const currentScope = () => logicScope(enabledLanguages(), settings().exclude);
   const indexedLogic = (root: string, sha: string) => logicIndex.get(root, sha, logicSource.version, currentScope());
+  /** A commit's logic summary from the index, or built now and recorded. */
+  const summaryFor = async (root: string, sha: string, signal?: AbortSignal) => {
+    const known = indexedLogic(root, sha);
+    if (known) return known;
+    const scope = currentScope();
+    const summary = await buildCommitLogic(logicSource, root, sha, { enabled: enabledLanguages(), exclude: settings().exclude, signal });
+    if (!signal?.aborted) logicIndex.record(root, sha, logicSource.version, scope, summary);
+    return summary;
+  };
   let logicProgressShown = false;
   const logicScanner: LogicScanner = new LogicScanner({
     queue: bg,
     get: indexedLogic,
-    build: async (root, sha, signal) => {
-      const scope = currentScope();
-      const summary = await buildCommitLogic(logicSource, root, sha, { enabled: enabledLanguages(), exclude: settings().exclude, signal });
-      if (!signal.aborted) logicIndex.record(root, sha, logicSource.version, scope, summary);
-    },
+    build: async (root, sha, signal) => void (await summaryFor(root, sha, signal)),
     onChange: () => {
       if (logicScanner.progress().scanning && !logicProgressShown) {
         logicProgressShown = true;
@@ -290,6 +300,111 @@ export function activate(ctx: vscode.ExtensionContext): PrThisApi {
     await vscode.commands.executeCommand('setContext', 'prThis.riskFiltered', hasRiskFilter(view.filter));
     treeView.description = view.filtered ? describeFilter(view.filter) : undefined;
     await vscode.commands.executeCommand('setContext', 'prThis.commitsFiltered', view.filtered);
+  };
+
+  // Rule history: the Logic History view, filled by Show Logic History.
+  const historyView = new LogicHistoryView();
+  const historyTree = vscode.window.createTreeView('prThis.logicHistory', { treeDataProvider: historyView });
+  const pseudo = new Map<string, string>();
+  const PSEUDO_SCHEME = 'prthis-pseudocode';
+  ctx.subscriptions.push(
+    historyTree,
+    vscode.workspace.registerTextDocumentContentProvider(PSEUDO_SCHEME, { provideTextDocumentContent: (uri) => pseudo.get(uri.path) ?? '' }),
+  );
+  let historyRun: AbortController | undefined;
+  let historyRoot: string | undefined;
+
+  const showHistory = async (root: string, start: { rev: string; path: string; key: string; name: string }) => {
+    historyRun?.abort();
+    const run = (historyRun = new AbortController());
+    historyRoot = root;
+    historyView.set({ kind: 'loading', name: start.name, path: start.path, looked: 0 });
+    await vscode.commands.executeCommand('setContext', 'prThis.logicHistoryShown', true);
+    await vscode.commands.executeCommand('prThis.logicHistory.focus');
+    try {
+      const history = await vscode.window.withProgress({ location: { viewId: 'prThis.logicHistory' } }, () =>
+        ruleHistory(root, start, {
+          summary: summaryFor,
+          signal: run.signal,
+          onProgress: (looked) => run === historyRun && historyView.set({ kind: 'loading', name: start.name, path: start.path, looked }),
+        }),
+      );
+      if (run === historyRun) historyView.set({ kind: 'done', history });
+    } catch (e) {
+      if (run === historyRun && !run.signal.aborted) historyView.set({ kind: 'error', name: start.name, message: (e as Error).message.split('\n')[0] });
+    }
+  };
+
+  /** The rule under the cursor, from the file as it is in the editor now. */
+  const historyAtCursor = async () => {
+    const editor = vscode.window.activeTextEditor;
+    if (!editor || editor.document.uri.scheme !== 'file') {
+      vscode.window.showInformationMessage('PR This: put the cursor inside a function or method in a file of your repository.');
+      return;
+    }
+    const file = editor.document.uri.fsPath;
+    const root = await findRepoRoot(path.dirname(file));
+    if (!root) {
+      vscode.window.showInformationMessage('PR This: that file is not inside a git repository.');
+      return;
+    }
+    const rel = path.relative(root, file).split(path.sep).join('/');
+    const lang = logicLanguageOf(rel);
+    if (!lang) {
+      vscode.window.showInformationMessage("PR This: LogicDistillery doesn't read this file's language.");
+      return;
+    }
+    if (!(await logicFilterReady()) || !enabledLanguages().has(lang)) {
+      if (enabledLanguages().size) vscode.window.showInformationMessage(`PR This: turn on ${lang} in prThis.logicDistillery.languages to see its rules' history.`);
+      return;
+    }
+    if (isSecretPath(rel) || settings().exclude.some((g) => globToRegExp(g).test(rel))) {
+      vscode.window.showInformationMessage('PR This: this file is excluded (prThis.excludeFromAI or a secrets file), so it is not read.');
+      return;
+    }
+    try {
+      const content = Buffer.from(editor.document.getText(), 'utf8');
+      const ir = await logicSource.get(lang, gitBlobSha(content), rel, async () => content);
+      const at = await ruleAt(logicSource, lang, ir, editor.selection.active.line + 1);
+      if (!at) {
+        vscode.window.showInformationMessage('PR This: put the cursor inside a function or method to see its history.');
+        return;
+      }
+      await showHistory(root, { rev: 'HEAD', path: rel, ...at });
+    } catch (e) {
+      vscode.window.showErrorMessage(`PR This couldn't read the rule under the cursor: ${(e as Error).message.split('\n')[0]}`);
+    }
+  };
+
+  /** The tree passes its node; the item's own command passes the entry. */
+  const entryOf = (arg: unknown): HistoryEntry | undefined =>
+    arg && typeof arg === 'object' && 'entry' in arg ? (arg as { entry: HistoryEntry }).entry : (arg as HistoryEntry | undefined);
+
+  const comparePseudocode = async (arg: unknown) => {
+    const e = entryOf(arg);
+    if (!e?.commit || !historyRoot) return;
+    try {
+      const p = await vscode.window.withProgress({ location: { viewId: 'prThis.logicHistory' } }, () =>
+        entryPseudocode(logicSource, historyRoot!, e, { enabled: enabledLanguages(), exclude: settings().exclude }),
+      );
+      if (!p.before && !p.after) {
+        vscode.window.showInformationMessage("PR This: that version of the file couldn't be read, so there is no pseudocode to compare.");
+        return;
+      }
+      const id = `${e.commit.sha}/${encodeURIComponent(e.key)}`;
+      const name = e.name.replace(/[\\/]/g, '_');
+      pseudo.set(`/${id}/before/${name}`, p.before ?? '');
+      pseudo.set(`/${id}/after/${name}`, p.after ?? '');
+      await vscode.commands.executeCommand(
+        'vscode.diff',
+        vscode.Uri.from({ scheme: PSEUDO_SCHEME, path: `/${id}/before/${name}` }),
+        vscode.Uri.from({ scheme: PSEUDO_SCHEME, path: `/${id}/after/${name}` }),
+        `${e.name}: ${e.change} in ${e.commit.shortSha} (pseudocode)`,
+        { preview: true },
+      );
+    } catch (err) {
+      vscode.window.showErrorMessage(`PR This couldn't compare the pseudocode: ${(err as Error).message.split('\n')[0]}`);
+    }
   };
 
   /** Logic filters read only the languages turned on: with none, say so instead of scanning for nothing. */
@@ -502,6 +617,20 @@ export function activate(ctx: vscode.ExtensionContext): PrThisApi {
     vscode.commands.registerCommand('prThis.riskScan.resume', () => riskScanner.resume()),
     vscode.commands.registerCommand('prThis.riskScan.approve', async () => {
       if (await approveRiskScan()) riskScanner.resume();
+    }),
+    vscode.commands.registerCommand('prThis.showLogicHistory', async (arg?: { root: string; rev: string; path: string; key: string; name: string }) => {
+      if (arg && typeof arg.root === 'string' && typeof arg.key === 'string') return showHistory(arg.root, arg);
+      return historyAtCursor();
+    }),
+    vscode.commands.registerCommand('prThis.logicHistory.compare', comparePseudocode),
+    vscode.commands.registerCommand('prThis.logicHistory.openCommit', (arg: unknown) => {
+      const e = entryOf(arg);
+      if (e?.commit) return vscode.commands.executeCommand('prThis.reviewCommit', e.commit.sha);
+    }),
+    vscode.commands.registerCommand('prThis.logicHistory.close', async () => {
+      historyRun?.abort();
+      historyView.set(undefined);
+      await vscode.commands.executeCommand('setContext', 'prThis.logicHistoryShown', false);
     }),
     vscode.commands.registerCommand('prThis.clearCache', async () => {
       cachedCommits.clear();

@@ -59,9 +59,14 @@ class FileSkip extends Error {}
  * a module can't be loaded, so the commit is tried again later rather than recorded as incomplete.
  */
 export async function buildCommitLogic(source: RuleIrSource, root: string, sha: string, opts: CommitLogicOptions): Promise<CommitLogic> {
+  return compact(await buildCommitSummary(source, root, sha, opts));
+}
+
+/** The commit's summary exactly as LogicDistillery's contract defines it, undescribed paths included. */
+export async function buildCommitSummary(source: RuleIrSource, root: string, sha: string, opts: CommitLogicOptions): Promise<LdCommitLogic> {
   const version = source.version;
   const listed = await commitLogicFiles(root, sha, opts.exclude, opts.maxFiles ?? MAX_COMMIT_FILES);
-  if (!listed.files) return compact(summaryOf(version, listed.paths));
+  if (!listed.files) return summaryOf(version, listed.paths);
 
   const undescribed: string[] = [];
   const candidates: DiffFile[] = [];
@@ -100,8 +105,8 @@ export async function buildCommitLogic(source: RuleIrSource, root: string, sha: 
       undescribed.push(f.path);
     }
   }
-  if (!files.length) return compact(summaryOf(version, undescribed));
-  return compact(await source.distiller.commitChanges(files[0].language, files, undescribed, opts.signal));
+  if (!files.length) return summaryOf(version, undescribed);
+  return source.distiller.commitChanges(files[0].language, files, undescribed, opts.signal);
 }
 
 /** Matches a rule's qualified name: a glob (`*` and `?`) against the whole name, otherwise a substring; case-insensitive. */
