@@ -185,8 +185,12 @@ Excluded and secret files are never read.
 - Hunks come from `git diff-tree -r -M -p -U3 --no-ext-diff --no-textconv --no-color <first parent> <commit>`, as
   LogicDistillery's #29 specifies, rather than from the Change Lens's porcelain `git diff`, so `diff.algorithm` and
   similar user settings can't change a summary.
+- Known difference: a UTF-16 file gets hunks from PR This's own line diff, while the CLI passes none (git calls it
+  binary), so the two can differ in `reformatted` rules and `outside_rules` for such a file.
 - Over 300 files: every path is undescribed and nothing is distilled, as in LogicDistillery's CLI.
-- Undescribed: no language turned on, excluded or secret-like, a symlink or submodule on either side, over 1 MB, not
+- Undescribed: no language turned on, excluded or secret-like, a symlink or submodule on either side, under a directory
+  LogicDistillery's CLI skips on either side (`.git`, `target`, `node_modules`, `.venv`, `venv`, `__pycache__`, `dist`,
+  `build`, `.logic-distillery`, `.worktrees`, exact and case-sensitive) or named `LOGIC.distilled.md`, over 1 MB, not
   text, or failing to parse. A module that can't be downloaded or loaded fails the commit instead, so it is retried
   rather than recorded as incomplete.
 - A summary is kept with the distiller version and the settings it depends on (the languages turned on and

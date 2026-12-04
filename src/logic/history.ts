@@ -14,6 +14,15 @@ import { logicApplies, MAX_DISTILL_BYTES } from './session';
 /** Commits changing more files than this are summarized as incomplete without distilling (merges, vendoring). */
 export const MAX_COMMIT_FILES = 300;
 
+/** Directories LogicDistillery's CLI never describes (its `is_ignored_path`), matched exactly against any folder in a path. */
+const SKIPPED_DIRS = new Set(['.git', 'target', 'node_modules', '.venv', 'venv', '__pycache__', 'dist', 'build', '.logic-distillery', '.worktrees']);
+
+/** True for a path LogicDistillery's CLI skips, so PR This leaves it undescribed too and both build the same summary. */
+export function skippedPath(p: string): boolean {
+  const parts = p.split('/');
+  return parts.pop() === 'LOGIC.distilled.md' || parts.some((d) => SKIPPED_DIRS.has(d));
+}
+
 /** A commit's logic summary as kept in the index: LogicDistillery's, with only the number of undescribed files. */
 export type CommitLogic = Omit<LdCommitLogic, 'undescribed'> & { undescribed: number };
 
@@ -46,7 +55,7 @@ class FileSkip extends Error {}
 /**
  * Builds a commit's logic summary: its files from `git diff-tree` against the first parent, both sides' RuleIR from the
  * shared cache, then LogicDistillery's `commit_changes`. Files it can't describe (another language, a language left off,
- * excluded, secret, a symlink or submodule, too large, not text, failing to parse) are passed as undescribed. Throws when
+ * excluded, secret, a symlink or submodule, under a directory LogicDistillery skips, too large, not text, failing to parse) are passed as undescribed. Throws when
  * a module can't be loaded, so the commit is tried again later rather than recorded as incomplete.
  */
 export async function buildCommitLogic(source: RuleIrSource, root: string, sha: string, opts: CommitLogicOptions): Promise<CommitLogic> {
@@ -57,7 +66,7 @@ export async function buildCommitLogic(source: RuleIrSource, root: string, sha: 
   const undescribed: string[] = [];
   const candidates: DiffFile[] = [];
   for (const f of listed.files) {
-    if (logicApplies(f, opts.enabled) && !listed.special.has(f.path)) candidates.push(f);
+    if (logicApplies(f, opts.enabled) && !listed.special.has(f.path) && !skippedPath(f.path) && !(f.oldPath && skippedPath(f.oldPath))) candidates.push(f);
     else undescribed.push(f.path);
   }
   const sides = candidates.length ? await sessionSides({ repoRoot: root, leftRef: listed.parent, rightRef: listed.sha }, candidates, MAX_DISTILL_BYTES) : new Map();

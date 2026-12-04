@@ -7,7 +7,7 @@ import * as path from 'path';
 import { BackgroundQueue } from '../ai/prewarm';
 import { hasCommitFilter, hasLogicFilter, hasScanFilter } from '../core/git';
 import { WorkerDistiller } from '../logic/client';
-import { buildCommitLogic, logicChanges, LogicIndex, logicMatches, logicScope, ruleMatcher, type CommitLogic } from '../logic/history';
+import { buildCommitLogic, logicChanges, skippedPath, LogicIndex, logicMatches, logicScope, ruleMatcher, type CommitLogic } from '../logic/history';
 import { LogicScanner } from '../logic/historyScan';
 import { LogicModuleStore } from '../logic/modules';
 import { RuleIrCache, RuleIrSource } from '../logic/ruleIr';
@@ -152,6 +152,21 @@ const summary = (over: Partial<CommitLogic> = {}): CommitLogic => ({
   complete: true,
   undescribed: 0,
   ...over,
+});
+
+test('commit logic: directories LogicDistillery skips are undescribed', async () => {
+  assert.equal(skippedPath('src/build.py'), false, 'a file name is not a directory');
+  assert.equal(skippedPath('src/build/x.py'), true);
+  assert.equal(skippedPath('node_modules/a/b.js'), true);
+  assert.equal(skippedPath('src/Build/x.py'), false, 'case-sensitive');
+  assert.equal(skippedPath('docs/LOGIC.distilled.md'), true);
+
+  const r = repo();
+  r.write('src/a.py', 'def f(x):\n    return x\n');
+  r.write('dist/b.py', 'def g(x):\n    return x\n');
+  const sha = r.commit('one');
+  const s = await buildCommitLogic(source(), r.dir, sha, { enabled: on('python'), exclude: [] });
+  assert.deepEqual([s.files.map((f) => f.path), s.undescribed, s.complete], [['src/a.py'], 1, false]);
 });
 
 test('logic filter: rule patterns', () => {
