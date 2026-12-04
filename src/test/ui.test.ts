@@ -1,0 +1,239 @@
+// The Changes view, the commit filter picker and the scan settings, run against a stand-in for `vscode`.
+import { config, ui, type MarkdownString, type TreeItem } from './vscodeStub';
+import { beforeEach, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'child_process';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import { migrateScanSettings, settings } from '../ai/config';
+import { ChangesView, describeFilter, type LogicSource, type RiskSource } from '../changesView';
+import type { CommitFilter } from '../core/git';
+import { editCommitFilter } from '../filterPicker';
+import type { CommitLogic } from '../logic/history';
+import type { LogicScanProgress, LogicScanState } from '../logic/historyScan';
+import type { RiskRecord } from '../risk/index';
+import type { CommitInfo } from '../shared/types';
+
+beforeEach(() => {
+  config.reset();
+  ui.reset();
+});
+
+/** A repository with three commits, `one` oldest; returns their shas by subject. */
+function repo(): { dir: string; sha: Record<string, string> } {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-this-ui-'));
+  const git = (...a: string[]) =>
+    execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', '-c', 'init.defaultBranch=main', ...a], { cwd: dir, encoding: 'utf8' });
+  git('init', '-q');
+  const sha: Record<string, string> = {};
+  for (const m of ['one', 'two', 'three']) {
+    fs.writeFileSync(path.join(dir, `${m}.py`), `def ${m}():\n    return 1\n`);
+    git('add', '-A');
+    git('commit', '-q', '-m', m);
+    sha[m] = git('rev-parse', 'HEAD').trim();
+  }
+  return { dir, sha };
+}
+
+const logicOf = (over: Partial<CommitLogic> = {}): CommitLogic => ({
+  schema: 'commit-logic/1',
+  distiller_version: '1.7.0',
+  files: [],
+  moved: [],
+  cosmetic: false,
+  complete: true,
+  undescribed: 0,
+  ...over,
+});
+
+const changed = (name: string, change: 'added' | 'modified' = 'modified') =>
+  logicOf({ files: [{ path: 'a.py', language: 'python', rules: [{ rule_key: `function ${name}()`, qualified_name: name, change }], fields: [], outside_rules: 0 }] });
+
+function logicSource(summaries: Record<string, CommitLogic>, states: Record<string, LogicScanState> = {}, progress?: Partial<LogicScanProgress>) {
+  const windows: (string[] | undefined)[] = [];
+  const source: LogicSource = {
+    get: (_root, sha) => summaries[sha],
+    state: (sha) => states[sha],
+    progress: () => ({ total: 3, done: Object.keys(summaries).length, queued: 0, failed: 0, scanning: false, ...progress }),
+    window: (_root, commits) => windows.push(commits?.map((c) => c.sha)),
+  };
+  return { source, windows };
+}
+
+function riskSource(levels: Record<string, RiskRecord['level']>) {
+  const windows: (string[] | undefined)[] = [];
+  const badges: (number | undefined)[] = [];
+  const source: RiskSource = {
+    get: (_root, sha) => (levels[sha] ? { level: levels[sha], reasons: [], model: 'm', at: 0 } : undefined),
+    model: () => 'm',
+    state: () => undefined,
+    progress: () => ({ total: 3, rated: Object.keys(levels).length, queued: 0, waiting: 0, failed: 0, skipped: 0, paused: false, scanning: false }),
+    window: (_root, commits: CommitInfo[] | undefined) => windows.push(commits?.map((c) => c.sha)),
+    summary: (n) => badges.push(n),
+  };
+  return { source, windows, badges };
+}
+
+type Child = Awaited<ReturnType<ChangesView['getChildren']>>[number];
+
+/** The top level as `label [description]`, with each group's commits under it, by subject. */
+async function render(view: ChangesView): Promise<{ lines: string[]; items: Map<string, TreeItem>; top: Child[] }> {
+  const top = await view.getChildren();
+  const lines: string[] = [];
+  const items = new Map<string, TreeItem>();
+  for (const n of top) {
+    const t = view.getTreeItem(n) as unknown as TreeItem;
+    lines.push(t.description ? `${t.label} [${t.description}]` : t.label);
+    items.set(t.label, t);
+    if (n.kind === 'riskGroup') {
+      for (const c of await view.getChildren(n)) {
+        const ct = view.getTreeItem(c) as unknown as TreeItem;
+        lines.push(`  ${ct.label}`);
+        items.set(ct.label, ct);
+      }
+    }
+  }
+  return { lines, items, top };
+}
+
+const tip = (t?: TreeItem) => (typeof t?.tooltip === 'string' ? t.tooltip : ((t?.tooltip as MarkdownString | undefined)?.value ?? ''));
+
+test('Changes view: hide cosmetic-only commits groups commits as their logic is read', async () => {
+  const { dir, sha } = repo();
+  const logic = logicSource({ [sha.three]: logicOf({ cosmetic: true }), [sha.two]: changed('total') }, { [sha.one]: { kind: 'queued' } }, { queued: 1, scanning: true });
+  const view = new ChangesView(async () => dir, undefined, undefined, undefined, undefined, logic.source);
+  view.setFilter({ hideCosmetic: true });
+  const { lines, items } = await render(view);
+
+  assert.deepEqual(
+    lines.map((l) => l.replace(/ \[T · .*\]$/, '')),
+    ['Compare branches…', 'MATCHING COMMITS', 'no cosmetic-only [reading logic 2/3]', 'two', 'Not scanned yet [1]', '  one', 'Cosmetic only [1]', '  three'],
+  );
+  assert.deepEqual(logic.windows, [[sha.three, sha.two, sha.one]], 'the window is the listed commits, newest first');
+  assert.match(items.get('two')!.description!, / · 1 logic change$/);
+  assert.match(tip(items.get('two')), /\*\*Logic changes\*\*\n- total \\\(modified\\\)/);
+  assert.match(items.get('three')!.description!, / · cosmetic$/);
+  assert.match(items.get('one')!.description!, / · queued$/);
+  assert.match(tip(items.get('no cosmetic-only')), /^Logic is read by LogicDistillery, locally for the newest 50 commits/);
+  assert.equal(items.get('no cosmetic-only')!.contextValue, 'commitFilter', 'no pause button: the logic scan is free');
+});
+
+test('Changes view: a logic filter combines with the risk filter; any miss puts a commit outside', async () => {
+  const { dir, sha } = repo();
+  const logic = logicSource({
+    [sha.two]: changed('total'),
+    [sha.one]: logicOf({ ...changed('other'), complete: false, undescribed: 2 }),
+  });
+  const risk = riskSource({ [sha.two]: 'high', [sha.one]: 'medium', [sha.three]: 'low' });
+  const view = new ChangesView(async () => dir, undefined, undefined, undefined, risk.source, logic.source);
+  view.setFilter({ rule: 'TOT*', minRisk: 'medium' });
+  const { lines, items } = await render(view);
+
+  // three: risk too low, logic not read yet (a miss wins); one: no matching rule.
+  assert.deepEqual(
+    lines.map((l) => l.replace(/ \[T · .*\]$/, '')),
+    ['Compare branches…', 'MATCHING COMMITS', 'risk: ≥medium · rule: "TOT*" [rated 3/3 · logic 2/3]', 'two', 'Outside the filter [2]', '  three', '  one'],
+  );
+  assert.deepEqual(risk.badges, [1]);
+  assert.deepEqual(risk.windows, [[sha.three, sha.two, sha.one]]);
+  assert.match(tip(items.get('one')), /2 files couldn't be described/);
+  assert.match(items.get('two')!.description!, / · high risk · 1 logic change$/);
+});
+
+test('Changes view: only a risk miss is labelled by its side', async () => {
+  const { dir, sha } = repo();
+  const logic = logicSource({ [sha.one]: changed('a'), [sha.two]: changed('a'), [sha.three]: changed('a') });
+  const risk = riskSource({ [sha.one]: 'low', [sha.two]: 'low', [sha.three]: 'high' });
+  const view = new ChangesView(async () => dir, undefined, undefined, undefined, risk.source, logic.source);
+  view.setFilter({ rule: 'a', minRisk: 'high' });
+  const { lines } = await render(view);
+  assert.ok(lines.includes('Below the filter [2]'), lines.join('\n'));
+});
+
+test('Changes view: without a logic filter nothing is scanned and commits show no logic', async () => {
+  const { dir, sha } = repo();
+  const logic = logicSource({ [sha.two]: changed('total') });
+  const view = new ChangesView(async () => dir, undefined, undefined, undefined, undefined, logic.source);
+  view.setFilter({ message: 'two' });
+  const { lines, items } = await render(view);
+  assert.deepEqual(logic.windows, [undefined]);
+  assert.deepEqual(lines.map((l) => l.replace(/ \[T · .*\]$/, '')), ['Compare branches…', 'MATCHING COMMITS', 'message: "two"', 'two']);
+  assert.doesNotMatch(items.get('two')!.description ?? '', /logic/);
+});
+
+test('Changes view: setFilter cleans the logic fields', () => {
+  const view = new ChangesView(async () => undefined);
+  view.setFilter({ rule: '   ', hideCosmetic: 'yes' as unknown as boolean });
+  assert.deepEqual([view.filter.rule, view.filter.hideCosmetic, view.filtered], [undefined, undefined, false]);
+  view.setFilter({ rule: ' Fees.* ', hideCosmetic: true });
+  assert.deepEqual([view.filter.rule, view.filter.hideCosmetic, view.filtered], ['Fees.*', true, true]);
+  assert.equal(describeFilter({ minRisk: 'high', rule: '*Fee*', hideCosmetic: true }), 'risk: ≥high · rule: "*Fee*" · no cosmetic-only');
+});
+
+/** Opens the picker on `current`, answering with `answers`; returns what was applied and whether logic was checked. */
+async function pick(current: CommitFilter, answers: ((...a: never[]) => unknown)[], ready = true) {
+  ui.answers = answers as never;
+  const applied: CommitFilter[] = [];
+  let checked = 0;
+  await editCommitFilter({
+    current,
+    filtered: Object.keys(current).length > 0,
+    apply: async (f) => void applied.push(f),
+    logicReady: async () => (checked++, ready),
+  });
+  return { applied, checked };
+}
+
+const choose = (label: RegExp) => (items: { label: string }[]) => items.find((i) => label.test(i.label));
+
+test('filter picker: Rule changed asks for a pattern', async () => {
+  const { applied, checked } = await pick({ author: 'ann' }, [choose(/Rule changed/), () => '*Fee*']);
+  assert.deepEqual(applied, [{ author: 'ann', rule: '*Fee*' }]);
+  assert.equal(checked, 1);
+  const input = ui.shown.find((s) => s.kind === 'inputBox')!.args[0] as { title: string; prompt: string };
+  assert.equal(input.title, 'Rule changed');
+  assert.match(input.prompt, /LogicDistillery reads the newest 50 matching commits locally/);
+});
+
+test('filter picker: a logic filter needs a language turned on', async () => {
+  const rule = await pick({}, [choose(/Rule changed/)], false);
+  assert.deepEqual(rule.applied, []);
+  assert.equal(ui.shown.filter((s) => s.kind === 'inputBox').length, 0, 'no pattern asked for');
+  const hide = await pick({}, [choose(/Hide cosmetic-only/)], false);
+  assert.deepEqual(hide.applied, []);
+});
+
+test('filter picker: Hide cosmetic-only commits toggles', async () => {
+  const on = await pick({}, [choose(/Hide cosmetic-only/)]);
+  assert.deepEqual(on.applied, [{ hideCosmetic: true }]);
+
+  ui.reset();
+  const off = await pick({ hideCosmetic: true }, [choose(/Show cosmetic-only/)]);
+  assert.deepEqual(off.applied, [{ hideCosmetic: false }]);
+  assert.equal(off.checked, 0, 'turning it off never needs LogicDistillery');
+  const items = ui.shown[0].args[0] as { label: string; description: string }[];
+  assert.equal(items.find((i) => /cosmetic-only/.test(i.label))!.description, 'hidden now');
+  assert.ok(items.some((i) => /Clear filter/.test(i.label)));
+});
+
+test('scan settings: riskScan values move to scan, without overwriting', async () => {
+  config.global['riskScan.count'] = 120;
+  config.workspace['riskScan.order'] = 'oldest';
+  config.workspace['scan.order'] = 'newest';
+  await migrateScanSettings();
+  assert.deepEqual(config.global, { 'scan.count': 120 });
+  assert.deepEqual(config.workspace, { 'scan.order': 'newest' }, 'a value already set under the new name wins');
+  assert.deepEqual([settings().scanCount, settings().scanOrder], [120, 'newest']);
+});
+
+test('scan settings: the old names are still read when they could not be moved', async () => {
+  config.global['riskScan.count'] = 7;
+  config.workspace['riskScan.order'] = 'oldest';
+  config.readOnly = true;
+  await migrateScanSettings();
+  assert.equal(config.global['riskScan.count'], 7);
+  assert.deepEqual([settings().scanCount, settings().scanOrder], [7, 'oldest']);
+  config.global['scan.count'] = 9000;
+  assert.equal(settings().scanCount, 500, 'the new name wins once set, clamped to 500');
+});
