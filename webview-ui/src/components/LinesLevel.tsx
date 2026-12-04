@@ -133,7 +133,13 @@ export function LinesLevel({ state, dispatch }: { state: State; dispatch: Dispat
             </section>
 
             {file.image && <ImagePreviewCard image={state.images[file.path] ?? file.image} />}
-            {file.binary && !file.image && <p className="muted center">Binary file — no textual diff.</p>}
+            {file.binary && !file.image && (
+              <p className="muted center">
+                {file.logicStatus === 'ready' && file.logic?.language === 'xlsx'
+                  ? 'Excel workbook — no text diff. Its formulas, validations and constants are compared above.'
+                  : 'Binary file — no textual diff.'}
+              </p>
+            )}
             {!file.binary && !file.hunks.length && !file.image && (
               <p className="muted center">
                 {file.excludedReason

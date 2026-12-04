@@ -30,7 +30,7 @@ export function modelSignature(cfg: { id: string; baseUrl?: string; model?: stri
 export const LOGIC_SIGNATURE = JSON.stringify(['logicdistillery', '', '']);
 
 /** Why a cosmetic-only commit is rated low. */
-export const COSMETIC_REASON = 'Cosmetic only: every change is to layout or comments (found by LogicDistillery, without an AI model).';
+export const COSMETIC_REASON = "Cosmetic only: every change is to layout or comments, or to a workbook's data or formatting (found by LogicDistillery, without an AI model).";
 
 /** Whether a rating came from a model other than `current` (and so may differ from what it would say now). */
 export function isStaleRating(r: Pick<RiskRecord, 'model'>, current: string | undefined): boolean {

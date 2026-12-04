@@ -131,7 +131,7 @@ export interface FileMetricsResult {
 }
 
 /** Languages LogicDistillery can describe (setting `prThis.logicDistillery.languages`). */
-export type LogicLanguage = 'java' | 'python' | 'javascript' | 'typescript' | 'csharp' | 'tsql';
+export type LogicLanguage = 'java' | 'python' | 'javascript' | 'typescript' | 'csharp' | 'tsql' | 'xlsx';
 
 /**
  * `pending`: being distilled (the module may be downloading); `unavailable`: see `logicNote`; `off`: LogicDistillery
@@ -162,6 +162,9 @@ export interface ChangedRule {
   afterPseudocode?: string;
   /** Who calls the rule, when callers were looked for (see `docs/design/callers.md`). */
   callers?: RuleCallers;
+  /** Workbooks: the cells the formula or validation covers, e.g. `Invoice!B8` or `Lines!D2:D201`. */
+  beforeCells?: string;
+  afterCells?: string;
 }
 
 /** One call to a changed rule, found by LogicDistillery's call resolution. */
@@ -207,6 +210,8 @@ export interface FileLogic {
   fields: ChangedField[];
   /** Changes outside any rule or recorded field (imports, top-level statements, fields in other languages). */
   outsideRules: HunkSpan[];
+  /** Workbooks: whether any cell that isn't a formula changed. */
+  dataChanged?: boolean;
 }
 
 export interface ChangedField {

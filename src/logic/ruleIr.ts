@@ -91,9 +91,15 @@ export class RuleIrSource {
     let p = this.inflight.get(key);
     if (!p) {
       p = (async () => {
-        const text = decodeTextBuffer(await read());
-        if (!text) throw new NotTextError("The file isn't readable text.");
-        const out = await this.distiller.distill(language, filePath, text.text);
+        const bytes = await read();
+        let source: string | { base64: string };
+        if (language === 'xlsx') source = { base64: bytes.toString('base64') };
+        else {
+          const text = decodeTextBuffer(bytes);
+          if (!text) throw new NotTextError("The file isn't readable text.");
+          source = text.text;
+        }
+        const out = await this.distiller.distill(language, filePath, source);
         await this.cache.set(version, language, sha, out);
         return out;
       })().finally(() => this.inflight.delete(key));

@@ -6,7 +6,7 @@ import type { LoadResult, WorkerRequest, WorkerResponse } from './protocol';
 
 interface Distiller {
   info(): { abi_version: number; default_distiller_version?: string };
-  distill(request: { file_path: string; source_code: string }): Record<string, unknown>;
+  distill(request: { file_path: string; source_code?: string; source_base64?: string }): Record<string, unknown>;
   query(request: Record<string, unknown>): Record<string, unknown>;
 }
 type LoadDistiller = (wasm: Uint8Array) => Promise<Distiller>;
@@ -47,7 +47,8 @@ async function handle(req: WorkerRequest): Promise<unknown> {
       return { abiVersion: info.abi_version, distillerVersion: info.default_distiller_version ?? '' } satisfies LoadResult;
     }
     case 'distill': {
-      const r = unwrap((await distiller(req.language)).distill({ file_path: req.filePath, source_code: req.source }));
+      const input = typeof req.source === 'string' ? { source_code: req.source } : { source_base64: req.source.base64 };
+      const r = unwrap((await distiller(req.language)).distill({ file_path: req.filePath, ...input }));
       if (typeof r.rule_ir_json !== 'string') throw new Error('LogicDistillery returned no RuleIR.');
       return r.rule_ir_json;
     }

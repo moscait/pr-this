@@ -20,8 +20,7 @@ import {
   overviewDigestOverBudget,
   overviewMessages,
   overviewUsesLogic,
-  PROMPT_VERSION,
-} from './prompts';
+  PROMPT_VERSION, describedWorkbook } from './prompts';
 import { DISTILLER_VERSION } from '../logic/modules';
 import { chat, ProviderConfig } from './providers';
 import type { RelevanceScorer } from './relevance';
@@ -149,7 +148,7 @@ export class Analyzer {
   }
 
   async hasFileDetail(f: DiffFile, _overview: Overview | undefined, cfg: ProviderConfig, o: Pick<Opts, 'maxChars' | 'language'>): Promise<boolean> {
-    if (f.excluded || f.binary || !f.hunks.length) return true;
+    if ((f.excluded || f.binary || !f.hunks.length) && !describedWorkbook(f)) return true;
     return this.exists(this.fileKey(f, cfg, o));
   }
 
@@ -244,7 +243,7 @@ export class Analyzer {
         }
       }
     }
-    if (f.excluded || f.binary || !f.hunks.length) {
+    if ((f.excluded || f.binary || !f.hunks.length) && !describedWorkbook(f)) {
       const narrative = f.image
         ? `Graphic file (${describeImageMeta(f.image.before, f.image.after)}) — see the visual preview below.`
         : f.binary

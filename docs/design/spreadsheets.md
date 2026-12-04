@@ -10,7 +10,7 @@ to Excel workbooks.
 | --- | --- | --- | --- |
 | Design (this page) | PR This | Done | LogicDistillery answered every ask; see [Decisions](#decisions-dec-3-2026) |
 | `xlsx` module, with all five asks | LogicDistillery | Released (v0.1.6) | LogicDistillery #26; released in v0.1.6 (distiller 1.7.0) |
-| Workbooks in logic changes, the AI prompts and the suggestion banner | PR This | Not started | Step 1 below |
+| Workbooks in logic changes, the AI prompts and the suggestion banner | PR This | Done (unreleased) | Step 1 below; see [As built](#as-built-dec-4-2026) |
 | Code that reads or writes a cell, linked to its formula | PR This | Not started | Step 2 below |
 
 ## Summary
@@ -114,6 +114,23 @@ reads a cell shows the formula behind it, using LogicDistillery's `SheetRef` res
 [callers](callers.md) machinery, with one change: the candidate files are code files that mention the workbook's file
 name, searched with `git grep` in the languages whose spreadsheet libraries LogicDistillery recognises. Its own design
 section will follow when step 1 ships.
+
+## As built (Dec 4, 2026)
+
+- The `xlsx` module from v0.1.9 is pinned with the others (1.5 MB); `xlsx` and `xlsm` map to it.
+- A workbook is still excluded from the diff the AI sees ("binary file"), but `logicEligible` makes an exception when
+  that is the only reason, so files excluded by `prThis.excludeFromAI` or as possible secrets are never read.
+- Both sides are read from git as bytes and sent as `source_base64`; the 20 MB limit per side is checked by `cat-file -s`
+  before reading. `changed_rules` gets no hunks (a binary file has none), so every rule is compared.
+- In commit summaries (phase 5), a workbook's entry has no `hunks`, as `commit_changes` asks.
+- **Data only** is a workbook whose rules and constants are unchanged (or only reformatted) but whose data changed;
+  **Formatting only** is one with neither. Changing a constant also changes the data hash, since a constant is a cell
+  that isn't a formula, so its pill reads `1 constant changed · data changed`.
+- The risk shortcut counts data-only workbooks as cosmetic; the commit filter's **Hide cosmetic-only** does not, since
+  `commit-logic`'s `cosmetic` requires that no data changed.
+- Prompts: a described workbook's facts replace its diff in the file and Ask prompts; the overview gets every described
+  workbook's facts in one untrusted block, sharing a quarter of the budget.
+- Metrics are not shown for workbooks yet.
 
 ## Asks of LogicDistillery
 

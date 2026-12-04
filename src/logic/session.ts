@@ -5,8 +5,9 @@ import { isSecretPath } from '../core/diff';
 import { BlobTooLargeError, sessionSides, type Side } from '../core/sides';
 import type { ChangeSession, ChangedField, ChangedRule, DiffFile, FileLogic, LogicLanguage } from '../shared/types';
 import { formatBytes } from '../shared/format';
+import { isWorkbook } from '../shared/logic';
 import { LOGIC_FILES, LOGIC_LANGUAGE_LABELS, LogicModuleError, logicLanguageOf } from './modules';
-import type { LdChangedRules, LdSpan } from './protocol';
+import type { LdCells, LdChangedRules, LdSpan } from './protocol';
 import { NotTextError, type RuleIrSource } from './ruleIr';
 import { CALLER_LANGUAGES, findCallers, hasCallerWork } from './callers';
 
@@ -14,14 +15,31 @@ export { RuleIrCache, RuleIrSource } from './ruleIr';
 
 /** Files larger than this are not distilled. */
 export const MAX_DISTILL_BYTES = 1024 * 1024;
-const TOO_LARGE = 'The file is too large to describe (over 1 MB).';
+/** Workbooks are mostly data, which LogicDistillery skips but still has to unzip; each side may be this large. */
+export const MAX_WORKBOOK_BYTES = 20 * 1024 * 1024;
 
-/** True when LogicDistillery could describe the file: text in a language it reads, and a file that may be sent to the AI. */
+/** The largest version of `path` that is distilled. */
+export function distillLimit(path: string): number {
+  return isWorkbook(path) ? MAX_WORKBOOK_BYTES : MAX_DISTILL_BYTES;
+}
+
+const tooLarge = (path: string) => `The file is too large to describe (over ${isWorkbook(path) ? '20' : '1'} MB).`;
+
+/** Excluded from the AI only because git calls it binary: a workbook that LogicDistillery reads all the same. */
+export function binaryWorkbook(f: Pick<DiffFile, 'path' | 'binary' | 'excluded' | 'excludedReason'>): boolean {
+  return isWorkbook(f.path) && !!f.binary && (!f.excluded || f.excludedReason === 'binary file');
+}
+
+/**
+ * True when LogicDistillery could describe the file: text in a language it reads (or a workbook), and a file that may
+ * be sent to the AI.
+ */
 export function logicEligible(f: DiffFile): boolean {
+  const book = binaryWorkbook(f);
   return (
     !!logicLanguageOf(f.path) &&
-    (!f.binary || !!f.encoding) &&
-    !f.excluded &&
+    (!f.binary || !!f.encoding || book) &&
+    (!f.excluded || book) &&
     !isSecretPath(f.path) &&
     !(f.oldPath && isSecretPath(f.oldPath))
   );
@@ -38,6 +56,7 @@ export function rulePseudocode(s: string | null | undefined): string | undefined
 }
 
 const span = (s: LdSpan | null | undefined) => (s ? { start: s.start_line, end: s.end_line } : undefined);
+const cells = (c: LdCells | null | undefined) => (c ? `${c.sheet}!${c.range}` : undefined);
 
 export function toFileLogic(language: LogicLanguage, distiller: string, r: LdChangedRules): FileLogic {
   const rules: ChangedRule[] = (r.rules ?? []).map((x) => ({
@@ -48,6 +67,8 @@ export function toFileLogic(language: LogicLanguage, distiller: string, r: LdCha
     after: span(x.after_lines),
     beforePseudocode: rulePseudocode(x.before_pseudocode),
     afterPseudocode: rulePseudocode(x.after_pseudocode),
+    ...(x.before_cells ? { beforeCells: cells(x.before_cells) } : {}),
+    ...(x.after_cells ? { afterCells: cells(x.after_cells) } : {}),
   }));
   const outsideRules = (r.outside_rules ?? []).map((h) => ({
     oldStart: h.old_start,
@@ -63,7 +84,7 @@ export function toFileLogic(language: LogicLanguage, distiller: string, r: LdCha
     beforeDeclaration: x.before_declaration?.trim() || undefined,
     afterDeclaration: x.after_declaration?.trim() || undefined,
   }));
-  return { language, distiller, rules, fields, outsideRules };
+  return { language, distiller, rules, fields, outsideRules, ...(r.data_changed !== undefined ? { dataChanged: r.data_changed } : {}) };
 }
 
 export interface DistillOptions {
@@ -169,7 +190,7 @@ export class SessionLogic {
 
     let sides: Map<DiffFile, { before: Side; after: Side }>;
     try {
-      sides = await sessionSides(session, files, MAX_DISTILL_BYTES);
+      sides = await sessionSides(session, files, (f) => distillLimit(f.path));
     } catch (e) {
       for (const f of files) this.fail(f, `Couldn't read the file versions from git: ${(e as Error).message}`, failOpts);
       return;
@@ -189,7 +210,7 @@ export class SessionLogic {
       const { before, after } = sides.get(f)!;
       try {
         const ir = async (side: Side, filePath: string): Promise<string | undefined> => {
-          if ('tooLarge' in side) throw new FileError(TOO_LARGE);
+          if ('tooLarge' in side) throw new FileError(tooLarge(f.path));
           if ('missing' in side) return undefined;
           return this.source.get(lang, side.sha, filePath, side.read, opts.signal);
         };
@@ -210,7 +231,7 @@ export class SessionLogic {
       } catch (err) {
         if (opts.signal?.aborted) return;
         if (err instanceof FileError || err instanceof NotTextError || err instanceof BlobTooLargeError) {
-          this.fail(f, err instanceof BlobTooLargeError ? TOO_LARGE : err.message, failOpts);
+          this.fail(f, err instanceof BlobTooLargeError ? tooLarge(f.path) : err.message, failOpts);
         } else if (err instanceof LogicModuleError) {
           const message = `${LOGIC_LANGUAGE_LABELS[lang]} logic unavailable: ${err.message}`;
           failedLanguages.set(lang, message);

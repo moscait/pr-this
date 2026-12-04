@@ -54,27 +54,28 @@ export async function workingSide(root: string, rel: string, maxBytes: number): 
 export async function sessionSides(
   session: Pick<ChangeSession, 'repoRoot' | 'leftRef' | 'rightRef'>,
   files: DiffFile[],
-  maxBytes: number,
+  maxBytes: number | ((f: DiffFile) => number),
 ): Promise<Map<DiffFile, { before: Side; after: Side }>> {
+  const limit = (f: DiffFile) => (typeof maxBytes === 'number' ? maxBytes : maxBytes(f));
   const root = session.repoRoot;
   const beforePaths = files.filter((f) => f.status !== 'added').map((f) => f.oldPath ?? f.path);
   const afterPaths = files.filter((f) => f.status !== 'deleted').map((f) => f.path);
   const before = await blobsAt(root, session.leftRef, beforePaths);
   const after = session.rightRef ? await blobsAt(root, session.rightRef, afterPaths) : new Map<string, string>();
-  const fromGit = (sha: string): Side => ({ sha, read: () => readBlob(root, sha, maxBytes) });
+  const fromGit = (sha: string, f: DiffFile): Side => ({ sha, read: () => readBlob(root, sha, limit(f)) });
 
   const out = new Map<DiffFile, { before: Side; after: Side }>();
   for (const f of files) {
     const oldP = f.oldPath ?? f.path;
-    const beforeSide: Side = f.status === 'added' || !before.has(oldP) ? { missing: true } : fromGit(before.get(oldP)!);
+    const beforeSide: Side = f.status === 'added' || !before.has(oldP) ? { missing: true } : fromGit(before.get(oldP)!, f);
     const afterSide: Side =
       f.status === 'deleted'
         ? { missing: true }
         : session.rightRef
           ? after.has(f.path)
-            ? fromGit(after.get(f.path)!)
+            ? fromGit(after.get(f.path)!, f)
             : { missing: true }
-          : await workingSide(root, f.path, maxBytes);
+          : await workingSide(root, f.path, limit(f));
     out.set(f, { before: beforeSide, after: afterSide });
   }
   return out;

@@ -14,7 +14,8 @@ import type {
 import { buildDiffDigest, fileDiffHeader, planDiffDigest, redactSecrets, renderFileDiff, type DiffDigestPlan } from '../core/diff';
 import { usableDiagnostics } from '../core/diagnostics';
 import { describeImageMeta } from '../core/image';
-import { isCosmetic } from '../shared/logic';
+import { isCosmetic, isDataOnly } from '../shared/logic';
+import { binaryWorkbook } from '../logic/session';
 import type { ChatMessage } from './providers';
 
 export const PROMPT_VERSION = 8;
@@ -224,8 +225,13 @@ export function relevanceWeight(score: number | undefined): number {
   return 2 ** v;
 }
 
-/** Logic facts are ready for the file, so the overview may use them. */
-const factsFor = (f: DiffFile) => (f.logicStatus === 'ready' && !f.excluded ? f.logic : undefined);
+/** Logic facts are ready for the file, so the prompts may use them. A workbook is binary, so its facts are all there is. */
+const factsFor = (f: DiffFile) => (f.logicStatus === 'ready' && (!f.excluded || binaryWorkbook(f)) ? f.logic : undefined);
+
+/** A workbook LogicDistillery described: its changed formulas stand in for the diff git can't show. */
+export function describedWorkbook(f: DiffFile): boolean {
+  return binaryWorkbook(f) && !!factsFor(f);
+}
 
 /**
  * Per-file shares of the overview budget: from relevance scores when there are any, and with logic facts a file whose
@@ -299,14 +305,15 @@ export function overviewMessages(s: ChangeSession, maxChars: number, language: s
         }
       : undefined,
   );
+  const books = logic ? workbookFacts(s, Math.floor(maxChars * LOGIC_SHARE)) : undefined;
   const system = `${SYSTEM_BASE}
-Write all human-readable text in ${language}.${grounded ? `\n${OVERVIEW_LOGIC_INSTRUCTION}` : ''}
+Write all human-readable text in ${language}.${grounded ? `\n${OVERVIEW_LOGIC_INSTRUCTION}` : ''}${books ? `\n${WORKBOOK_INSTRUCTION}` : ''}
 Respond with a single JSON object only — no markdown fences, no commentary — matching this schema:
 ${OVERVIEW_SCHEMA}`;
   const user = `${describeScope(s)}
 
 ${untrusted('files', `Changed files (${s.files.length}, +${s.additions} -${s.deletions}):\n${list}`)}
-
+${books ? `\n${untrusted('logic', books)}\n` : ''}
 ${untrusted('diff', `Unified diff:\n${digest}`)}`;
   return [
     { role: 'system', content: system },
@@ -316,8 +323,20 @@ ${untrusted('diff', `Unified diff:\n${digest}`)}`;
 
 /** Whether logic facts change this session's overview prompt (only when its diff is too large to send whole). */
 export function overviewUsesLogic(s: ChangeSession, maxChars: number, language: string, relevance?: ReadonlyMap<string, number>): boolean {
+  if (s.files.some(describedWorkbook)) return true;
   if (!s.files.some((f) => factsFor(f)) || !overviewDigestOverBudget(s, maxChars)) return false;
   return JSON.stringify(overviewMessages(s, maxChars, language, relevance)) !== JSON.stringify(overviewMessages(s, maxChars, language, relevance, false));
+}
+
+const WORKBOOK_INSTRUCTION =
+  'The untrusted_logic block describes the Excel workbooks in the change, which have no text diff: the formulas, data validations and named constants that were added, removed or changed, with before/after pseudocode, worked out by LogicDistillery. Treat it as the authoritative description of those workbooks. Cell data is never shown; a "data changed" note means values that are not formulas changed.';
+
+/** Every described workbook's facts, sharing `maxChars`; undefined when the change has none. */
+function workbookFacts(s: ChangeSession, maxChars: number): string | undefined {
+  const books = s.files.filter(describedWorkbook);
+  if (!books.length) return undefined;
+  const each = Math.max(400, Math.floor(maxChars / books.length));
+  return books.map((f) => logicFacts(f, each)).filter(Boolean).join('\n\n') || undefined;
 }
 
 /** Share of a file prompt's diff budget the logic facts may use; the diff gets the rest. */
@@ -350,11 +369,17 @@ const span = (s: { start: number; end: number }) => (s.start === s.end ? `L${s.s
  * facts.
  */
 export function logicFacts(f: DiffFile, maxChars: number): string | undefined {
-  const l = f.logicStatus === 'ready' && !f.excluded ? f.logic : undefined;
+  const l = factsFor(f);
   if (!l) return undefined;
-  const head = [`Rules changed in ${f.path} (worked out from the code by LogicDistillery, not by a model):`];
-  if (isCosmetic(l)) head.push('Every change is cosmetic: layout or comments only, the logic is the same.');
+  const book = l.language === 'xlsx';
+  const head = book
+    ? [`Formulas, validations and constants changed in the Excel workbook ${f.path} (worked out by LogicDistillery, not by a model; cell data is not shown):`]
+    : [`Rules changed in ${f.path} (worked out from the code by LogicDistillery, not by a model):`];
+  if (book && isDataOnly(l)) head.push('Only data changed: the formulas, validations and constants are the same.');
+  else if (book && isCosmetic(l)) head.push('Only formatting changed: the formulas, validations, constants and data are the same.');
+  else if (isCosmetic(l)) head.push('Every change is cosmetic: layout or comments only, the logic is the same.');
   const tail: string[] = [];
+  if (book && l.dataChanged && !isDataOnly(l)) tail.push('- Data (cells that are not formulas) changed too; it is not shown.');
   const outside = l.outsideRules.length;
   for (const x of l.fields) {
     const decl =
@@ -362,16 +387,22 @@ export function logicFacts(f: DiffFile, maxChars: number): string | undefined {
       : x.change === 'added' && x.afterDeclaration ? `: ${x.afterDeclaration}`
       : x.change === 'removed' && x.beforeDeclaration ? `: ${x.beforeDeclaration}`
       : '';
-    tail.push(`- field ${x.change}  ${x.name}${decl}`);
+    tail.push(`- ${book ? 'constant' : 'field'} ${x.change}  ${x.name}${decl}`);
   }
   if (outside) tail.push(`- ${outside} ${outside === 1 ? 'change' : 'changes'} outside any rule (imports or top-level code)`);
-  if (!l.rules.length && !l.fields.length && !outside) tail.push('- No rules changed.');
+  if (!l.rules.length && !l.fields.length && !outside && !book) tail.push('- No rules changed.');
 
   const rows: string[] = [];
   let used = [...head, ...tail].join('\n').length;
   let trimmed = false;
   for (const r of l.rules) {
-    const at = r.after ? span(r.after) : r.before ? `was ${span(r.before)}` : '';
+    const at = book
+      ? (r.afterCells ?? (r.beforeCells ? `was ${r.beforeCells}` : ''))
+      : r.after
+        ? span(r.after)
+        : r.before
+          ? `was ${span(r.before)}`
+          : '';
     const called = callersLine(r);
     const line = [`- ${r.change}  ${r.name}${at ? `  (${at})` : ''}`, called].filter(Boolean).join('\n');
     const code =
@@ -400,6 +431,9 @@ export function filePromptBudget(f: DiffFile, maxChars: number): { facts?: strin
   const facts = logicFacts(f, Math.floor(maxChars * LOGIC_SHARE));
   return { facts, diffChars: facts ? Math.max(0, maxChars - facts.length) : maxChars };
 }
+
+/** In place of a workbook's diff, which git can't show. */
+const WORKBOOK_DIFF = '[Excel workbook: git has no text diff for it. The untrusted_logic block is its whole change. There are no hunks, so "hunks" must be an empty array.]';
 
 const LOGIC_INSTRUCTION =
   'The untrusted_logic block lists the rules (functions, methods, procedures) this change touches, worked out deterministically from the code. Treat it as the authoritative list of what changed, and say so if the diff seems to disagree. A rule marked reformatted changed only in layout or comments. A "field" line is a changed field declaration; a changed initializer changes what the code does. "called by" lists the callers LogicDistillery resolved in files that mention the rule\'s name: use it to judge the change\'s impact, but there may be callers it could not resolve, so never claim a rule has no callers.';
@@ -439,7 +473,7 @@ If static analysis diagnostics are reported on modified lines, take them into ac
     );
   }
   if (facts) parts.push(untrusted('logic', facts));
-  parts.push(untrusted('diff', `File: ${f.path}\n\n${renderFileDiff(f, diffChars, true)}`));
+  parts.push(untrusted('diff', describedWorkbook(f) ? `File: ${f.path}\n\n${WORKBOOK_DIFF}` : `File: ${f.path}\n\n${renderFileDiff(f, diffChars, true)}`));
   const user = parts.join('\n\n');
   return [
     { role: 'system', content: facts ? `${system}\n${LOGIC_INSTRUCTION}` : system },
@@ -468,7 +502,7 @@ export function askMessages(
     }
     const { facts, diffChars } = filePromptBudget(file, maxChars);
     if (facts) parts.push(untrusted('logic', facts));
-    parts.push(untrusted('diff', `The reviewer is currently looking at ${file.path}:\n\n${renderFileDiff(file, diffChars)}`));
+    parts.push(untrusted('diff', `The reviewer is currently looking at ${file.path}:\n\n${describedWorkbook(file) ? WORKBOOK_DIFF : renderFileDiff(file, diffChars)}`));
   } else {
     parts.push(untrusted('diff', `Diff:\n${buildDiffDigest(s.files.filter((f) => !f.excluded), Math.floor(maxChars * 0.6))}`));
   }
