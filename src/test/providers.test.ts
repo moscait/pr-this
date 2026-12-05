@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'fs/promises';
 import * as os from 'os';
 import * as path from 'path';
-import { acceptsTemperature, ADAPTERS, chat, PROVIDERS, ProviderConfig, ProviderError, selectOllamaNumCtx, staysLocal } from '../ai/providers';
+import { acceptsTemperature, ADAPTERS, chat, listModels, PROVIDERS, ProviderConfig, ProviderError, selectOllamaNumCtx, staysLocal } from '../ai/providers';
 import { Analyzer } from '../ai/analyzer';
 import { BackgroundQueue, rankFilesForPrewarm } from '../ai/prewarm';
 import { OVERVIEW_JSON_SCHEMA } from '../ai/prompts';
@@ -466,4 +466,20 @@ test('BackgroundQueue and Analyzer share in-flight overview work when interactiv
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }
+});
+
+test('listModels (Ollama): leaves out models that cannot chat, keeps ones whose capabilities are unknown', async () => {
+  const caps: Record<string, unknown> = {
+    'qwen2.5-coder:7b': { capabilities: ['completion', 'tools'] },
+    'pplx-decider-flash:latest': { capabilities: ['classification'] },
+    'nomic-embed-text:latest': { capabilities: ['embedding'] },
+    'old-model:latest': {},
+  };
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    if (url.endsWith('/api/tags')) return new Response(JSON.stringify({ models: Object.keys(caps).map((name) => ({ name })) }));
+    if (url.endsWith('/api/show')) return new Response(JSON.stringify(caps[(JSON.parse(String(init.body)) as { model: string }).model]));
+    return new Response('', { status: 404 });
+  }) as typeof fetch;
+  const cfg: ProviderConfig = { id: 'ollama', baseUrl: 'http://localhost:11434', model: '', temperature: 0.2, ollamaContextLength: 0 };
+  assert.deepEqual(await listModels(cfg), ['qwen2.5-coder:7b', 'old-model:latest']);
 });

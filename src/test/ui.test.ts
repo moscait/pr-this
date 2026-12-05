@@ -6,7 +6,7 @@ import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { migrateScanSettings, settings } from '../ai/config';
+import { configureProvider, migrateScanSettings, settings } from '../ai/config';
 import { ChangesView, describeFilter, type LogicSource, type RiskSource } from '../changesView';
 import type { CommitFilter } from '../core/git';
 import { editCommitFilter } from '../filterPicker';
@@ -277,4 +277,48 @@ test('Logic History view: entries, how far back it looked, and partial commits',
   view.set({ kind: 'done', history: { ...history, entries: [], partial: 0, limited: false } });
   const none = view.getChildren().map((n) => (view.getTreeItem(n) as unknown as TreeItem).label);
   assert.deepEqual(none.slice(1), ['No logic change found in those commits', 'Looked at 100 commits that changed Fees.java, back to Mar 2025'], 'never claims the rule has no history');
+});
+
+test('provider setup: a rejected API key is not saved and no model is offered with it', async () => {
+  const stored = new Map<string, string>();
+  const secrets = { get: async (k: string) => stored.get(k), store: async (k: string, v: string) => void stored.set(k, v), delete: async (k: string) => void stored.delete(k) };
+  const realFetch = globalThis.fetch;
+  const keys: string[] = [];
+  globalThis.fetch = (async (_url: string, init: RequestInit) => {
+    const key = (init.headers as Record<string, string>)['x-api-key'];
+    keys.push(key);
+    if (key !== 'good-key') return new Response(JSON.stringify({ error: { message: 'invalid x-api-key' } }), { status: 401 });
+    return new Response(JSON.stringify({ data: [{ id: 'claude-sonnet-5-5' }, { id: 'claude-opus-5-5' }] }));
+  }) as typeof fetch;
+  try {
+    ui.answers = [
+      (items: { id: string }[]) => items.find((i) => i.id === 'anthropic'),
+      () => 'bad-key',
+      () => 'Enter Another Key',
+      () => 'good-key',
+      (items: { label: string }[]) => items.find((i) => i.label === 'claude-opus-5-5'),
+    ] as never;
+    assert.equal(await configureProvider(secrets as never), true);
+    assert.deepEqual(keys, ['bad-key', 'good-key']);
+    assert.deepEqual([...stored.values()], ['good-key'], 'only the working key is saved');
+    assert.deepEqual(
+      ui.shown.map((s) => s.kind),
+      ['quickPick', 'inputBox', 'error', 'inputBox', 'quickPick', 'info'],
+      'the model list comes only after a key works',
+    );
+    assert.match(String(ui.shown[2].args[1].detail), /401.*invalid x-api-key[\s\S]*was not saved/);
+    assert.match(String(ui.shown[3].args[0].prompt), /rejected that key \(HTTP 401\)/);
+    assert.deepEqual([config.global.provider, config.global.model], ['anthropic', 'claude-opus-5-5']);
+
+    // Cancelling after a rejection changes nothing.
+    stored.clear();
+    config.reset();
+    ui.reset();
+    ui.answers = [(items: { id: string }[]) => items.find((i) => i.id === 'anthropic'), () => 'bad-key', () => undefined] as never;
+    assert.equal(await configureProvider(secrets as never), false);
+    assert.equal(stored.size, 0);
+    assert.equal(config.global.provider, undefined);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });

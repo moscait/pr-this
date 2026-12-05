@@ -299,61 +299,100 @@ export async function configureProvider(secrets: vscode.SecretStorage): Promise<
   const sameBaseUrl = pick.id === current.provider && baseUrl === current.baseUrl;
   const keyId = secretKeyForProvider(meta.id, effectiveBaseUrl);
   let newKey: string | undefined;
-  let hasKey = false;
+  let insecureConfirmed = false;
+  /** Set when the provider rejected the key just tried, so the prompt says so. */
+  let rejected: string | undefined;
+  let models: string[];
+  let listError: string | undefined;
 
-  if (meta.needsKey || isUserServer(pick.id)) {
+  // Ask for the key, then check it by listing models before anything is saved. A key the provider rejects is never
+  // stored, and no model is offered with it: the user enters another key or stops.
+  for (;;) {
+    let hasKey = false;
     const existing = await loadApiKey(secrets, meta.id, effectiveBaseUrl, sameBaseUrl);
-    const v = await vscode.window.showInputBox({
-      title: `${meta.label} · API key`,
-      prompt: existing
-        ? 'An API key is stored for this server. Leave empty to keep it, or paste a new one.'
-        : meta.needsKey
-          ? 'Paste your API key. It is stored in VS Code Secret Storage, never in settings.'
-          : pick.id === 'llmGateway'
-            ? 'Optional gateway virtual API key (from `llm-gateway genkey`). Leave empty if the gateway has no api_keys configured.'
-            : 'Optional API key (leave empty if your server does not need one).',
-      password: true,
-      ignoreFocusOut: true,
-    });
-    if (v === undefined) return false;
-    newKey = v.trim() || undefined;
-    hasKey = !!(newKey || existing);
-    if (!hasKey && meta.needsKey) {
-      vscode.window.showWarningMessage(`${meta.label} requires an API key.`);
-      return false;
+    newKey = undefined;
+    if (meta.needsKey || isUserServer(pick.id) || rejected) {
+      const v = await vscode.window.showInputBox({
+        title: `${meta.label} · API key`,
+        prompt: rejected
+          ? `${meta.label} rejected that key (${rejected}). Paste a working API key.`
+          : existing
+            ? 'An API key is stored for this server. Leave empty to keep it, or paste a new one.'
+            : meta.needsKey
+              ? 'Paste your API key. It is stored in VS Code Secret Storage, never in settings.'
+              : pick.id === 'llmGateway'
+                ? 'Optional gateway virtual API key (from `llm-gateway genkey`). Leave empty if the gateway has no api_keys configured.'
+                : 'Optional API key (leave empty if your server does not need one).',
+        password: true,
+        ignoreFocusOut: true,
+      });
+      if (v === undefined) return false;
+      newKey = v.trim() || undefined;
+      hasKey = !!(newKey || existing);
+      if (!hasKey && (meta.needsKey || rejected)) {
+        vscode.window.showWarningMessage(`${meta.label} requires an API key.`);
+        return false;
+      }
+      if (rejected && !newKey) continue; // the rejected key again: ask once more
     }
-  }
 
-  if (isInsecureRemoteUrl(effectiveBaseUrl)) {
-    const detail = hasKey
-      ? `${effectiveBaseUrl} uses unencrypted HTTP on a remote host. Your diffs and API key will be sent in cleartext over the network.`
-      : `${effectiveBaseUrl} uses unencrypted HTTP on a remote host. Your diffs will be sent unencrypted over the network.`;
-    const confirm = await vscode.window.showWarningMessage(detail, { modal: true }, 'Use Anyway');
-    if (confirm !== 'Use Anyway') return false;
+    if (!insecureConfirmed && isInsecureRemoteUrl(effectiveBaseUrl)) {
+      const detail = hasKey
+        ? `${effectiveBaseUrl} uses unencrypted HTTP on a remote host. Your diffs and API key will be sent in cleartext over the network.`
+        : `${effectiveBaseUrl} uses unencrypted HTTP on a remote host. Your diffs will be sent unencrypted over the network.`;
+      const confirm = await vscode.window.showWarningMessage(detail, { modal: true }, 'Use Anyway');
+      if (confirm !== 'Use Anyway') return false;
+      insecureConfirmed = true;
+    }
+
+    const probe: ProviderConfig = {
+      id: meta.id,
+      baseUrl: effectiveBaseUrl,
+      model: '',
+      apiKey: newKey ?? existing,
+      temperature: current.temperature,
+      ollamaContextLength: current.ollamaContextLength,
+    };
+    let authError: string | undefined;
+    listError = undefined;
+    models = [];
+    await vscode.window.withProgress(
+      { location: vscode.ProgressLocation.Notification, title: `Checking ${meta.label}…` },
+      async () => {
+        try {
+          models = await listModels(probe);
+        } catch (e) {
+          const status = e instanceof ProviderError ? e.status : undefined;
+          if (status === 401 || status === 403) authError = (e as Error).message;
+          else listError = (e as Error).message;
+        }
+      },
+    );
+    if (authError) {
+      const again = await vscode.window.showErrorMessage(
+        `${meta.label} rejected the API key.`,
+        { modal: true, detail: `${authError}\n\nThe key was not saved. Enter another key, or cancel to keep your current settings.` },
+        'Enter Another Key',
+      );
+      if (again !== 'Enter Another Key') return false;
+      rejected = `HTTP ${authError.match(/returned (\d+)/)?.[1] ?? 'error'}`;
+      continue;
+    }
+    if (listError && meta.local) {
+      // A local server that isn't reachable: say so rather than offering a list that can't be read.
+      const choice = await vscode.window.showWarningMessage(
+        `Couldn't reach ${meta.label}.`,
+        { modal: true, detail: `${listError}\n\nStart it and try again, or enter a model name now and start it later.` },
+        'Try Again',
+        'Enter Model Name',
+      );
+      if (choice === 'Try Again') continue;
+      if (choice !== 'Enter Model Name') return false;
+    }
+    break;
   }
 
   if (newKey) await secrets.store(keyId, newKey);
-
-  const probe: ProviderConfig = {
-    id: meta.id,
-    baseUrl: effectiveBaseUrl,
-    model: '',
-    apiKey: await loadApiKey(secrets, meta.id, effectiveBaseUrl, sameBaseUrl),
-    temperature: current.temperature,
-    ollamaContextLength: current.ollamaContextLength,
-  };
-  let models: string[] = [];
-  let listError: string | undefined;
-  await vscode.window.withProgress(
-    { location: vscode.ProgressLocation.Notification, title: `Fetching ${meta.label} models…` },
-    async () => {
-      try {
-        models = await listModels(probe);
-      } catch (e) {
-        listError = (e as Error).message;
-      }
-    },
-  );
 
   const MANUAL = '$(edit) Enter model name…';
   const AUTO = '$(sparkle) Auto-detect best installed model';
