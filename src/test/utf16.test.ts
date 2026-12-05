@@ -215,3 +215,38 @@ test('commitSession and workingSession decode SSMS UTF-16 LE .sql scripts (added
   assert.equal(delSql.deletions, 6);
   assert.equal(delSql.additions, 0);
 });
+
+test('UTF-8 text that .gitattributes marks binary is diffed as text when LogicDistillery reads its language', async () => {
+  const { dir, git, write } = repo('attr-binary');
+  write('.gitattributes', '*.sql -diff\n*.cs binary\n*.txt binary\n');
+  write('db/Fees.sql', 'CREATE PROCEDURE dbo.LateFee AS\nSELECT 10;\n');
+  write('src/Fees.cs', 'class Fees {\n  int Late(int d) => d > 5 ? 10 : 0;\n}\n');
+  write('notes.txt', 'one\n');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'one');
+  write('db/Fees.sql', 'CREATE PROCEDURE dbo.LateFee AS\nSELECT 12;\n');
+  write('src/Fees.cs', 'class Fees {\n  int Late(int d) => d > 3 ? 10 : 0;\n}\n');
+  write('notes.txt', 'two\n');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'two');
+  const sha = git('rev-parse', 'HEAD').trim();
+
+  const check = (files: { path: string; binary: boolean; encoding?: string; additions: number; deletions: number; hunks: unknown[] }[]) => {
+    for (const p of ['db/Fees.sql', 'src/Fees.cs']) {
+      const f = files.find((x) => x.path === p)!;
+      assert.equal(f.binary, false, p);
+      assert.equal(f.encoding, undefined, `${p}: plain UTF-8`);
+      assert.deepEqual([f.additions, f.deletions, f.hunks.length], [1, 1, 1], p);
+    }
+    assert.equal(files.find((x) => x.path === 'notes.txt')!.binary, true, 'not a LogicDistillery language: stays binary');
+  };
+  const s = await commitSession(dir, sha, []);
+  check(s.files);
+  assert.ok(renderFileDiff(s.files.find((f) => f.path === 'src/Fees.cs')!, 4000).includes('d > 3'));
+
+  write('src/Fees.cs', 'class Fees {\n  int Late(int d) => d > 1 ? 10 : 0;\n}\n');
+  write('db/Fees.sql', 'CREATE PROCEDURE dbo.LateFee AS\nSELECT 15;\n');
+  write('notes.txt', 'three\n');
+  const w = await workingSession(dir, []);
+  check(w.files);
+});
