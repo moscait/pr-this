@@ -5,14 +5,16 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { parseArgs } from 'util';
-import { NOTES_REF, publishNote, readVerified, writeNote } from '../ci/notes';
+import { fetchNotes, NOTES_REF, publishNote, publishNotes, readVerified, writeNote, writeNotes } from '../ci/notes';
+import { branchRetention, branchTips, pruneNotes, pruneRemote } from '../ci/prune';
 import { readSigningKey, signBundle, writeKeyFile } from '../ci/sign';
 import { findRepoRoot, git } from '../core/git';
 import { WorkerDistiller } from '../logic/client';
 import { LogicModuleStore } from '../logic/modules';
 import { RuleIrCache, RuleIrSource } from '../logic/ruleIr';
 import type { CiBundle } from '../shared/ciBundle';
-import { loadSettings, readRunnerConfig } from './config';
+import { backfill, commitsToBackfill } from './backfill';
+import { defaultBranch, loadSettings, readRunnerConfig } from './config';
 import { computeBundle, type RunTarget } from './run';
 
 declare const PR_THIS_VERSION: string;
@@ -23,6 +25,8 @@ Commands:
   run        Compute the exact results for a commit or a range
   verify     Check the bundles filed for a commit or a range against trusted public keys
   settings   Print the settings a run would use, after combining the layers
+  backfill   Compute and file bundles for older commits, skipping those that already have one
+  prune      Drop the bundles retention no longer keeps, and rewrite the notes ref without its history
   keygen     Make a signing key pair
 
 Target (run, verify, settings):
@@ -41,6 +45,17 @@ run:
   --push REMOTE       Also push the notes to REMOTE, retrying if another runner pushed first (implies --note)
   --out FILE          Write the bundle (signed, when signing) here instead of to standard output
   --stats             Print time, memory and sizes to standard error when done
+
+backfill (also takes run's --config, --cache, --sign, --push):
+  --range BASE..HEAD  The commits in this range
+  --branch BRANCH     The commits of this branch (default: the default branch)
+  --since DATE        Only commits since this date (for example 2026-06-01, or "3 months ago")
+  --limit N           At most N commits, newest first (default: 200)
+  --force             Recompute commits that already have a bundle for this LogicDistillery version
+
+prune (also takes --config):
+  --push REMOTE       Prune REMOTE's notes, judging open pull requests by REMOTE's branches
+  --dry-run           Only report what would be dropped
 
 verify:
   --key KEY           A trusted public key (ed25519:…); repeat for several. Also: PR_THIS_CI_PUBLIC_KEYS, comma-separated
@@ -99,6 +114,11 @@ async function main(argv: string[]): Promise<number> {
       'notes-ref': { type: 'string' },
       key: { type: 'string', multiple: true },
       fetch: { type: 'string' },
+      branch: { type: 'string' },
+      since: { type: 'string' },
+      limit: { type: 'string' },
+      force: { type: 'boolean' },
+      'dry-run': { type: 'boolean' },
       version: { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
     },
@@ -112,7 +132,7 @@ async function main(argv: string[]): Promise<number> {
     process.stdout.write(USAGE);
     return values.help ? 0 : 2;
   }
-  if (!['run', 'settings', 'verify', 'keygen'].includes(command)) throw new UsageError(`Unknown command: ${command}`);
+  if (!['run', 'settings', 'verify', 'keygen', 'backfill', 'prune'].includes(command)) throw new UsageError(`Unknown command: ${command}`);
   const warn = (w: string) => process.stderr.write(`pr-this-ci: ${w}\n`);
 
   if (command === 'keygen') {
@@ -125,10 +145,86 @@ async function main(argv: string[]): Promise<number> {
 
   const root = await findRepoRoot(path.resolve(values.repo ?? '.'));
   if (!root) throw new UsageError(`Not in a git repository: ${values.repo ?? process.cwd()}`);
-  const what = target(values);
-  const resolved = await resolveTarget(root, what);
   const ref = values['notes-ref'] ?? NOTES_REF;
   if (!/^refs\/notes\/[\w./-]+$/.test(ref)) throw new UsageError('--notes-ref must be a ref under refs/notes/.');
+  for (const [flag, v] of [['--push', values.push], ['--fetch', values.fetch], ['--branch', values.branch], ['--range', values.range], ['--commit', values.commit]] as const) {
+    if (v?.startsWith('-')) throw new UsageError(`${flag} takes a name, not ${v}`);
+  }
+  const runner = values.config ? readRunnerConfig(values.config) : { settings: {}, warnings: [] };
+  const signingKey = () => {
+    const configKey = runner.settings.signingKey && values.config ? path.resolve(path.dirname(values.config), runner.settings.signingKey) : undefined;
+    const signing = readSigningKey(values.sign ?? configKey);
+    if (signing.warning) warn(signing.warning);
+    return signing;
+  };
+  const withDistiller = async <T>(f: (source: RuleIrSource) => Promise<T>): Promise<T> => {
+    const cache = path.resolve(values.cache ?? process.env.PR_THIS_CI_CACHE ?? path.join(os.homedir(), '.cache', 'pr-this-ci'));
+    const distiller = new WorkerDistiller(path.join(__dirname, 'logicWorker.js'), new LogicModuleStore(path.join(cache, 'modules')));
+    try {
+      return await f(new RuleIrSource(distiller, new RuleIrCache(path.join(cache, 'ruleir'))));
+    } finally {
+      distiller.dispose();
+    }
+  };
+
+  if (command === 'prune') {
+    for (const w of runner.warnings) warn(w);
+    const branch = await defaultBranch(root, runner.settings.defaultBranch);
+    const loaded = await loadSettings(root, branch ?? 'HEAD', runner.settings);
+    for (const w of loaded.warnings) warn(w);
+    const keep = loaded.settings.keep;
+    const tips = await branchTips(root, values.push);
+    const defaultName = branch?.replace(/^origin\//, '');
+    const retention = { keep, now: new Date(), ...(await branchRetention(root, tips, defaultName, keep)) };
+    const opts = { ref, dryRun: values['dry-run'] };
+    const r = values.push ? await pruneRemote(root, retention, values.push, opts) : await pruneNotes(root, retention, opts);
+    const where = values.push ? `${values.push}'s ${ref}` : ref;
+    warn(`${values['dry-run'] ? 'would keep' : 'kept'} ${r.kept} bundles on ${r.notes} commits and ${values['dry-run'] ? 'drop' : 'dropped'} ${r.dropped} in ${where} (keep.days ${keep.days}, pull requests ${keep.pullRequests})`);
+    return 0;
+  }
+
+  if (command === 'backfill') {
+    if (values.commit) throw new UsageError('backfill takes --range or --branch, not --commit.');
+    if (values.range && values.branch) throw new UsageError('Give --range or --branch, not both.');
+    if (values.range && !/^[^.]+\.\.[^.]/.test(values.range)) throw new UsageError('--range takes BASE..HEAD.');
+    const limit = values.limit === undefined ? 200 : Number(values.limit);
+    if (!Number.isInteger(limit) || limit < 1) throw new UsageError('--limit takes a whole number above 0.');
+    for (const w of runner.warnings) warn(w);
+    // A branch name also finds origin's branch of that name, since a CI clone often has no local one.
+    const branch = values.range ? undefined : await defaultBranch(root, values.branch ?? runner.settings.defaultBranch);
+    if (!values.range && !branch) throw new UsageError(values.branch ? `Unknown branch: ${values.branch}` : 'No default branch found; give --branch or --range.');
+    const { commits, more } = await commitsToBackfill(root, { range: values.range, branch, since: values.since, limit }).catch((e: Error) => {
+      throw new UsageError(`Couldn't list the commits: ${e.message}`);
+    });
+    if (more) warn(`more than ${limit} commits; backfilling the newest ${limit} (raise --limit for more)`);
+    const signing = signingKey();
+    if (values.push) await fetchNotes(root, values.push, ref);
+    const started = Date.now();
+    const result = await withDistiller((source) =>
+      backfill({
+        root,
+        commits,
+        runner: runner.settings,
+        source,
+        prThisVersion: PR_THIS_VERSION,
+        sign: (b) => signBundle(b, signing.key),
+        file: async (signed) => {
+          await (values.push ? publishNotes(root, signed, values.push, ref) : writeNotes(root, signed, ref));
+        },
+        force: values.force,
+        ref,
+        onWarning: warn,
+      }),
+    );
+    for (const f of result.failed) warn(`${f.sha}: failed: ${f.error}`);
+    warn(
+      `backfilled ${result.computed.length} commits, skipped ${result.skipped.length} that already had a bundle, ${result.failed.length} failed, in ${Math.round((Date.now() - started) / 1000)} s${result.computed.length ? `; filed in ${ref}${values.push ? `, pushed to ${values.push}` : ''}` : ''}`,
+    );
+    return result.failed.length ? 1 : 0;
+  }
+
+  const what = target(values);
+  const resolved = await resolveTarget(root, what);
 
   if (command === 'verify') {
     const keys = [...(values.key ?? []), ...(process.env.PR_THIS_CI_PUBLIC_KEYS ?? '').split(',')].map((k) => k.trim()).filter(Boolean);
@@ -154,7 +250,6 @@ async function main(argv: string[]): Promise<number> {
     return matching.length ? 0 : 1;
   }
 
-  const runner = values.config ? readRunnerConfig(values.config) : { settings: {}, warnings: [] };
   const loaded = await loadSettings(root, resolved.commit, runner.settings);
   for (const w of [...runner.warnings, ...loaded.warnings]) warn(w);
 
@@ -165,26 +260,10 @@ async function main(argv: string[]): Promise<number> {
 
   // run
   const fileNote = !!values.note || !!values.push;
-  const configKey = runner.settings.signingKey && values.config ? path.resolve(path.dirname(values.config), runner.settings.signingKey) : undefined;
-  const keyFile = values.sign ?? configKey;
-  const signing = fileNote || keyFile ? readSigningKey(keyFile) : undefined;
-  if (signing?.warning) warn(signing.warning);
+  const signing = fileNote || values.sign || runner.settings.signingKey ? signingKey() : undefined;
 
-  const cache = path.resolve(values.cache ?? process.env.PR_THIS_CI_CACHE ?? path.join(os.homedir(), '.cache', 'pr-this-ci'));
-  const distiller = new WorkerDistiller(path.join(__dirname, 'logicWorker.js'), new LogicModuleStore(path.join(cache, 'modules')));
   const started = Date.now();
-  let bundle: CiBundle;
-  try {
-    bundle = await computeBundle({
-      root,
-      target: what,
-      settings: loaded.settings,
-      source: new RuleIrSource(distiller, new RuleIrCache(path.join(cache, 'ruleir'))),
-      prThisVersion: PR_THIS_VERSION,
-    });
-  } finally {
-    distiller.dispose();
-  }
+  const bundle = await withDistiller((source) => computeBundle({ root, target: what, settings: loaded.settings, source, prThisVersion: PR_THIS_VERSION }));
   const signed = signing ? signBundle(bundle, signing.key) : undefined;
   const json = JSON.stringify(signed ?? bundle) + '\n';
   if (values.out) fs.writeFileSync(values.out, json);

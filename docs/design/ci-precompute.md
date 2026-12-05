@@ -10,7 +10,7 @@ module hashes recorded, downloads cached).
 | --- | --- | --- |
 | Design (this page) | Draft | |
 | 1. Headless runner (`src/cli/`) for exact results | Done (unreleased) | `pr-this-ci run` and `settings`; see [As built (step 1)](#as-built-step-1) |
-| 2. Signed bundles, stored as git notes | Done (unreleased) | `keygen`, `run --sign --note --push`, `verify`; see [As built (step 2)](#as-built-step-2). Pruning (retention) and backfill follow |
+| 2. Signed bundles, stored as git notes | Done (unreleased) | `keygen`, `run --sign --note --push`, `verify`; `backfill`, `prune`; see [As built (step 2)](#as-built-step-2) and [Retention and backfill, as built](#retention-and-backfill-as-built) |
 | 3. The extension uses a bundle when one verifies | Not started | Falls back to computing locally, as today |
 | 4. Forgejo/Gitea workflow, then GitHub | Not started | One Actions-style workflow; see [Hosts](#hosts) |
 | 5. Scheduled mode for a self-hosted box (mirrors) | Not started | No CI needed; see [Without CI](#without-ci-a-scheduled-runner) |
@@ -331,8 +331,37 @@ project):
   the extension will do in step 3.
 - **Measured:** the note for one 13-file commit, holding its commit bundle and one range bundle, is 16.6 KB
   (each bundle about 70 KB of JSON).
-- **Not yet:** pruning by `keep` (rewriting the notes ref) and `backfill`. Both rewrite or add many notes at once, so
-  they come next, with their own tests.
+- Pruning and backfill came next; see [Retention and backfill, as built](#retention-and-backfill-as-built).
+
+## Retention and backfill, as built
+
+- **Age** (`src/ci/prune.ts`): a bundle's age runs from the later of its commit's date and when it was filed. A note
+  records `filed` next to each signed bundle, outside the signature, so bundles stay byte-for-byte reproducible.
+  Measuring from the filing date means a backfill of old history lasts `keep.days` from the backfill, not until the
+  next prune. Changing `filed` only changes how long a bundle is kept, and only someone who can push notes can
+  change it. A bundle of unknown age is kept.
+- **What is kept past `keep.days`:**
+  - a commit bundle on one of the newest `keep.perBranch.count` first-parent commits of a listed branch;
+  - with `keep.pullRequests: "until-closed"`, a range bundle whose head is still on a branch other than the default
+    branch. git has no notion of a pull request, so "open" means that its branch still exists and isn't merged. A
+    merged or deleted branch counts as closed. A fork's pull request has no branch in the repository, so its bundle
+    lasts `keep.days`.
+- **`pr-this-ci prune [--push REMOTE] [--dry-run]`** reads `keep` from the layered settings. With `--push` it judges
+  open pull requests by REMOTE's branches, fetched into `refs/pr-this-ci/heads/*`; without it, by the local and
+  remote-tracking branches. It rewrites the notes ref as one commit with no parent: notes that keep everything keep
+  their blob, and notes that lose some get a new one. It does this even when nothing is dropped, since every filed note
+  adds a commit to the ref's history. The push uses `--force-with-lease` against the ref it fetched, so a runner's
+  bundle pushed in between is never lost: the prune starts over (up to eight tries). Runners and readers already fetch
+  the ref with `+`, so they follow the rewrite.
+- **`pr-this-ci backfill (--range BASE..HEAD | --branch B) [--since DATE] [--limit N] [--force]`** lists commits newest
+  first with `git rev-list`. That covers every commit in the range, merged-in branches included, not only first-parent
+  ones. The default is the default branch and at most 200 commits, with a warning when there are more. A branch name
+  also finds `origin/<name>`, since a CI clone often has no local branch. It skips a commit whose note already holds
+  its commit bundle for the current distiller version (`--force` recomputes it). It reads each commit's settings as
+  `run` does, and files the signed bundles 25 at a time, pushing each batch with the same retry as `run --push`, so a
+  long backfill that stops keeps what it has done. A commit that fails is reported, and the backfill goes on and exits 1.
+- **Measured** on this repository: backfilling 20 commits of `main` took about 6 s, including downloading the
+  LogicDistillery modules into an empty cache. Rerunning it skipped all 20 in under a second.
 
 ## To check while building
 
