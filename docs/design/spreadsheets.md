@@ -117,7 +117,7 @@ section will follow when step 1 ships.
 
 ## As built (Dec 4, 2026)
 
-- The `xlsx` module from v0.1.9 is pinned with the others (1.5 MB); `xlsx` and `xlsm` map to it.
+- The `xlsx` module is pinned (from v0.1.9, now v0.1.10) with the others (1.5 MB); `xlsx` and `xlsm` map to it.
 - A workbook is still excluded from the diff the AI sees ("binary file"), but `logicEligible` makes an exception when
   that is the only reason, so files excluded by `prThis.excludeFromAI` or as possible secrets are never read.
 - Both sides are read from git as bytes and sent as `source_base64`; the 20 MB limit per side is checked by `cat-file -s`

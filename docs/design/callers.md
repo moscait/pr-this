@@ -13,7 +13,7 @@ of the [LogicDistillery integration](logic-distillery.md#phased-plan).
 | Rule cards show callers (Lines) | Released (1.0.0) | `CallersRow` in `Logic.tsx`; links open the caller at that side of the change |
 | File and Ask prompts include callers | Released (1.0.0) | In `logicFacts`, so the overview's stand-in rules carry them too |
 | Supertypes followed, so inherited calls resolve | Released (1.1.0) | `filesDeclaring`, `typeNames` in `src/logic/callers.ts`; see [Supertypes](#supertypes) |
-| LogicDistillery: `callers` for several names at once | Not started | Optional; see [Asks of LogicDistillery](#asks-of-logicdistillery) |
+| LogicDistillery: `callers` for several names at once, and unresolved calls | Done (unreleased) | LogicDistillery v0.1.10; see [Asks of LogicDistillery](#asks-of-logicdistillery) |
 
 ## Summary
 
@@ -53,7 +53,8 @@ Two properties drive this design:
 - **It only sees the documents it is given.** A caller in a file we didn't distill is invisible. Choosing those files is
   most of the work.
 - **Unresolved calls are not reported as callers.** For a language whose receiver types LogicDistillery can't determine,
-  callers are silently missing rather than flagged. So an empty answer means "none found", never "none".
+  callers are missing from the resolved list. So an empty answer means "none found", never "none". Since v0.1.10, calls
+  with the rule's name whose target is still open are listed separately as possible callers.
 
 Call resolution across files works for **Java** and **C#** (LogicDistillery #5), and for **T-SQL**: procedures,
 functions and triggers, including SQL that C# sends through ADO.NET, Dapper or EF Core. Python waits on LogicDistillery
@@ -177,12 +178,18 @@ can resolve them.
 
 ## Asks of LogicDistillery
 
-Not blocking; phase 4 works with the current query.
+Both shipped in LogicDistillery v0.1.10 and are used from PR This's v0.1.10 pin:
 
-- **`callers` for several names at once** (`names: [...]`), so a change with many rules builds one call graph instead of
-  one per rule.
-- **Unresolved calls whose name matches**, as their own list, so PR This could show "and 2 calls it couldn't resolve"
-  instead of leaving them out. This also makes Python and TypeScript useful before full type information.
+- **`callers` for several names at once** (`names: [...]`, answering `[{ name, callers, unresolved }]` in request order).
+  `findCallers` sends one query per side and language family, over the union of the files each rule's search found, so
+  the call graph is built once. Each rule then keeps only the calls in its own files, so its "searched N files" stays true.
+- **Unresolved calls whose name matches** (`unresolved`): calls whose receiver type is unknown or ambiguous, or a bare call
+  to no function found. `external` calls and calls on a scanned type without that method are left out by LogicDistillery,
+  since they can't reach the rule. The card shows them dimmed as **May also be called by**, with the reason on hover, and
+  the prompts as "may also be called by (receiver type unknown)". Such an entry has no line of its own, so it points at
+  the calling rule's first line.
+- Not done yet: turning callers on for Python, JavaScript and TypeScript, where most calls are unresolved today. That
+  would show possible callers only, and needs its own wording.
 
 ## Decisions (Dec 2, 2026)
 

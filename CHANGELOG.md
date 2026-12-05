@@ -9,12 +9,13 @@ All notable changes to PR This are listed here. The format follows [Keep a Chang
 - Excel workbooks (`.xlsx`, `.xlsm`) as a LogicDistillery language (`xlsx`, labelled Excel). A changed workbook gets a *Logic changes* card listing the formulas, data validations and constants that changed, with their sheet and cells and before/after pseudocode, instead of "binary file". The file card says **Data only** or **Formatting only** when no formula changed. File explanations, Ask and the overview get the changed formulas as facts; cell data is never sent. A commit that only changes workbook data or formatting is rated low by the risk scan without asking the model. Workbooks are read up to 20 MB per version, and the suggestion banner offers Excel when a change has workbooks.
 
 - Logic history: **PR This: Show Logic History** (editor context menu, or **History** on a rule card in the Change Lens) lists the commits that changed a function's logic, newest first, in a new **Logic History** view. It follows the rule through file renames, moves between files and parameter-type changes, compares the pseudocode before and after each commit, and says how far back it looked (at most 100 commits of the file).
+- Callers: calls with a changed rule's name whose receiver type LogicDistillery couldn't determine are now listed under the rule as **May also be called by**, dimmed, with the reason on hover, and given to the AI as possible callers.
 - Logic filters for the commit list, from LogicDistillery: **Rule changed…** keeps commits that changed the logic of a matching rule or field (a glob such as `*Fee*`, or part of a qualified name), and **Hide cosmetic-only commits** leaves out commits that only reformat code or change comments. A rule moved to another file unchanged doesn't count as a change. They combine with every other filter, including risk, and work through the scan window in the background, locally and without asking. Each commit's summary (rule names and change kinds, no code) is kept in a local index, cleared with **Clear Explanation Cache**.
 
 ### Changed
 
 - `prThis.riskScan.count` and `prThis.riskScan.order` are now `prThis.scan.count` and `prThis.scan.order`, since the logic filters use the same window. Values you set are moved automatically.
-- LogicDistillery is pinned at v0.1.9 (distiller 1.7.0, `commit-logic/2`), which tells history when a rule's parameter types changed. Cached RuleIR stays valid.
+- LogicDistillery is pinned at v0.1.10 (distiller 1.7.0, `commit-logic/2`). Since v0.1.9 it tells history when a rule's parameter types changed. With v0.1.10 a change's callers are found with one query for all its rules instead of one per rule. Cached RuleIR stays valid.
 - The risk scan reuses a commit's logic summary, when there is one, to tell that a commit is cosmetic only.
 
 ## [1.1.0] - 2026-12-03

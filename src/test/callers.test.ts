@@ -161,6 +161,48 @@ test('callers (Java): after a change, through an interface and directly; before 
   }
 });
 
+test('callers: one query per change for all its rules; calls of unknown target are listed as possible callers', async () => {
+  const r = repo();
+  try {
+    r.write('src/p/Fees.java', FEES);
+    r.write('src/p/IFees.java', IFEES);
+    r.write('src/p/Invoice.java', INVOICE);
+    r.write('src/p/Misc.java', 'package p;\nclass Misc {\n  int odd(Object o) {\n    return helper().lateFee(2);\n  }\n}\n');
+    r.commit('one');
+    r.write('src/p/Fees.java', FEES.replace('days > 5', 'days > 3').replace('return 0;', 'return days;'));
+    const sha = r.commit('two');
+
+    const session = await commitSession(r.dir, sha, []);
+    let queries = 0;
+    const counting = new Proxy(distiller, {
+      get(t, k) {
+        const v = Reflect.get(t, k, t) as unknown;
+        if (k === 'callers') return (...a: Parameters<WorkerDistiller['callers']>) => (queries++, t.callers(...a));
+        return typeof v === 'function' ? v.bind(t) : v;
+      },
+    });
+    const logic = new SessionLogic(new RuleIrSource(counting, new RuleIrCache(fs.mkdtempSync(path.join(os.tmpdir(), 'pr-this-callers-cache-')))));
+    await logic.distill(session, { enabled: new Set(['java']), callers: { exclude: [] }, onChange: () => undefined });
+    const rules = session.files.find((f) => f.path === 'src/p/Fees.java')!.logic!.rules;
+    const late = rules.find((x) => x.name === 'Fees.lateFee')!;
+    const waive = rules.find((x) => x.name === 'Fees.waive')!;
+    assert.equal(queries, 1, 'both rules in one callers query');
+    assert.deepEqual(callersOf(late), ['Invoice.close@src/p/Invoice.java:6 via IFees', 'Invoice.close@src/p/Invoice.java:7']);
+    assert.deepEqual(callersOf(waive), ['Invoice.remind@src/p/Invoice.java:11']);
+    // Counts stay each rule's own: Misc mentions lateFee, not waive.
+    assert.equal(late.callers?.searched, 4);
+    assert.equal(waive.callers?.searched, 2);
+
+    assert.deepEqual(late.callers?.unresolved?.map((c) => `${c.name}@${c.path}:${c.line}`), ['Misc.odd@src/p/Misc.java:3']);
+    assert.match(late.callers?.unresolved?.[0].reason ?? '', /helper/);
+    assert.equal(waive.callers?.unresolved, undefined);
+    const facts = logicFacts(session.files.find((f) => f.path === 'src/p/Fees.java')!, 10_000)!;
+    assert.match(facts, /\n {2}may also be called by \(receiver type unknown\): Misc\.odd \(src\/p\/Misc\.java:3\)/);
+  } finally {
+    fs.rmSync(r.dir, { recursive: true, force: true });
+  }
+});
+
 test('callers: uncommitted changes search the working tree, including new files; the file limit is reported', async () => {
   const r = repo();
   try {

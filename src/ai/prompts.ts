@@ -9,6 +9,7 @@ import type {
   HunkNote,
   Overview,
   ReviewFocus,
+  RuleCaller,
   Severity,
 } from '../shared/types';
 import { buildDiffDigest, fileDiffHeader, planDiffDigest, redactSecrets, renderFileDiff, type DiffDigestPlan } from '../core/diff';
@@ -353,10 +354,14 @@ function callersLine(r: ChangedRule): string | undefined {
   const scope =
     (c.searched < c.mentioned ? `searched ${c.searched} of ${c.mentioned} files that mention its name` : `in ${c.searched} ${c.searched === 1 ? 'file' : 'files'} that mention its name`) + related;
   const when = c.side === 'before' ? ' (before this change)' : '';
-  if (!c.callers.length) return `  called by${when}: none found ${scope}`;
-  const shown = c.callers.slice(0, PROMPT_CALLERS).map((x) => `${x.name} (${x.path}:${x.line}${x.via ? `, via ${x.via}` : ''})`);
-  const more = c.callers.length - shown.length;
-  return `  called by${when}: ${shown.join(', ')}${more > 0 ? `, and ${more} more` : ''}; ${scope}`;
+  const list = (xs: RuleCaller[]) => {
+    const shown = xs.slice(0, PROMPT_CALLERS).map((x) => `${x.name} (${x.path}:${x.line}${x.via ? `, via ${x.via}` : ''})`);
+    const more = xs.length - shown.length;
+    return `${shown.join(', ')}${more > 0 ? `, and ${more} more` : ''}`;
+  };
+  const maybe = c.unresolved?.length ? `\n  may also be called by${when} (receiver type unknown): ${list(c.unresolved)}` : '';
+  if (!c.callers.length) return `  called by${when}: none found ${scope}${maybe}`;
+  return `  called by${when}: ${list(c.callers)}; ${scope}${maybe}`;
 }
 
 const indent = (text: string) => text.replace(/\n+$/, '').replace(/^/gm, '      ');
@@ -436,7 +441,7 @@ export function filePromptBudget(f: DiffFile, maxChars: number): { facts?: strin
 const WORKBOOK_DIFF = '[Excel workbook: git has no text diff for it. The untrusted_logic block is its whole change. There are no hunks, so "hunks" must be an empty array.]';
 
 const LOGIC_INSTRUCTION =
-  'The untrusted_logic block lists the rules (functions, methods, procedures) this change touches, worked out deterministically from the code. Treat it as the authoritative list of what changed, and say so if the diff seems to disagree. A rule marked reformatted changed only in layout or comments. A "field" line is a changed field declaration; a changed initializer changes what the code does. "called by" lists the callers LogicDistillery resolved in files that mention the rule\'s name: use it to judge the change\'s impact, but there may be callers it could not resolve, so never claim a rule has no callers.';
+  'The untrusted_logic block lists the rules (functions, methods, procedures) this change touches, worked out deterministically from the code. Treat it as the authoritative list of what changed, and say so if the diff seems to disagree. A rule marked reformatted changed only in layout or comments. A "field" line is a changed field declaration; a changed initializer changes what the code does. "called by" lists the callers LogicDistillery resolved in files that mention the rule\'s name: use it to judge the change\'s impact, but there may be callers it could not resolve, so never claim a rule has no callers. "may also be called by" lists calls with the rule\'s name whose target could not be determined: they may or may not reach it.';
 
 export function fileMessages(s: ChangeSession, f: DiffFile, overview: Overview | undefined, maxChars: number, language: string): ChatMessage[] {
   const system = `${SYSTEM_BASE}

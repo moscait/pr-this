@@ -9,7 +9,7 @@ import type { ChangedRule, ChangeSession, DiffFile, LogicLanguage, RuleCaller } 
 
 export { callName } from '../shared/logic';
 import { callName, logicLanguageOf } from '../shared/logic';
-import type { LdCallEdge } from './protocol';
+import type { LdCallEdge, LdCallersOf } from './protocol';
 import type { RuleIrSource } from './ruleIr';
 
 /** Languages whose calls LogicDistillery resolves across files today. */
@@ -27,6 +27,9 @@ const PATTERNS: Partial<Record<LogicLanguage, string[]>> = {
   csharp: ['*.cs'],
   tsql: ['*.sql'],
 };
+
+/** The turned-on languages whose code can call a rule in `language`. */
+const familyOf = (language: LogicLanguage, enabled: ReadonlySet<LogicLanguage>) => (FAMILY[language] ?? [language]).filter((l) => enabled.has(l));
 
 /** Most candidate files distilled for one side of a change. */
 export const MAX_CANDIDATE_FILES = 200;
@@ -151,7 +154,7 @@ export async function findCallers(session: ChangeSession, source: RuleIrSource, 
     const mentions = new Map<Job, string[]>();
     const searches = new Map<string, Promise<string[]>>();
     for (const j of sideJobs) {
-      const languages = (FAMILY[j.language] ?? [j.language]).filter((l) => opts.enabled.has(l));
+      const languages = familyOf(j.language, opts.enabled);
       const key = `${j.word}\0${languages.join()}`;
       if (!searches.has(key)) searches.set(key, filesMentioning(root, rev, j.word, languages).catch(() => []));
       mentions.set(j, (await searches.get(key)!).filter(allowed));
@@ -204,25 +207,53 @@ export async function findCallers(session: ChangeSession, source: RuleIrSource, 
       return [...set];
     };
 
+    const searchedOf = new Map<Job, { searched: string[]; paths: string[] }>();
     for (const j of sideJobs) {
-      const mentioned = mentions.get(j)!;
-      const searched = mentioned.filter((p) => docs.has(p));
-      const paths = await withSupertypes(j, searched);
+      const searched = mentions.get(j)!.filter((p) => docs.has(p));
+      searchedOf.set(j, { searched, paths: await withSupertypes(j, searched) });
       if (opts.signal?.aborted) return;
-      const documents = paths.map((p) => ({ path: p, ir: docs.get(p)! }));
-      let callers: RuleCaller[] = [];
-      if (documents.length) {
+    }
+
+    // One query per language family builds the call graph once for all its rules, over every file any of them needs.
+    const groups = new Map<string, Job[]>();
+    for (const j of sideJobs) {
+      const key = familyOf(j.language, opts.enabled).join();
+      groups.set(key, [...(groups.get(key) ?? []), j]);
+    }
+    for (const group of groups.values()) {
+      const union = [...new Set(group.flatMap((j) => searchedOf.get(j)!.paths))];
+      let answers: Map<string, LdCallersOf> | undefined;
+      if (union.length) {
         try {
-          const edges = await source.distiller.callers(j.language, documents, j.rule.name, opts.signal);
-          callers = toCallers(edges, j.rule.name, side === 'before' ? (j.file.oldPath ?? j.file.path) : j.file.path);
+          const names = [...new Set(group.map((j) => j.rule.name))];
+          const documents = union.map((p) => ({ path: p, ir: docs.get(p)! }));
+          answers = new Map((await source.distiller.callers(group[0].language, documents, names, opts.signal)).map((a) => [a.name, a]));
         } catch {
           if (opts.signal?.aborted) return;
-          continue; // this rule stays without callers
+          continue; // these rules stay without callers
         }
       }
-      const related = documents.length - searched.length;
-      j.rule.callers = { side, callers, searched: searched.length, mentioned: mentioned.length, ...(related ? { related } : {}) };
-      done.add(j.file);
+      for (const j of group) {
+        const { searched, paths } = searchedOf.get(j)!;
+        const answer = answers?.get(j.rule.name);
+        if (paths.length && !answer) continue;
+        // Each rule reports only calls in the files its own search covered, so its counts say where it looked.
+        const own = new Set(paths);
+        const inOwn = (e: LdCallEdge) => own.has(e.caller.file_path);
+        const rulePath = side === 'before' ? (j.file.oldPath ?? j.file.path) : j.file.path;
+        const callers = answer ? toCallers(answer.callers.filter(inOwn), j.rule.name, rulePath) : [];
+        const unresolved = answer ? toCallers(answer.unresolved.filter(inOwn), j.rule.name, rulePath) : [];
+        const related = paths.length - searched.length;
+        j.rule.callers = {
+          side,
+          callers,
+          ...(unresolved.length ? { unresolved } : {}),
+          searched: searched.length,
+          mentioned: mentions.get(j)!.length,
+          ...(related ? { related } : {}),
+        };
+        done.add(j.file);
+      }
     }
   }
   for (const f of done) opts.onChange(f);
@@ -259,7 +290,7 @@ async function loadDocs(root: string, rev: string | undefined, paths: string[], 
   return out;
 }
 
-/** One entry per calling rule and line, leaving out the rule calling itself. */
+/** One entry per calling rule and line, leaving out the rule calling itself. Also used for the unresolved calls. */
 export function toCallers(edges: LdCallEdge[], ruleName: string, rulePath: string): RuleCaller[] {
   const out: RuleCaller[] = [];
   const seen = new Set<string>();
@@ -274,6 +305,7 @@ export function toCallers(edges: LdCallEdge[], ruleName: string, rulePath: strin
       path: e.caller.file_path,
       line,
       ...(e.resolution.status === 'candidates' && e.resolution.via ? { via: e.resolution.via } : {}),
+      ...(e.resolution.status === 'unresolved' && e.resolution.reason ? { reason: e.resolution.reason } : {}),
     });
   }
   return out.sort((a, b) => a.path.localeCompare(b.path) || a.line - b.line);

@@ -1,5 +1,5 @@
 import { useEffect, useState, type Dispatch } from 'react';
-import type { ChangedField, ChangedRule, DiffFile, LineSpan, LogicLanguage } from '../../../src/shared/types';
+import type { ChangedField, ChangedRule, DiffFile, LineSpan, LogicLanguage, RuleCaller } from '../../../src/shared/types';
 import { callName, hunkForRule, isCosmetic, isDataOnly, isWorkbook, logicLanguageOf, logicPillText, LOGIC_LANGUAGE_LABELS, suggestedLanguages } from '../../../src/shared/logic';
 import type { Action, State } from '../state';
 import { formatBytes } from '../../../src/shared/format';
@@ -101,7 +101,60 @@ const fileName = (p: string) => p.slice(p.lastIndexOf('/') + 1);
  * a call it couldn't resolve is missing, so an empty list says where it looked.
  */
 function CallersRow({ rule }: { rule: ChangedRule }) {
+  const c = rule.callers;
+  if (!c) return null;
+  return (
+    <>
+      <ResolvedCallers rule={rule} />
+      {!!c.unresolved?.length && (
+        <CallerList
+          label={c.side === 'before' ? 'May also have been called by' : 'May also be called by'}
+          callers={c.unresolved}
+          side={c.side}
+          title="Calls with this name whose receiver's type LogicDistillery couldn't determine, so they may or may not reach this rule."
+          muted
+        />
+      )}
+    </>
+  );
+}
+
+/** A list of calls, the first few shown, each opening its line. */
+function CallerList({ label, callers, side, title, muted }: { label: string; callers: RuleCaller[]; side: 'before' | 'after'; title: string; muted?: boolean }) {
   const [all, setAll] = useState(false);
+  const shown = all ? callers : callers.slice(0, CALLERS_SHOWN);
+  return (
+    <div className={`rule-callers small${muted ? ' muted' : ''}`} title={title}>
+      <span className="muted">
+        {label} {callers.length}:
+      </span>{' '}
+      {shown.map((x, i) => (
+        <span key={`${x.path}:${x.line}:${x.name}`}>
+          {i > 0 && <span className="muted"> · </span>}
+          <button
+            className="link mono"
+            title={`${x.path}:${x.line}${x.via ? ` (through ${x.via}, which has other implementations)` : ''}${x.reason ? ` (${x.reason})` : ''}`}
+            onClick={() => send({ type: 'openFile', path: x.path, line: x.line, side: side === 'before' ? 'old' : 'new' })}
+          >
+            {x.name}
+          </button>
+          <span className="muted">
+            {' '}
+            ({fileName(x.path)}:{x.line}
+            {x.via ? `, via ${x.via}` : ''})
+          </span>
+        </span>
+      ))}
+      {callers.length > CALLERS_SHOWN && (
+        <button className="link rule-callers-more" onClick={() => setAll(!all)}>
+          {all ? ' show fewer' : ` and ${callers.length - CALLERS_SHOWN} more`}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function ResolvedCallers({ rule }: { rule: ChangedRule }) {
   const c = rule.callers;
   if (!c) return null;
   const word = callName(rule.name) ?? rule.name;
@@ -113,41 +166,12 @@ function CallersRow({ rule }: { rule: ChangedRule }) {
   const label = c.side === 'before' ? 'Called before this change by' : 'Called by';
   if (!c.callers.length) {
     return (
-      <div className="rule-callers muted small" title="Found by LogicDistillery. A call it couldn't resolve isn't listed.">
+      <div className="rule-callers muted small" title="Found by LogicDistillery. Calls it couldn't resolve are listed separately when there are any.">
         No callers found {where}.
       </div>
     );
   }
-  const shown = all ? c.callers : c.callers.slice(0, CALLERS_SHOWN);
-  return (
-    <div className="rule-callers small" title={`Found by LogicDistillery ${where}. A call it couldn't resolve isn't listed.`}>
-      <span className="muted">
-        {label} {c.callers.length}:
-      </span>{' '}
-      {shown.map((x, i) => (
-        <span key={`${x.path}:${x.line}:${x.name}`}>
-          {i > 0 && <span className="muted"> · </span>}
-          <button
-            className="link mono"
-            title={`${x.path}:${x.line}${x.via ? ` (through ${x.via}, which has other implementations)` : ''}`}
-            onClick={() => send({ type: 'openFile', path: x.path, line: x.line, side: c.side === 'before' ? 'old' : 'new' })}
-          >
-            {x.name}
-          </button>
-          <span className="muted">
-            {' '}
-            ({fileName(x.path)}:{x.line}
-            {x.via ? `, via ${x.via}` : ''})
-          </span>
-        </span>
-      ))}
-      {c.callers.length > CALLERS_SHOWN && (
-        <button className="link rule-callers-more" onClick={() => setAll(!all)}>
-          {all ? ' show fewer' : ` and ${c.callers.length - CALLERS_SHOWN} more`}
-        </button>
-      )}
-    </div>
-  );
+  return <CallerList label={label} callers={c.callers} side={c.side} title={`Found by LogicDistillery ${where}.`} />;
 }
 
 function RuleRow({ file, rule }: { file: DiffFile; rule: ChangedRule }) {
