@@ -302,6 +302,7 @@ test('SessionMetrics: both sides of a commit, renames, additions, deletions, lan
       },
       changedRules: (...a) => distiller.changedRules(...a),
       callers: (...a) => distiller.callers(...a),
+      calls: (...a) => distiller.calls(...a),
       commitChanges: (...a) => distiller.commitChanges(...a),
       dispose: () => undefined,
     };

@@ -4,6 +4,10 @@ All notable changes to PR This are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+
+- **Excel cell-to-formula links**: workbook formula cards now list the Python (`openpyxl`/`xlwings`), Java (Apache POI), C# (ClosedXML/EPPlus), TypeScript, and JavaScript (`xlsx`/`exceljs`) rules that read or write their cells, and code rule cards that access workbook cells link directly to each target workbook formula and its lifted expression (in the Change Lens, AI prompts, determinism grounding, and CI bundles).
+
 ## [1.7.0] - 2026-12-05
 
 ### Added

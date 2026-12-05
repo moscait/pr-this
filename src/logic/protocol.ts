@@ -127,6 +127,8 @@ export type WorkerRequest =
   | { id: number; op: 'changedRules'; language: LogicLanguage; before?: string; after?: string; hunks: LdHunk[] }
   /** Calls that resolve to the rule `name`, across `documents` (RuleIR as JSON text, each with the path it is at now). */
   | { id: number; op: 'callers'; language: LogicLanguage; documents: { path: string; ir: string }[]; names: string[] }
+  /** Calls made by the rule `name` (optionally scoped to `filePath`, v0.1.14), across `documents`. */
+  | { id: number; op: 'calls'; language: LogicLanguage; documents: { path: string; ir: string }[]; name: string; filePath?: string }
   /** A commit's logic summary from every changed file at once; answers with the summary only. Any loaded module can. */
   | { id: number; op: 'commitChanges'; language: LogicLanguage; files: LdCommitFile[]; undescribed: string[] };
 

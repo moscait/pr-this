@@ -3,7 +3,7 @@
 What's done and what's left, at a glance. Each item links to the design doc that has the details and is the record;
 this page only collects their status. Update it in the same PR as the design doc.
 
-Last updated: 2026-12-05, for the 1.7.0 release.
+Last updated: 2026-12-05, after Excel step 2 (code linked to workbook cells/formulas).
 
 ## Logic changes (LogicDistillery)
 
@@ -21,8 +21,8 @@ See [logic-distillery.md](design/logic-distillery.md).
 - [x] Workbook calculations; PostgreSQL and MySQL data statements (LogicDistillery v0.1.12, 1.5.0)
 - [x] LogicDistillery v0.1.13: TypeScript calls resolved through types (1.6.0)
 - [x] LogicDistillery v0.1.14: a local name or parameter shadowing an import is no longer taken for the import (1.7.0)
-- [ ] Excel: code that reads or writes a cell, linked to its formula
-      ([spreadsheets.md, step 2](design/spreadsheets.md#step-2-code-that-reads-or-writes-cells))
+- [x] Excel: code that reads or writes a cell, linked to its formula
+      ([spreadsheets.md, step 2](design/spreadsheets.md#step-2-code-that-reads-or-writes-cells), unreleased)
 - [ ] Excel templates (`.xltx`, `.xltm`): asked LogicDistillery, no answer yet
 
 ## Callers

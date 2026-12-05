@@ -8,6 +8,7 @@ import { logicEligible } from '../logic/session';
 import type { CiBundle, CiFileResult } from '../shared/ciBundle';
 import { isLogicLanguage } from '../shared/logic';
 import type {
+  CellFormulaLink,
   ChangeSession,
   ChangedField,
   ChangedRule,
@@ -71,6 +72,7 @@ function isRuleCaller(v: unknown): v is RuleCaller {
   if (!isStr(v.name) || !isStr(v.path) || !isNum(v.line)) return false;
   if (v.via !== undefined && !isStr(v.via)) return false;
   if (v.reason !== undefined && !isStr(v.reason)) return false;
+  if (v.access !== undefined && v.access !== 'read' && v.access !== 'write') return false;
   return true;
 }
 
@@ -81,6 +83,16 @@ function isRuleCallers(v: unknown): v is RuleCallers {
   if (v.unresolved !== undefined && (!Array.isArray(v.unresolved) || !v.unresolved.every(isRuleCaller))) return false;
   if (!isNum(v.searched) || !isNum(v.mentioned)) return false;
   if (v.related !== undefined && !isNum(v.related)) return false;
+  if (v.target !== undefined && !isStr(v.target)) return false;
+  return true;
+}
+
+function isCellFormulaLink(v: unknown): v is CellFormulaLink {
+  if (!isObj(v)) return false;
+  if (!isStr(v.workbook) || !isStr(v.formula) || !isStr(v.cell)) return false;
+  if (v.access !== 'read' && v.access !== 'write') return false;
+  if (!isNum(v.line)) return false;
+  if (v.summary !== undefined && !isStr(v.summary)) return false;
   return true;
 }
 
@@ -93,6 +105,7 @@ function isChangedRule(v: unknown): v is ChangedRule {
   if (v.beforePseudocode !== undefined && !isStr(v.beforePseudocode)) return false;
   if (v.afterPseudocode !== undefined && !isStr(v.afterPseudocode)) return false;
   if (v.callers !== undefined && !isRuleCallers(v.callers)) return false;
+  if (v.sheetRefs !== undefined && (!Array.isArray(v.sheetRefs) || !v.sheetRefs.every(isCellFormulaLink))) return false;
   if (v.beforeCells !== undefined && !isStr(v.beforeCells)) return false;
   if (v.afterCells !== undefined && !isStr(v.afterCells)) return false;
   return true;

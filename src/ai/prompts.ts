@@ -347,21 +347,38 @@ const LOGIC_SHARE = 0.25;
 const PROMPT_CALLERS = 10;
 
 /** A rule's callers as one prompt line, or undefined when they weren't looked for. */
-function callersLine(r: ChangedRule): string | undefined {
+function callersLine(r: ChangedRule, book = false): string | undefined {
   const c = r.callers;
   if (!c) return undefined;
   const related = c.related ? ` and ${c.related} that ${c.related === 1 ? 'declares a supertype' : 'declare supertypes'}` : '';
+  const what = c.target ? `mention ${c.target}` : 'mention its name';
   const scope =
-    (c.searched < c.mentioned ? `searched ${c.searched} of ${c.mentioned} files that mention its name` : `in ${c.searched} ${c.searched === 1 ? 'file' : 'files'} that mention its name`) + related;
+    (c.searched < c.mentioned ? `searched ${c.searched} of ${c.mentioned} files that ${what}` : `in ${c.searched} ${c.searched === 1 ? 'file' : 'files'} that ${what}`) + related;
   const when = c.side === 'before' ? ' (before this change)' : '';
   const list = (xs: RuleCaller[]) => {
-    const shown = xs.slice(0, PROMPT_CALLERS).map((x) => `${x.name} (${x.path}:${x.line}${x.via ? `, via ${x.via}` : ''})`);
+    const shown = xs.slice(0, PROMPT_CALLERS).map((x) => {
+      const extra = [x.access ? (x.access === 'write' ? 'writes' : 'reads') : '', x.via ? `via ${x.via}` : ''].filter(Boolean).join(', ');
+      return `${x.name} (${x.path}:${x.line}${extra ? `, ${extra}` : ''})`;
+    });
     const more = xs.length - shown.length;
     return `${shown.join(', ')}${more > 0 ? `, and ${more} more` : ''}`;
   };
+  const label = book ? 'cells read/written by' : 'called by';
   const maybe = c.unresolved?.length ? `\n  may also be called by${when} (receiver type unknown): ${list(c.unresolved)}` : '';
-  if (!c.callers.length) return `  called by${when}: none found ${scope}${maybe}`;
-  return `  called by${when}: ${list(c.callers)}; ${scope}${maybe}`;
+  if (!c.callers.length) return `  ${label}${when}: none found ${scope}${maybe}`;
+  return `  ${label}${when}: ${list(c.callers)}; ${scope}${maybe}`;
+}
+
+/** Workbook formulas linked to cells a code rule reads or writes, or undefined when there are none. */
+function sheetRefsLine(r: ChangedRule): string | undefined {
+  if (!r.sheetRefs?.length) return undefined;
+  const shown = r.sheetRefs.slice(0, PROMPT_CALLERS).map((x) => {
+    const verb = x.access === 'write' ? 'writes' : 'reads';
+    const expr = x.summary ? ` (= ${x.summary})` : '';
+    return `${verb} ${x.cell} -> ${x.workbook} ${x.formula}${expr} (L${x.line})`;
+  });
+  const more = r.sheetRefs.length - shown.length;
+  return `  workbook cells: ${shown.join('; ')}${more > 0 ? `; and ${more} more` : ''}`;
 }
 
 const indent = (text: string) => text.replace(/\n+$/, '').replace(/^/gm, '      ');
@@ -408,9 +425,10 @@ export function logicFacts(f: DiffFile, maxChars: number): string | undefined {
         : r.before
           ? `was ${span(r.before)}`
           : '';
-    const called = callersLine(r);
+    const called = callersLine(r, book);
+    const sheets = sheetRefsLine(r);
     const kind = book ? (isCalculation(r) ? 'calculation ' : 'formula ') : '';
-    const line = [`- ${r.change}  ${kind}${r.name}${at ? `  (${at})` : ''}`, called].filter(Boolean).join('\n');
+    const line = [`- ${r.change}  ${kind}${r.name}${at ? `  (${at})` : ''}`, called, sheets].filter(Boolean).join('\n');
     const code =
       r.change === 'reformatted'
         ? []
@@ -442,7 +460,7 @@ export function filePromptBudget(f: DiffFile, maxChars: number): { facts?: strin
 const WORKBOOK_DIFF = '[Excel workbook: git has no text diff for it. The untrusted_logic block is its whole change. There are no hunks, so "hunks" must be an empty array.]';
 
 const LOGIC_INSTRUCTION =
-  'The untrusted_logic block lists the rules (functions, methods, procedures) this change touches, worked out deterministically from the code. Treat it as the authoritative list of what changed, and say so if the diff seems to disagree. A rule marked reformatted changed only in layout or comments. A "field" line is a changed field declaration; a changed initializer changes what the code does. "called by" lists the callers LogicDistillery resolved in files that mention the rule\'s name: use it to judge the change\'s impact, but there may be callers it could not resolve, so never claim a rule has no callers. "may also be called by" lists calls with the rule\'s name whose target could not be determined: they may or may not reach it.';
+  'The untrusted_logic block lists the rules (functions, methods, procedures) this change touches, worked out deterministically from the code. Treat it as the authoritative list of what changed, and say so if the diff seems to disagree. A rule marked reformatted changed only in layout or comments. A "field" line is a changed field declaration; a changed initializer changes what the code does. "called by" lists the callers LogicDistillery resolved in files that mention the rule\'s name: use it to judge the change\'s impact, but there may be callers it could not resolve, so never claim a rule has no callers. "may also be called by" lists calls with the rule\'s name whose target could not be determined: they may or may not reach it. "workbook cells" lists Excel workbook cells the code reads or writes, linked to the formula behind each cell.';
 
 export function fileMessages(s: ChangeSession, f: DiffFile, overview: Overview | undefined, maxChars: number, language: string): ChatMessage[] {
   const system = `${SYSTEM_BASE}
