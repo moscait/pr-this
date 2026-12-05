@@ -692,6 +692,35 @@
           ],
           "description": "Pre-compute explanations in the background (HEAD commit, top review-focus files, and the commits a risk filter rates) while idle, and immediately yield whenever you start an interactive action. With a cloud provider and `local`, a risk filter asks before rating commits. Can only be set in user settings.",
           "scope": "machine"
+        },
+        "prThis.ci.publicKeys": {
+          "type": "array",
+          "default": [],
+          "scope": "resource",
+          "items": {
+            "type": "string"
+          },
+          "markdownDescription": "Ed25519 public keys (`ed25519:<base64>`, from `pr-this-ci keygen`) trusted to sign precomputed PR This CI bundles stored in git notes (`refs/notes/pr-this`). Listing one or more keys turns CI bundle reading on for this workspace: verified bundles with a matching LogicDistillery version are shown at once without downloading or running modules locally, even for languages turned off in `#prThis.logicDistillery.languages#`. List multiple keys during key rotation."
+        },
+        "prThis.ci.results": {
+          "type": "string",
+          "default": "origin",
+          "scope": "resource",
+          "markdownDescription": "Git remote name (default `origin`) or repository URL where PR This CI stores its `refs/notes/pr-this` notes. Set a separate repository URL for read-only mirrors or when CI pushes notes outside the main repository."
+        },
+        "prThis.ci.fetch": {
+          "type": "string",
+          "default": "auto",
+          "scope": "resource",
+          "enum": [
+            "auto",
+            "off"
+          ],
+          "enumDescriptions": [
+            "Fetch refs/notes/pr-this automatically when opening a change if not fetched in the last few minutes",
+            "Read only notes already present locally; never run git fetch"
+          ],
+          "markdownDescription": "Whether PR This automatically fetches `refs/notes/pr-this` from `#prThis.ci.results#` when `#prThis.ci.publicKeys#` is configured."
         }
       }
     }

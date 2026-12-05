@@ -110,8 +110,8 @@ export function LinesLevel({ state, dispatch }: { state: State; dispatch: Dispat
             </header>
             {file.oldPath && <div className="rename-note muted small">Renamed from {file.oldPath}</div>}
             {statusText(file) && <div className={`diag-status-note muted small ${file.diagnosticsStatus}`} data-pending={file.diagnosticsStatus === 'pending' ? 'exact' : undefined}>{statusText(file)}</div>}
-            <FileMetricsPanel file={file} />
-            <FileLogicPanel file={file} />
+            <FileMetricsPanel file={file} scopeKind={state.session?.scope.kind} />
+            <FileLogicPanel file={file} ci={state.session?.ci} scopeKind={state.session?.scope.kind} />
 
             <section className="narrative card">
               {d ? (

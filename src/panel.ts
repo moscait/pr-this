@@ -15,6 +15,9 @@ import { buildImageSide } from './core/image';
 import type { StaticAnalysis } from './staticAnalysis';
 import type { SessionMetrics } from './metrics/session';
 import type { SessionLogic } from './logic/session';
+import { SETTLE_TIMEOUT_MS } from './logic/session';
+import { clearCiResults } from './ci/load';
+import { ciBundles, ciReaderConfig } from './ciConfig';
 import { dismissSuggestions, enableLanguages, enabledLanguages, LANGUAGES_SETTING, logicSuggest } from './codeLogic';
 
 /** A webview panel showing one change session at all zoom levels. */
@@ -30,6 +33,8 @@ export class LensPanel {
   private disposables: vscode.Disposable[] = [];
   private metricsCtl?: AbortController;
   private logicCtl?: AbortController;
+  private ciCtl?: AbortController;
+  private ciReady: Promise<void> = Promise.resolve();
 
   static show(
     ctx: vscode.ExtensionContext,
@@ -67,6 +72,11 @@ export class LensPanel {
     for (const p of LensPanel.panels.values()) void p.prepareLogic();
   }
 
+  /** Re-read CI bundles and fall back to local computation, e.g. after `prThis.ci.*` settings change. */
+  static reloadCi(): void {
+    for (const p of LensPanel.panels.values()) void p.prepareExact(true);
+  }
+
   private static sendLogicConfigAll(): void {
     for (const p of LensPanel.panels.values()) void p.sendLogicConfig();
   }
@@ -96,8 +106,7 @@ export class LensPanel {
     panel.onDidDispose(() => this.dispose(), null, this.disposables);
     panel.webview.onDidReceiveMessage((raw: unknown) => this.onMessage(raw), null, this.disposables);
     void this.prepareDiagnostics();
-    void this.prepareMetrics();
-    void this.prepareLogic();
+    void this.prepareExact(false);
     vscode.languages.onDidChangeDiagnostics(
       (e) => {
         if (this.disposed) return;
@@ -146,7 +155,7 @@ export class LensPanel {
 
   private postMetrics(f: DiffFile): void {
     if (this.session.files.includes(f)) {
-      this.post({ type: 'file:metrics', path: f.path, metrics: f.metrics, status: f.metricsStatus ?? 'unavailable', note: f.metricsNote });
+      this.post({ type: 'file:metrics', path: f.path, metrics: f.metrics, status: f.metricsStatus ?? 'unavailable', note: f.metricsNote, source: f.metricsSource });
     }
   }
 
@@ -170,8 +179,59 @@ export class LensPanel {
 
   private postLogic(f: DiffFile): void {
     if (this.session.files.includes(f)) {
-      this.post({ type: 'file:logic', path: f.path, logic: f.logic, language: f.logicLanguage, status: f.logicStatus, note: f.logicNote });
+      this.post({ type: 'file:logic', path: f.path, logic: f.logic, language: f.logicLanguage, status: f.logicStatus, note: f.logicNote, source: f.logicSource });
     }
+  }
+
+  /**
+   * Checks for a verified PR This CI bundle first (instant exact results, even for languages the reviewer has off),
+   * then runs local logic/metrics only for any remaining files in languages the reviewer turned on.
+   */
+  private prepareExact(reloadCi: boolean): Promise<void> {
+    this.ciCtl?.abort();
+    const ctl = (this.ciCtl = new AbortController());
+    const session = this.session;
+    const run = (async () => {
+      try {
+        if (reloadCi) {
+          const { clearedLogic, clearedMetrics } = clearCiResults(session);
+          this.post({ type: 'session:ci', ci: undefined });
+          for (const f of clearedLogic) this.postLogic(f);
+          for (const f of clearedMetrics) this.postMetrics(f);
+        }
+        const loaded = await ciBundles.load(session, ciReaderConfig(session.repoRoot));
+        if (ctl.signal.aborted || this.session !== session || this.disposed) return;
+        if (loaded.bundle && (loaded.appliedLogic.length || loaded.appliedMetrics.length)) {
+          this.post({ type: 'session:ci', ci: session.ci });
+          for (const f of loaded.appliedLogic) this.postLogic(f);
+          for (const f of loaded.appliedMetrics) this.postMetrics(f);
+        }
+      } catch {
+        /* CI bundle lookup is best-effort; fall back to local computation */
+      }
+      if (ctl.signal.aborted || this.session !== session || this.disposed) return;
+      void this.prepareMetrics();
+      void this.prepareLogic();
+    })();
+    this.ciReady = run;
+    return run;
+  }
+
+  /** Waits briefly for any in-flight CI bundle check so AI prompts see CI facts before starting. */
+  private async waitForCi(signal?: AbortSignal): Promise<void> {
+    if (signal?.aborted) return;
+    let timer: NodeJS.Timeout | undefined;
+    let onAbort: (() => void) | undefined;
+    await Promise.race([
+      this.ciReady,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, SETTLE_TIMEOUT_MS);
+        onAbort = resolve;
+        signal?.addEventListener('abort', onAbort, { once: true });
+      }),
+    ]);
+    clearTimeout(timer);
+    if (onAbort) signal?.removeEventListener('abort', onAbort);
   }
 
   /** Describe the business rules each change touches, for files in a language the user turned LogicDistillery on for. */
@@ -219,8 +279,7 @@ export class LensPanel {
     this.askCtl.clear();
     this.session = s;
     void this.prepareDiagnostics();
-    void this.prepareMetrics();
-    void this.prepareLogic();
+    void this.prepareExact(false);
     this.overview = undefined;
     this.post({ type: 'session', session: s });
     void this.runOverview(false);
@@ -335,6 +394,7 @@ export class LensPanel {
             signal: ctl.signal,
             // Ground a too-large overview in the logic facts when they are on their way (bounded wait per file).
             factsSettled: async () => {
+              await this.waitForCi(ctl.signal);
               await Promise.all(this.session.files.map((f) => this.logic.settled(f, ctl.signal)));
             },
             onProgress: (chars, partial) => {
@@ -376,6 +436,7 @@ export class LensPanel {
       async (file, signal) => {
         await this.analysis.prepare(session, [file], { signal, onChange: (f) => this.postDiagnostics(f) });
         // Explain with the file's logic facts when they are on their way (bounded wait; see SessionLogic.settled).
+        await this.waitForCi(signal);
         await this.logic.settled(file, signal);
       },
     );
@@ -394,6 +455,7 @@ export class LensPanel {
         async () => {
           // Usually settled already (analysis starts when the panel opens); waits at most a few seconds otherwise.
           await this.analysis.prepare(session, [f], { signal: ctl.signal, onChange: (x) => this.postDiagnostics(x) }).catch(() => undefined);
+          await this.waitForCi(ctl.signal);
           await this.logic.settled(f, ctl.signal);
           const { cfg, maxChars, language } = await runContext(this.ctx.secrets);
           let last = 0;
@@ -568,6 +630,7 @@ export class LensPanel {
     this.bg.cancelPrefix(`file:${this.session.id}:`);
     LensPanel.panels.delete(this.session.id);
     this.overviewCtl?.abort();
+    this.ciCtl?.abort();
     this.metricsCtl?.abort();
     this.logicCtl?.abort();
     for (const c of this.fileCtl.values()) c.abort();

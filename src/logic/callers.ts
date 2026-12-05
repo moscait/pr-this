@@ -123,6 +123,7 @@ interface Job {
 function jobsFor(files: DiffFile[], enabled: ReadonlySet<LogicLanguage>): Job[] {
   const jobs: Job[] = [];
   for (const file of files) {
+    if (file.logicSource === 'ci') continue;
     const l = file.logicStatus === 'ready' ? file.logic : undefined;
     if (!l || !CALLER_LANGUAGES.has(l.language) || !enabled.has(l.language)) continue;
     for (const rule of l.rules) {
@@ -136,7 +137,7 @@ function jobsFor(files: DiffFile[], enabled: ReadonlySet<LogicLanguage>): Job[] 
 
 /** Whether `files` have rules whose callers this pass would look for. */
 export function hasCallerWork(files: DiffFile[], enabled: ReadonlySet<LogicLanguage>): boolean {
-  return files.some((f) => f.logic && CALLER_LANGUAGES.has(f.logic.language) && enabled.has(f.logic.language));
+  return files.some((f) => f.logicSource !== 'ci' && f.logic && CALLER_LANGUAGES.has(f.logic.language) && enabled.has(f.logic.language));
 }
 
 /**

@@ -79,12 +79,12 @@ export class SessionMetrics {
   /** Measure the before and after sides of each file metrics apply to, updating the files in place. */
   async measure(session: ChangeSession, opts: MeasureOptions): Promise<void> {
     // A `.sql` file's dialect decides whether metrics apply (the Change Lens's logic pass decides the same way).
-    if (opts.enabled.size) await settleSessionDialects(this.source.distiller, session, session.files, opts.signal);
-    const files = session.files.filter((f) => metricsApply(f, opts.enabled));
+    if (opts.enabled.size) await settleSessionDialects(this.source.distiller, session, session.files.filter((f) => f.metricsSource !== 'ci'), opts.signal);
+    const files = session.files.filter((f) => f.metricsSource !== 'ci' && metricsApply(f, opts.enabled));
     for (const f of session.files) {
-      if (files.includes(f)) continue;
+      if (files.includes(f) || f.metricsSource === 'ci') continue;
       if (f.metricsStatus) {
-        f.metrics = f.metricsStatus = f.metricsNote = undefined;
+        f.metrics = f.metricsStatus = f.metricsNote = f.metricsSource = undefined;
         opts.onChange(f);
       }
     }
@@ -131,6 +131,7 @@ export class SessionMetrics {
         f.metrics = result;
         f.metricsStatus = 'ready';
         f.metricsNote = undefined;
+        f.metricsSource = 'local';
         opts.onChange(f);
       } catch (err) {
         if (opts.signal?.aborted) return;
@@ -162,6 +163,7 @@ export class SessionMetrics {
     f.metrics = undefined;
     f.metricsStatus = 'unavailable';
     f.metricsNote = note;
+    f.metricsSource = 'local';
     opts.onChange(f);
   }
 }
