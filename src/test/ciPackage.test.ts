@@ -8,9 +8,8 @@ import * as path from 'path';
 const root = process.cwd();
 
 test('CI package: stage-ci-package builds a zero-dependency pr-this-ci package matching root version', () => {
-  if (!fs.existsSync(path.join(root, 'dist', 'cli.js')) || !fs.existsSync(path.join(root, 'dist', 'logicWorker.js'))) {
-    execFileSync(process.execPath, [path.join(root, 'esbuild.mjs'), '--production'], { cwd: root, stdio: 'pipe' });
-  }
+  // Always rebuild so dist/cli.js picks up package.json version bumps and src/cli changes.
+  execFileSync(process.execPath, [path.join(root, 'esbuild.mjs'), '--production'], { cwd: root, stdio: 'pipe' });
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-this-ci-pkg-'));
   execFileSync(process.execPath, [path.join(root, 'scripts', 'stage-ci-package.mjs'), '--out', out], { cwd: root, stdio: 'pipe' });
 
@@ -73,4 +72,11 @@ test('CI workflows, action, Dockerfile, and .vscodeignore obey security and pack
   for (const entry of ['ci/**', 'dist-ci/**', 'dist/cli.js']) {
     assert.ok(vscodeignore.includes(entry), `.vscodeignore must exclude ${entry}`);
   }
+
+  const release = fs.readFileSync(path.join(root, '.github', 'workflows', 'release.yml'), 'utf8');
+  assert.match(
+    release,
+    /npm publish \.\/release-ci\/pr-this-ci-\*\.tgz\b/,
+    'release.yml must prefix the tarball path with ./ so npm does not treat it as a GitHub repo shorthand',
+  );
 });
