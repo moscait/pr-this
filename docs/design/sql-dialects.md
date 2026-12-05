@@ -12,11 +12,11 @@ how PR This picks a file's dialect and what changes for the user.
 | Pin v0.1.11 (distiller 1.8.0) | Released (1.3.0) | Every file's hash checked against my own download |
 | `.sql` files routed by dialect | Released (1.3.0) | `sqlDialect()` from the pinned `distiller.mjs` |
 | PostgreSQL and MySQL callers | Released (1.3.0) | Same as T-SQL: SQL calls SQL, and C# that runs it |
-| Commit summaries agree with LogicDistillery's CLI for `.sql` files | Done (unreleased) | The CLI fix is in v0.1.12 (LogicDistillery #43); the shared fixture has three SQL commits; see [Commit history](#commit-history) |
-| PostgreSQL and MySQL pseudocode: data statements | Done (unreleased) | v0.1.12 (LogicDistillery #45); see [Pseudocode quality](#pseudocode-quality) |
+| Commit summaries agree with LogicDistillery's CLI for `.sql` files | Released (1.5.0) | The CLI fix is in v0.1.12 (LogicDistillery #43); the shared fixture has three SQL commits; see [Commit history](#commit-history) |
+| PostgreSQL and MySQL pseudocode: data statements | Released (1.5.0) | v0.1.12 (LogicDistillery #45); see [Pseudocode quality](#pseudocode-quality) |
 | Python callers (type hints, v0.1.11) | Not started | Judged on real output first; see [Later](#later) |
 
-Released in 1.3.0 on v0.1.11. v0.1.12 (distiller 1.9.0) is pinned for the next release.
+Released in 1.3.0 on v0.1.11. v0.1.12 (distiller 1.9.0) is pinned in 1.5.0.
 
 ## Settings
 

@@ -2,7 +2,7 @@
 
 All notable changes to PR This are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.5.0] - 2026-12-05
 
 ### Added
 
