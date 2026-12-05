@@ -9,7 +9,7 @@ Started Dec 5, 2026. The [decisions](#decisions-dec-5-2026) are made.
 | Design (this page) | Done | |
 | 1. References in AI text marked confirmed or contradicted | Released (1.4.0) | `src/shared/grounding.ts`, `Ref` in `webview-ui/src/grounding.tsx`; see [As built](#as-built-step-1) |
 | 2. "x% exact" meter per view and per Ask answer | Released (1.4.0) | `measure` and `ExactMeter` in `webview-ui/src/grounding.tsx`; see [As built](#as-built-step-2) |
-| 3. One number for the whole change | Done (unreleased) | `measureChange` in `src/shared/grounding.ts`, scope switcher in `ExactPanel`; see [As built (step 3)](#as-built-step-3) |
+| 3. One number for the whole change | Released (1.7.0) | `measureChange` in `src/shared/grounding.ts`, scope switcher in `ExactPanel`; see [As built (step 3)](#as-built-step-3) |
 
 PR This shows two kinds of content side by side:
 

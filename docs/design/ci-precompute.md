@@ -1,6 +1,6 @@
 # PR This CI: results computed ahead — Design (proposal)
 
-Started Dec 5, 2026. Nothing is built yet. The user settled the open questions on Dec 5; see [Decisions](#decisions-dec-5-2026). LogicDistillery
+Started Dec 5, 2026. Steps 1–5 shipped in 1.7.0. The user settled the open questions on Dec 5; see [Decisions](#decisions-dec-5-2026). LogicDistillery
 reviewed the parts that touch it on Dec 5 and agreed (modules called directly, RuleIR keyed by distiller version,
 module hashes recorded, downloads cached).
 
@@ -8,12 +8,12 @@ module hashes recorded, downloads cached).
 
 | Step | Status | Notes |
 | --- | --- | --- |
-| Design (this page) | Draft | |
-| 1. Headless runner (`src/cli/`) for exact results | Done (unreleased) | `pr-this-ci run` and `settings`; see [As built (step 1)](#as-built-step-1) |
-| 2. Signed bundles, stored as git notes | Done (unreleased) | `keygen`, `run --sign --note --push`, `verify`; `backfill`, `prune`; see [As built (step 2)](#as-built-step-2) and [Retention and backfill, as built](#retention-and-backfill-as-built) |
-| 3. The extension uses a bundle when one verifies | Done (unreleased) | `prThis.ci.publicKeys`, `prThis.ci.results`, `prThis.ci.fetch`; see [As built (step 3)](#as-built-step-3) |
-| 4. Forgejo/Gitea workflow, then GitHub | Done (unreleased) | `ci/action.yml`, `ci/workflows/`, `ci/Dockerfile`, `package:ci`, and `release.yml`; see [As built (step 4)](#as-built-step-4) |
-| 5. Scheduled mode for a self-hosted box (mirrors) | Done (unreleased) | `pr-this-ci watch`, `ci/self-hosted/`; see [As built (step 5)](#as-built-step-5) |
+| Design (this page) | Done | |
+| 1. Headless runner (`src/cli/`) for exact results | Released (1.7.0) | `pr-this-ci run` and `settings`; see [As built (step 1)](#as-built-step-1) |
+| 2. Signed bundles, stored as git notes | Released (1.7.0) | `keygen`, `run --sign --note --push`, `verify`; `backfill`, `prune`; see [As built (step 2)](#as-built-step-2) and [Retention and backfill, as built](#retention-and-backfill-as-built) |
+| 3. The extension uses a bundle when one verifies | Released (1.7.0) | `prThis.ci.publicKeys`, `prThis.ci.results`, `prThis.ci.fetch`; see [As built (step 3)](#as-built-step-3) |
+| 4. Forgejo/Gitea workflow, then GitHub | Released (1.7.0) | `ci/action.yml`, `ci/workflows/`, `ci/Dockerfile`, `package:ci`, and `release.yml`; see [As built (step 4)](#as-built-step-4) |
+| 5. Scheduled mode for a self-hosted box (mirrors) | Released (1.7.0) | `pr-this-ci watch`, `ci/self-hosted/`; see [As built (step 5)](#as-built-step-5) |
 | 6. AI results computed in CI (opt-in) | Later | Labelled as precomputed; see [AI results](#ai-results-later) |
 
 ## Why
