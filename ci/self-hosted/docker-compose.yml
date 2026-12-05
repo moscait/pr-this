@@ -1,0 +1,21 @@
+# Self-hosted PR This CI scheduled runner using the minimal container image (no CI service needed).
+# 1. Generate a signing key: docker run --rm -v "$PWD/config:/config" ghcr.io/moscait/pr-this-ci:v1 keygen --out /config/signing.pem
+# 2. Copy watch.example.json to ./config/watch.json (use /config/signing.pem and /repos as workDir).
+# 3. Start: docker compose up -d
+
+services:
+  pr-this-ci:
+    image: ghcr.io/moscait/pr-this-ci:v1
+    restart: unless-stopped
+    command:
+      - watch
+      - --watch-config
+      - /config/watch.json
+    volumes:
+      - ./config:/config:ro
+      - pr-this-ci-cache:/cache
+      - pr-this-ci-repos:/repos
+
+volumes:
+  pr-this-ci-cache:
+  pr-this-ci-repos:

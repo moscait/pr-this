@@ -1,0 +1,25 @@
+{
+  "workDir": "/var/lib/pr-this-ci/repos",
+  "interval": "10m",
+  "signingKey": "/etc/pr-this-ci/signing.pem",
+  "limit": 200,
+  "prune": true,
+  "repos": [
+    {
+      "name": "upstream-mirror",
+      "url": "https://forgejo.example.com/mirrors/upstream-project.git",
+      "results": "https://forgejo.example.com/pr-this-notes/upstream-project.git",
+      "branches": ["main"],
+      "languages": ["java", "typescript", "postgresql"],
+      "keep": {
+        "days": 90,
+        "perBranch": { "branches": ["main"], "count": 50 }
+      }
+    },
+    {
+      "name": "internal-service",
+      "url": "ssh://git@forgejo.example.com/team/internal-service.git",
+      "branches": ["main", "release"]
+    }
+  ]
+}
