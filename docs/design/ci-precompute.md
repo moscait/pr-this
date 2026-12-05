@@ -1,6 +1,6 @@
 # PR This CI: results computed ahead — Design (proposal)
 
-Started Dec 5, 2026. Nothing is built yet; [open questions](#open-questions) are listed at the end. LogicDistillery
+Started Dec 5, 2026. Nothing is built yet. The user settled the open questions on Dec 5; see [Decisions](#decisions-dec-5-2026). LogicDistillery
 reviewed the parts that touch it on Dec 5 and agreed (modules called directly, RuleIR keyed by distiller version,
 module hashes recorded, downloads cached).
 
@@ -12,8 +12,9 @@ module hashes recorded, downloads cached).
 | 1. Headless runner (`src/cli/`) for exact results | Not started | Reuses `core`, `logic`, `metrics`, `shared` |
 | 2. Signed bundles, stored as git notes | Not started | ed25519 key held by CI; public key in the project's settings |
 | 3. The extension uses a bundle when one verifies | Not started | Falls back to computing locally, as today |
-| 4. GitHub Action and CI templates | Not started | GitHub first, then GitLab |
-| 5. AI results computed in CI (opt-in) | Later | Labelled as precomputed; see [AI results](#ai-results-later) |
+| 4. Forgejo/Gitea workflow, then GitHub | Not started | One Actions-style workflow; see [Hosts](#hosts) |
+| 5. Scheduled mode for a self-hosted box (mirrors) | Not started | No CI needed; see [Without CI](#without-ci-a-scheduled-runner) |
+| 6. AI results computed in CI (opt-in) | Later | Labelled as precomputed; see [AI results](#ai-results-later) |
 
 ## Why
 
@@ -23,6 +24,9 @@ and searching the repository for callers. For a large change, or a language whos
 
 These results are exact: they depend only on the files' contents and the pinned LogicDistillery version. A CI/CD
 process near the repository can compute them once per commit, and every reviewer's extension can use them at once.
+
+PR This is free and open source, and so is this. It has to work for a team with modest resources: a self-hosted
+Forgejo or Gitea on one small machine, possibly mirroring GitHub, with no paid CI service and no AI key.
 
 ## Who writes results
 
@@ -81,22 +85,64 @@ The exact pipeline the extension already runs, without VS Code:
 
 **Git notes** under `refs/notes/pr-this`, one note per commit. This works with any git host, needs no extra service
 or API token, and the extension fetches it with the git access it already has
-(`git fetch origin refs/notes/pr-this:refs/notes/pr-this`).
+(`git fetch <remote> refs/notes/pr-this:refs/notes/pr-this`).
 
-- Notes accumulate. CI keeps a window (for example the last 90 days of commits, or the last N per branch) by rewriting
-  the notes ref now and then. Old bundles are only a cache, so dropping them loses nothing.
-- **Alternative:** the CI system's artifacts. Simpler to start with on one host, but each host needs its own API and a
-  token to read. The signature check is the same either way, so a second store could be added later.
+- **A separate results repository is allowed.** A note is keyed by commit SHA, so the notes ref doesn't have to live in
+  the repository the commits came from. By default the extension reads notes from `origin`; the `prThis.ci.results`
+  setting can name another git URL. That covers:
+  - a read-only mirror (for example a Forgejo pull mirror of a GitHub repository), where nothing can be pushed;
+  - a project whose CI can't push to the main repository;
+  - keeping the main repository free of anything but code.
+- **Alternative:** the CI system's artifacts. Each host needs its own API and a token to read, so this is not planned
+  first. The signature check would be the same.
+
+## Retention and reruns
+
+Bundles are a cache: dropping one loses nothing, because the extension computes locally when a bundle is missing.
+How long to keep them is the project's choice, set in a config file the runner reads (`.pr-this-ci.json` in the
+repository, or flags):
+
+- `keep.days` (for example 90): commits older than this lose their bundle.
+- `keep.perBranch`: always keep the newest N commits of each listed branch, however old.
+- `keep.pullRequests`: keep a PR's bundle until the PR closes, or for `keep.days`.
+- The runner prunes by rewriting the notes ref with only what is kept, so the ref's history doesn't grow without end.
+
+**Reruns:** `pr-this-ci backfill` computes bundles for older commits: a range (`main~200..main`), a date (`--since`),
+or a branch. Workflows expose it as a manual run with those inputs. It matters in three cases:
+
+- turning the feature on for an existing project;
+- after a pin change, since a new distiller version makes every bundle's RuleIR unusable (LogicDistillery bumps the
+  version for any output change). The extension then computes locally until the backfill has run;
+- bringing back history that retention dropped, when someone starts reviewing older work.
+
+Commits that already have a bundle for the current versions are skipped, so a backfill can be rerun safely.
 
 ## In the extension
 
-- New settings: `prThis.ci.publicKey` (turns the feature on) and `prThis.ci.fetch` (`auto` or `off`).
+- New settings: `prThis.ci.publicKey` (turns the feature on), `prThis.ci.results` (where notes are, default
+  `origin`) and `prThis.ci.fetch` (`auto` or `off`).
 - When a change opens, the extension fetches the notes ref if it is older than a few minutes, looks for the commit's
   bundle, and verifies it. If it verifies and the versions match, its results are shown at once. If not, the extension
   computes locally, as today, so nothing is ever worse than now.
+- **CI's results are shown even for languages the reviewer has turned off.** They cost the reviewer nothing: no
+  download, no parsing. The reviewer's `languages` setting only decides what is computed locally.
 - Results from CI are marked as such in their tooltips ("Computed in CI for this commit"). They are exact either way,
   so the exact meter treats them the same.
 - Static analysis and AI work start as they do now.
+
+## Callers in CI
+
+CI searches more widely for callers than the extension does locally, because the time it takes costs no reviewer
+anything. The scope is configurable in `.pr-this-ci.json`:
+
+- `callers.scope`: `repository` (the default in CI: every file of a caller language) or `local` (the extension's own
+  search, for a project that wants identical results).
+- `callers.exclude`: globs to skip (generated code, vendored dependencies), added to the extension's existing
+  exclusions.
+- `callers.maxFiles`: a cap for very large repositories. When it is hit, the bundle says so, and the UI says the
+  search was cut short rather than implying there are no more callers.
+
+The extension shows where CI looked ("searched the whole repository in CI").
 
 ## Code layout
 
@@ -121,6 +167,15 @@ or API token, and the extension fetches it with the git access it already has
   a second thing to pin. The commit-logic agreement fixture keeps PR This and the CLI in step.
 - **Extension:** nothing new to install. A project turns the feature on with the public key setting.
 
+## Hosts
+
+The first target is a self-hosted **Forgejo or Gitea**, because that is what a small team can run itself for free.
+
+- Forgejo Actions and Gitea Actions run workflows in GitHub Actions' format. So one workflow file (and one `action.yml`)
+  should serve Forgejo, Gitea and GitHub. That needs checking on each host before it's promised; the runner itself
+  doesn't depend on the host.
+- **GitLab** and others come later. They need only a short CI file calling the runner or its container image.
+
 ## CI setup
 
 - Run on pushes to protected branches and on pull requests.
@@ -129,6 +184,19 @@ or API token, and the extension fetches it with the git access it already has
   the fork's commit and runs the runner, which only reads git objects and never runs the repository's code, then signs.
   A project can also skip forks.
 - The signing key is a CI secret. Rotating it means updating the secret and the `prThis.ci.publicKey` setting.
+
+## Without CI: a scheduled runner
+
+For a team with no CI at all, or one that mirrors repositories it doesn't control (a Forgejo pull mirror of a GitHub
+project):
+
+- `pr-this-ci watch` runs on a schedule (cron, a systemd timer, or a loop in the container). It fetches each configured
+  repository, computes bundles for new commits, and pushes the notes to the results repository.
+- It needs no CI service, no host API and no AI key: git access, Node or the container image, and disk for the module
+  cache. Step 1 measures what memory and CPU a typical change and a backfill need, so a project can size the machine
+  before it starts.
+- With a mirror, reviewers keep cloning from GitHub (or the mirror) and set `prThis.ci.results` to the results
+  repository. Commit SHAs are the same in both, so the notes apply.
 
 ## Releases
 
@@ -140,14 +208,15 @@ or API token, and the extension fetches it with the git access it already has
 
 - Opt-in per project. The team picks the provider, and the key lives only in CI.
 - Prompts depend on each user's settings, so CI would compute one standard overview and set of explanations. The UI
-  labels them "Precomputed in CI by <model> on <date>", and a reviewer can always ask for a fresh run locally.
+  labels them with the model and date, for example "Precomputed in CI by Claude Sonnet 5.5 on Dec 5", and a reviewer can always ask for a fresh run locally.
 - The exact meter counts them as AI, the same as local AI text.
 
-## Open questions
+## Decisions (Dec 5, 2026)
 
-1. **Retention:** how long to keep bundles, and whether per-PR bundles are removed when the PR closes.
-2. **Callers' scope:** CI can search the whole repository for callers at no cost to the reviewer. Should CI use a
-   wider search than the extension does locally?
-3. **Settings mismatch:** a reviewer with a language turned off that CI has on. Show CI's results for it anyway,
-   since they cost nothing, or follow the reviewer's settings?
-4. **GitLab and others:** which host after GitHub.
+1. **Retention is configurable**, with a backfill command to compute bundles for older commits. See
+   [Retention and reruns](#retention-and-reruns).
+2. **CI searches more widely for callers**, configurably. See [Callers in CI](#callers-in-ci).
+3. **CI's results are shown** even for languages the reviewer has turned off. See [In the extension](#in-the-extension).
+4. **Forgejo or Gitea first**, self-hosted and possibly mirroring GitHub, with a scheduled mode that needs no CI. The
+   project stays free and open source, sized for teams with modest resources. See [Hosts](#hosts) and
+   [Without CI](#without-ci-a-scheduled-runner).
