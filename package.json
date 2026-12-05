@@ -550,6 +550,8 @@
               "typescript",
               "csharp",
               "tsql",
+              "postgresql",
+              "mysql",
               "xlsx"
             ],
             "enumDescriptions": [
@@ -558,11 +560,13 @@
               "JavaScript (.js, .mjs, .cjs, .jsx)",
               "TypeScript (.ts, .mts, .cts, .tsx)",
               "C# (.cs)",
-              "T-SQL (.sql)",
+              "SQL Server T-SQL (.sql files in its dialect)",
+              "PostgreSQL (.sql files in its dialect, .pgsql, .psql)",
+              "MySQL (.sql files in its dialect)",
               "Excel workbooks (.xlsx, .xlsm): formulas, data validations and the constants they use"
             ]
           },
-          "markdownDescription": "Languages to analyse with LogicDistillery in the Change Lens, on this machine and without an AI model: **logic changes** (which rules — functions, methods, procedures, and workbook formulas — each change touches, with before/after pseudocode, also given to the AI as facts) and **code metrics** (per-function cyclomatic complexity, length, nesting depth and parameter count, and line counts, before and after each change). Off by default. **The first time a language is used, its LogicDistillery module (about 1.4–11 MB, from the official LogicDistillery GitHub release) is downloaded once and checked against a pinned checksum.** LogicDistillery is free to use under its own license; PR This doesn't include it. Can only be set in user settings."
+          "markdownDescription": "Languages to analyse with LogicDistillery in the Change Lens, on this machine and without an AI model: **logic changes** (which rules — functions, methods, procedures, and workbook formulas — each change touches, with before/after pseudocode, also given to the AI as facts) and **code metrics** (per-function cyclomatic complexity, length, nesting depth and parameter count, and line counts, before and after each change). Off by default. **The first time a language is used, its LogicDistillery module (about 1.5–17 MB, from the official LogicDistillery GitHub release) is downloaded once and checked against a pinned checksum.** Each `.sql` file is read in the dialect its text shows (T-SQL, PostgreSQL or MySQL), as LogicDistillery decides it. LogicDistillery is free to use under its own license; PR This doesn't include it. Can only be set in user settings."
         },
         "prThis.metrics.languages": {
           "type": "array",

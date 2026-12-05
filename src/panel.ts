@@ -170,7 +170,7 @@ export class LensPanel {
 
   private postLogic(f: DiffFile): void {
     if (this.session.files.includes(f)) {
-      this.post({ type: 'file:logic', path: f.path, logic: f.logic, status: f.logicStatus, note: f.logicNote });
+      this.post({ type: 'file:logic', path: f.path, logic: f.logic, language: f.logicLanguage, status: f.logicStatus, note: f.logicNote });
     }
   }
 

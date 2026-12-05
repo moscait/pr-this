@@ -10,15 +10,19 @@ interface Distiller {
   query(request: Record<string, unknown>): Record<string, unknown>;
 }
 type LoadDistiller = (wasm: Uint8Array) => Promise<Distiller>;
+interface Loader {
+  loadDistiller: LoadDistiller;
+  sqlDialect?: (text: string) => string | null;
+}
 
 const distillers = new Map<string, Promise<Distiller>>();
-let loader: { source: string; load: Promise<LoadDistiller> } | undefined;
+let loader: { source: string; load: Promise<Loader> } | undefined;
 
 /** Imports the loader from its verified source, never from a file that could change after it was checked. */
-function loaderFrom(source: string): Promise<LoadDistiller> {
+function loaderFrom(source: string): Promise<Loader> {
   if (loader?.source !== source) {
     const url = `data:text/javascript;base64,${Buffer.from(source, 'utf8').toString('base64')}`;
-    loader = { source, load: import(url).then((m: { loadDistiller: LoadDistiller }) => m.loadDistiller) };
+    loader = { source, load: import(url) as Promise<Loader> };
   }
   return loader.load;
 }
@@ -40,11 +44,16 @@ async function handle(req: WorkerRequest): Promise<unknown> {
   switch (req.op) {
     case 'load': {
       const load = loaderFrom(req.loader);
-      const p = load.then((f) => f(req.wasm));
+      const p = load.then((m) => m.loadDistiller(req.wasm));
       distillers.set(req.language, p);
       p.catch(() => distillers.get(req.language) === p && distillers.delete(req.language));
       const info = (await p).info();
       return { abiVersion: info.abi_version, distillerVersion: info.default_distiller_version ?? '' } satisfies LoadResult;
+    }
+    case 'sqlDialect': {
+      const m = await loaderFrom(req.loader);
+      if (!m.sqlDialect) throw new Error('This LogicDistillery release has no sqlDialect.');
+      return m.sqlDialect(req.text);
     }
     case 'distill': {
       const input = typeof req.source === 'string' ? { source_code: req.source } : { source_base64: req.source.base64 };

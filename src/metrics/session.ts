@@ -4,9 +4,11 @@
 
 import { isSecretPath } from '../core/diff';
 import { BlobTooLargeError, sessionSides, type Side } from '../core/sides';
-import { LOGIC_FILES, LOGIC_LANGUAGE_LABELS, LogicModuleError, logicLanguageOf } from '../logic/modules';
+import { settleSessionDialects } from '../logic/dialect';
+import { LOGIC_FILES, LOGIC_LANGUAGE_LABELS, LogicModuleError } from '../logic/modules';
 import { NotTextError, type RuleIrSource } from '../logic/ruleIr';
 import { formatBytes } from '../shared/format';
+import { fileLanguage } from '../shared/logic';
 import type { ChangeSession, DiffFile, FileMetrics, FileMetricsResult, FunctionMetrics, MetricsLanguage } from '../shared/types';
 
 export { gitBlobSha } from '../core/sides';
@@ -57,7 +59,7 @@ export function toFileMetrics(ruleIr: string): FileMetrics {
 
 /** True when metrics apply to the file: text in a language the user turned on, and not a secrets file. */
 export function metricsApply(f: DiffFile, enabled: ReadonlySet<MetricsLanguage>): boolean {
-  const lang = logicLanguageOf(f.path);
+  const lang = fileLanguage(f);
   return !!lang && enabled.has(lang) && (!f.binary || !!f.encoding) && !isSecretPath(f.path) && !(f.oldPath && isSecretPath(f.oldPath));
 }
 
@@ -76,6 +78,8 @@ export class SessionMetrics {
 
   /** Measure the before and after sides of each file metrics apply to, updating the files in place. */
   async measure(session: ChangeSession, opts: MeasureOptions): Promise<void> {
+    // A `.sql` file's dialect decides whether metrics apply (the Change Lens's logic pass decides the same way).
+    if (opts.enabled.size) await settleSessionDialects(this.source.distiller, session, session.files, opts.signal);
     const files = session.files.filter((f) => metricsApply(f, opts.enabled));
     for (const f of session.files) {
       if (files.includes(f)) continue;
@@ -86,7 +90,7 @@ export class SessionMetrics {
     }
     if (!files.length) return;
     for (const f of files) {
-      const lang = logicLanguageOf(f.path)!;
+      const lang = fileLanguage(f)!;
       f.metricsStatus = 'pending';
       f.metricsNote = (await this.source.distiller.isDownloaded(lang))
         ? undefined
@@ -106,7 +110,7 @@ export class SessionMetrics {
     const failedLanguages = new Map<MetricsLanguage, string>();
     for (const f of files) {
       if (opts.signal?.aborted) return;
-      const lang = logicLanguageOf(f.path)!;
+      const lang = fileLanguage(f)!;
       const failed = failedLanguages.get(lang);
       if (failed) {
         this.fail(f, failed, opts);

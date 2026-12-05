@@ -66,6 +66,9 @@ class FakeDistiller implements LogicDistiller {
       outside_rules: [{ old_start: 9, old_lines: 0, new_start: 10, new_lines: 1 }],
     };
   }
+  async sqlDialect(): Promise<null> {
+    return null;
+  }
   async callers(): Promise<LdCallersOf[]> {
     return [];
   }

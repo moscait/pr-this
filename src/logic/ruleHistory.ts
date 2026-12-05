@@ -6,8 +6,8 @@ import { commitLogicFiles, fileCommits } from '../core/git';
 import { sessionSides, type Side } from '../core/sides';
 import type { CommitInfo, LogicLanguage } from '../shared/types';
 import type { CommitLogic } from './history';
-import { MAX_COMMIT_FILES } from './history';
-import { logicLanguageOf } from './modules';
+import { MAX_COMMIT_FILES, settleCommitDialects } from './history';
+import { fileLanguage } from '../shared/logic';
 import type { LdChangedRules } from './protocol';
 import type { RuleIrSource } from './ruleIr';
 import { distillLimit, logicApplies, rulePseudocode } from './session';
@@ -123,9 +123,11 @@ export async function entryPseudocode(
   opts: { enabled: ReadonlySet<LogicLanguage>; exclude: string[]; signal?: AbortSignal },
 ): Promise<{ before?: string; after?: string }> {
   const listed = await commitLogicFiles(root, entry.commit.sha, opts.exclude, MAX_COMMIT_FILES);
+  // The same dialects the commit's summary used.
+  await settleCommitDialects(source, root, listed, opts.signal);
   const report = async (path: string): Promise<LdChangedRules | undefined> => {
     const f = listed.files?.find((x) => x.path === path);
-    const lang = f && logicLanguageOf(f.path);
+    const lang = f && fileLanguage(f);
     if (!f || !lang || !logicApplies(f, opts.enabled)) return undefined;
     const sides = await sessionSides({ repoRoot: root, leftRef: listed.parent, rightRef: listed.sha }, [f], distillLimit(f.path));
     const { before, after } = sides.get(f)!;
