@@ -32,6 +32,7 @@ Phase 1 shipped in PR This 0.8.0 ([PR #26](https://github.com/moscait/pr-this/pu
 | Spreadsheet formulas (`xlsx`) | 1.x | Released (1.2.0) | [spreadsheets.md](spreadsheets.md): step 1, workbooks in logic changes, the prompts and the suggestion banner (#46) |
 | SQL dialects: PostgreSQL and MySQL (v0.1.11) | 1.x | Released (1.3.0) | [sql-dialects.md](sql-dialects.md): `.sql` files routed by `sqlDialect()` |
 | LogicDistillery v0.1.12: workbook calculations, history SQL dialects, PostgreSQL and MySQL data statements | 1.x | Released (1.5.0) | Distiller 1.9.0, RuleIR schema 1.9; `commit-logic/2` unchanged. Every file's hash checked against my own download. Calculations labelled ([spreadsheets.md](spreadsheets.md#calculations-v0112)); SQL cases added to the shared fixture ([sql-dialects.md](sql-dialects.md)). |
+| LogicDistillery v0.1.13: TypeScript calls resolved through declared types; rule_key spacing | 1.x | Done (unreleased) | Distiller 1.10.0, RuleIR schema 1.9; `commit-logic/2` unchanged. Every file's hash checked against my own download. The shared fixture's summaries differ from 1.9.0's only in the version stamp and `procedure shop_check(INT UNSIGNED)`. TypeScript callers stay off: methods now resolve through types, but top-level functions still match by name across modules (raised with LogicDistillery). |
 
 ## Summary and goals
 

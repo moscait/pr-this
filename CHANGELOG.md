@@ -2,6 +2,12 @@
 
 All notable changes to PR This are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- LogicDistillery is pinned at v0.1.13 (distiller 1.10.0), so files are described again once. Rule names keep the space in multi-word SQL types, for example `procedure shop_check(INT UNSIGNED)`.
+
 ## [1.5.1] - 2026-12-05
 
 ### Changed
