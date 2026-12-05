@@ -154,7 +154,7 @@ export function FileMetricsPanel({ file }: { file: DiffFile }) {
   if (!file.metricsStatus) return null;
   if (file.metricsStatus !== 'ready' || !file.metrics) {
     return (
-      <div className={`diag-status-note muted small ${file.metricsStatus === 'pending' ? 'pending' : 'stale'}`}>
+      <div className={`diag-status-note muted small ${file.metricsStatus === 'pending' ? 'pending' : 'stale'}`} data-pending={file.metricsStatus === 'pending' ? 'exact' : undefined}>
         {file.metricsStatus === 'pending' ? (file.metricsNote ?? 'Measuring code metrics…') : `Code metrics unavailable: ${file.metricsNote ?? 'unknown error'}`}
       </div>
     );

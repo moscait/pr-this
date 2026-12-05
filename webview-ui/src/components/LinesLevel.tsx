@@ -109,7 +109,7 @@ export function LinesLevel({ state, dispatch }: { state: State; dispatch: Dispat
               </div>
             </header>
             {file.oldPath && <div className="rename-note muted small">Renamed from {file.oldPath}</div>}
-            {statusText(file) && <div className={`diag-status-note muted small ${file.diagnosticsStatus}`}>{statusText(file)}</div>}
+            {statusText(file) && <div className={`diag-status-note muted small ${file.diagnosticsStatus}`} data-pending={file.diagnosticsStatus === 'pending' ? 'exact' : undefined}>{statusText(file)}</div>}
             <FileMetricsPanel file={file} />
             <FileLogicPanel file={file} />
 

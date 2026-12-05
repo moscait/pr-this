@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Markdown } from '../../webview-ui/src/components/Markdown';
-import { exactLabel, FactsProvider, measure, shareBreakdown } from '../../webview-ui/src/grounding';
+import { exactLabel, FactsProvider, measure, pendingNote, shareBreakdown } from '../../webview-ui/src/grounding';
 import type { DiffFile } from '../shared/types';
 
 test('grounding (webview): code spans in AI text are marked confirmed, contradicted or left plain', () => {
@@ -74,6 +74,7 @@ class El {
   }
   private matches(sel: string): boolean {
     if (sel === '[data-src]') return 'data-src' in this.attrs;
+    if (sel === '[data-pending]') return 'data-pending' in this.attrs;
     if (sel === 'code') return this.tag === 'code';
     if (sel === 'code.ref-ok') return this.tag === 'code' && (this.attrs.class ?? '').split(' ').includes('ref-ok');
     throw new Error(`unsupported selector ${sel}`);
@@ -105,4 +106,13 @@ test('determinism index: exact blocks count whole, AI blocks count 1 − ½·g, 
   assert.equal(exactLabel(s), '83% exact');
   assert.match(shareBreakdown(s), /83% exact of what this view shows[\s\S]*Diff: 67%\nLogicDistillery: 11%\nAI, confirmed by facts: 6%\nAI: 17%/);
   assert.equal(exactLabel(measure(new El('main') as unknown as ParentNode)), undefined);
+});
+
+test('determinism index: a view still waiting for content is pending, AI first', () => {
+  const view = (...pending: string[]) =>
+    measure(new El('main').add(new El('section', { 'data-src': 'diff' }, 'x'.repeat(100)), ...pending.map((p) => new El('div', { 'data-pending': p }))) as unknown as ParentNode);
+  assert.equal(view().pending, undefined);
+  assert.equal(view('exact').pending, 'exact');
+  assert.equal(view('exact', 'ai').pending, 'ai');
+  assert.match(pendingNote(view('ai')), /AI text for this view is still on its way/);
 });

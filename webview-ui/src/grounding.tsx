@@ -53,6 +53,8 @@ export interface Share {
   ai: number;
   /** Characters by source; `grounded` is the share of AI blocks that grounding counts as exact. */
   bySource: Partial<Record<Source | 'grounded', number>>;
+  /** Set while the view still waits for content: `ai` for AI text, `exact` for metrics, analysis or LogicDistillery. */
+  pending?: 'ai' | 'exact';
 }
 
 const textLength = (el: Element) => (el.textContent ?? '').replace(/\s+/g, ' ').trim().length;
@@ -84,6 +86,8 @@ export function measure(root: ParentNode): Share {
     add('ai', n * (1 - g / 2));
     if (g) add('grounded', (n * g) / 2);
   }
+  const pending = Array.from(root.querySelectorAll('[data-pending]')).map((el) => el.getAttribute('data-pending'));
+  if (pending.length) share.pending = pending.includes('ai') ? 'ai' : 'exact';
   return share;
 }
 
@@ -102,6 +106,14 @@ export function shareBreakdown(s: Share): string {
     `${exactLabel(s)} of what this view shows, by characters.`,
     ...rows,
     'Exact content is computed from the change and is the same every time. AI text can differ between runs and can be wrong; the names it uses that the facts confirm count half as exact.',
+  ].join('\n');
+}
+
+/** The pending meter's tooltip: why there is no number yet. */
+export function pendingNote(s: Share): string {
+  return [
+    s.pending === 'ai' ? 'AI text for this view is still on its way.' : 'Metrics, analysis or LogicDistillery results for this view are still on their way.',
+    'The share of exact content is shown once everything has arrived, so it never reads high just because the AI has not answered yet.',
   ].join('\n');
 }
 
@@ -124,6 +136,16 @@ export function ExactMeter({ selector, deps }: { selector: string; deps: unknown
       observer.disconnect();
     };
   }, [selector, ...deps]);
+  if (share?.pending) {
+    return (
+      <span className="exact-meter pending" title={pendingNote(share)}>
+        <span className="exact-bar">
+          <i />
+        </span>
+        {share.pending === 'ai' ? 'waiting for AI' : 'measuring…'}
+      </span>
+    );
+  }
   const label = share && exactLabel(share);
   if (!share || !label) return null;
   const exact = (share.total - share.ai) / share.total;

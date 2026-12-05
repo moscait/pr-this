@@ -171,6 +171,11 @@ The user agreed to each recommendation:
   characters, whitespace collapsed. An AI block's `g` is its confirmed code spans divided by all its code spans. The
   header meter recomputes 250 ms after the view changes (MutationObserver), and its tooltip breaks the share down by
   source.
+- **While content is loading** the meter shows no number. Before the AI answers, a view holds only exact content, so
+  a number would read "100% exact" and then drop. Loading placeholders carry `data-pending`: the AI shimmer and
+  "thinking" placeholders are `ai`, and the pending metrics, analysis and Logic notes are `exact`. While any is on
+  screen, the meter shows a faint, pulsing bar labelled "waiting for AI" (or "measuring…" when only exact content is
+  pending). Its tooltip says why. The pulse stops when the system asks for reduced motion.
 - **Ask answers** show `AI · x% exact · n of m references confirmed by the change's facts` under each finished
   answer, with any contradicted references counted in the warning colour. For a single AI block, "x% exact" is
   `½·g`.

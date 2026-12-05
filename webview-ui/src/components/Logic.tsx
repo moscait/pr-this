@@ -293,7 +293,7 @@ export function FileLogicPanel({ file }: { file: DiffFile }) {
   if (status === 'off') return null;
   if (status !== 'ready' || !file.logic) {
     return (
-      <div className={`diag-status-note muted small ${status === 'pending' ? 'pending' : 'stale'}`}>
+      <div className={`diag-status-note muted small ${status === 'pending' ? 'pending' : 'stale'}`} data-pending={status === 'pending' ? 'exact' : undefined}>
         {status === 'pending' ? (
           <>
             <span className="nav-spinner inline" /> {file.logicNote ?? 'Describing the logic…'}

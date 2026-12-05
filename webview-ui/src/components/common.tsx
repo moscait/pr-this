@@ -48,7 +48,7 @@ export function FileName({ file }: { file: Pick<DiffFile, 'path' | 'oldPath'> })
 
 export function Shimmer({ lines = 3, widths }: { lines?: number; widths?: number[] }) {
   return (
-    <div className="shimmer-group">
+    <div className="shimmer-group" data-pending="ai">
       {Array.from({ length: lines }, (_, i) => (
         <div key={i} className="shimmer" style={{ width: `${widths?.[i] ?? (i === lines - 1 ? 60 : 100)}%` }} />
       ))}
@@ -62,7 +62,7 @@ const SLOW_HINT_AFTER_S = 15;
 export function Thinking({ label, chars, startedAt }: { label: string; chars?: number; startedAt?: number }) {
   const elapsed = useElapsed(startedAt);
   return (
-    <div className="thinking-wrap">
+    <div className="thinking-wrap" data-pending="ai">
       <div className="thinking">
         <span className="orb">
           <motion.span animate={{ scale: [1, 1.5, 1], opacity: [0.7, 0.15, 0.7] }} transition={{ repeat: Infinity, duration: 1.6 }} />

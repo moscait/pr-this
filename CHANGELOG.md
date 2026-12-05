@@ -7,7 +7,7 @@ All notable changes to PR This are listed here. The format follows [Keep a Chang
 ### Added
 
 - AI text marks the names it uses that the change's exact facts confirm. A file path, a rule, field or constant from LogicDistillery, a caller, a sheet or a workbook cell, written in code style in an explanation or an Ask answer, gets a dotted underline, and its tooltip shows the fact it matches (for example "Formula Invoice.NetTotal (modified) in pricing.xlsx, Invoice!B8, from LogicDistillery"). A clear near miss, such as a file the change has in another folder or `Rates.NetTotal` when the change has `Invoice.NetTotal`, gets a warning underline that says what the change has instead. Computed in the panel; nothing is sent anywhere.
-- A meter in the Change Lens header shows how much of the view you're reading is exact (computed from the change: the diff, static analysis, code metrics, LogicDistillery) rather than AI-written, for example "72% exact". Its tooltip breaks it down by source. AI text whose names the facts confirm counts half as exact. Each Ask answer shows the same, with how many of its references the facts confirm.
+- A meter in the Change Lens header shows how much of the view you're reading is exact (computed from the change: the diff, static analysis, code metrics, LogicDistillery) rather than AI-written, for example "72% exact". Its tooltip breaks it down by source. While the view is still waiting for AI text or other results, the meter shows a faint, pulsing bar labelled "waiting for AI" or "measuring…" instead of a number. AI text whose names the facts confirm counts half as exact. Each Ask answer shows the same, with how many of its references the facts confirm.
 
 ## [1.3.0] - 2026-12-05
 
