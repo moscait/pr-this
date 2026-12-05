@@ -12,9 +12,9 @@ logic over git history**. It says what each project builds, what they share, and
 | `rule_key` in RuleIR | LogicDistillery | Released (v0.1.6) | Stable rule identity, including overloads; a RuleIR schema bump |
 | Shared contract: commit logic summary | LogicDistillery | Released (v0.1.7) | `commit-logic/1`, with a JSON Schema (LogicDistillery's `docs/COMMIT_LOGIC.md`); see [Shared contract](#shared-contract) |
 | `commit_changes` query (moved rules, summary) | LogicDistillery | Released (v0.1.7) | Ask 1; PR This pins v0.1.7 in 1.1.0 |
-| Logic index per commit | PR This | Done (unreleased) | `src/logic/history.ts`; hunks from `git diff-tree -p -U3` per LogicDistillery's clarification |
-| Commit filter: rule changed, hide cosmetic-only | PR This | Done (unreleased) | Reuses the risk filter's scan window; `prThis.scan.*` settings |
-| Rule history (from a rule card, or at the cursor) | PR This | Done (unreleased) | `src/logic/ruleHistory.ts`, the Logic History view; pins v0.1.9 for `previous_rule_key` (`commit-logic/2`) |
+| Logic index per commit | PR This | Released (1.2.0) | `src/logic/history.ts`; hunks from `git diff-tree -p -U3` per LogicDistillery's clarification |
+| Commit filter: rule changed, hide cosmetic-only | PR This | Released (1.2.0) | Reuses the risk filter's scan window; `prThis.scan.*` settings |
+| Rule history (from a rule card, or at the cursor) | PR This | Released (1.2.0) | `src/logic/ruleHistory.ts`, the Logic History view; pins v0.1.9 for `previous_rule_key` (`commit-logic/2`) |
 | Store per project and commit; CLI and MCP history queries | LogicDistillery | Released (v0.1.8) | P4, for LogicDistillery's own users; #29 also pins down hunks, the 300-file cap and undescribed files |
 
 ## Summary

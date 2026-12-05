@@ -10,7 +10,7 @@ to Excel workbooks.
 | --- | --- | --- | --- |
 | Design (this page) | PR This | Done | LogicDistillery answered every ask; see [Decisions](#decisions-dec-3-2026) |
 | `xlsx` module, with all five asks | LogicDistillery | Released (v0.1.6) | LogicDistillery #26; released in v0.1.6 (distiller 1.7.0) |
-| Workbooks in logic changes, the AI prompts and the suggestion banner | PR This | Done (unreleased) | Step 1 below; see [As built](#as-built-dec-4-2026) |
+| Workbooks in logic changes, the AI prompts and the suggestion banner | PR This | Released (1.2.0) | Step 1 below; see [As built](#as-built-dec-4-2026) |
 | Code that reads or writes a cell, linked to its formula | PR This | Not started | Step 2 below |
 
 ## Summary
