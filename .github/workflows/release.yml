@@ -154,7 +154,7 @@ jobs:
           path: release-ci
 
       - name: Publish pr-this-ci tarball
-        run: npm publish release-ci/pr-this-ci-*.tgz --provenance --access public
+        run: npm publish ./release-ci/pr-this-ci-*.tgz --provenance --access public
 
   # Builds and pushes the small pr-this-ci container image to GHCR from the prebuilt dist-ci artifact (no project code run).
   publish-container:
