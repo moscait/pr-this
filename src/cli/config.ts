@@ -91,7 +91,7 @@ export async function loadSettings(root: string, rev: string, runner: RunnerConf
         const parsed = parseSettings(raw, repositoryFile);
         warnings.push(...parsed.warnings);
         repository = parsed.settings;
-        for (const k of ['limits', 'defaultBranch'] as const) {
+        for (const k of ['limits', 'defaultBranch', 'signingKey'] as const) {
           if (repository[k] !== undefined) {
             warnings.push(`${repositoryFile}: ignored ${k}, which only the runner's own config can set`);
             delete repository[k];

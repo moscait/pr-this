@@ -10,7 +10,7 @@ module hashes recorded, downloads cached).
 | --- | --- | --- |
 | Design (this page) | Draft | |
 | 1. Headless runner (`src/cli/`) for exact results | Done (unreleased) | `pr-this-ci run` and `settings`; see [As built (step 1)](#as-built-step-1) |
-| 2. Signed bundles, stored as git notes | Not started | ed25519 key held by CI; public keys in the project's settings |
+| 2. Signed bundles, stored as git notes | Done (unreleased) | `keygen`, `run --sign --note --push`, `verify`; see [As built (step 2)](#as-built-step-2). Pruning (retention) and backfill follow |
 | 3. The extension uses a bundle when one verifies | Not started | Falls back to computing locally, as today |
 | 4. Forgejo/Gitea workflow, then GitHub | Not started | One Actions-style workflow; see [Hosts](#hosts) |
 | 5. Scheduled mode for a self-hosted box (mirrors) | Not started | No CI needed; see [Without CI](#without-ci-a-scheduled-runner) |
@@ -302,6 +302,35 @@ project):
   fills from its own work.
 - **Still to measure:** callers searched across a whole large Java or C# repository (`repository` scope), the heaviest
   case, before choosing whether CI's default needs a cap.
+
+## As built (step 2)
+
+- **Keys** (`src/ci/sign.ts`): ed25519 through Node's `crypto`. `pr-this-ci keygen --out FILE` writes the private key
+  as PKCS#8 PEM, mode `0600`, and never overwrites a file; it prints the public key as `ed25519:<base64 of the raw 32
+  bytes>`, the form `prThis.ci.publicKeys` will take. The runner reads the key from `--sign FILE`, `signingKey` in its
+  own config (relative to that file), or the PEM text in `PR_THIS_CI_SIGNING_KEY` (a CI secret), and warns when the
+  file can be read by other users. A repository's `.pr-this-ci.json` can't set `signingKey`.
+- **Signed bundle** (`pr-this-ci-signed/1`): `{ format, payload, signatures: [{ key, sig }] }`. `payload` is the bundle's
+  JSON, and the signature covers its exact bytes, so verifying needs no canonical JSON. `key` is the first 16 hex digits
+  of the SHA-256 of the public key string, so a reader with several trusted keys tries the right one. Verifying checks
+  the signature first, then that the payload is a `pr-this-ci/1` bundle.
+- **Notes** (`src/ci/notes.ts`): one note per commit in `refs/notes/pr-this`, holding
+  `{ format: "pr-this-ci-note/1", bundles: [...] }` gzip-compressed. A commit's own bundle and those of pull-request
+  ranges it heads share its note. A new bundle replaces one with the same target (commit, or merge base and head) and
+  distiller version, and keeps the rest, so bundles from two pins can sit side by side during an upgrade. The blob is
+  written with `git hash-object` and attached with `git notes add -C`, so git never cleans its bytes up. A runner with
+  no git identity commits notes as `pr-this-ci <pr-this-ci@localhost>`.
+- **Publishing:** `run --push REMOTE` fetches the remote's notes ref over the local one, files the bundle, and pushes
+  without force. When another runner pushed first (git reports `[rejected]`, or `cannot lock ref` for simultaneous
+  pushes), it waits a random, growing while and tries again, up to eight times. A test publishes from four clones at
+  once; all four land.
+- **`pr-this-ci verify`** reads a commit's or a range's note (after `--fetch REMOTE`), checks it against `--key` (or
+  `PR_THIS_CI_PUBLIC_KEYS`), and prints what it found; it exits 1 when no bundle verifies. This is the same reading
+  the extension will do in step 3.
+- **Measured:** the note for one 13-file commit, holding its commit bundle and one range bundle, is 16.6 KB
+  (each bundle about 70 KB of JSON).
+- **Not yet:** pruning by `keep` (rewriting the notes ref) and `backfill`. Both rewrite or add many notes at once, so
+  they come next, with their own tests.
 
 ## To check while building
 
