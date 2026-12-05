@@ -3,6 +3,7 @@ node_modules/
 
 # Production build outputs
 dist/
+dist-ci/
 dist-test/
 dist-test-worker/
 out/

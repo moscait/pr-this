@@ -53,6 +53,10 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npx vsce package
+      - name: Stage and pack pr-this-ci
+        run: |
+          npm run package:ci
+          (cd dist-ci && npm pack --pack-destination ..)
 
       # Only carries the .vsix to the publish job; one day keeps it out of the organization's shared storage quota.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -62,14 +66,23 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pr-this-ci
+          path: |
+            dist-ci/**
+            ./pr-this-ci-*.tgz
+          if-no-files-found: error
+          retention-days: 1
+
   # Holds the publishing rights, so it runs no project code and no dependency install scripts: it installs vsce from
   # the lockfile with scripts off (signing, the only part that needs one, is not used) and publishes the tested .vsix.
   publish:
-    name: Publish
+    name: Publish Extension & GitHub Release
     needs: build
     runs-on: ubuntu-latest
     permissions:
-      contents: write # create the GitHub release
+      contents: write # create the GitHub release and move floating v<major> action tag
       id-token: write # Marketplace Trusted Publishing: GitHub's OIDC token proves this run is the one the publisher allows
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -88,6 +101,11 @@ jobs:
           name: vsix
           path: release
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pr-this-ci
+          path: release-ci
+
       # Trusted Publishing: no stored token. The Marketplace accepts this run because the moscait publisher has a
       # policy for moscait/pr-this and .github/workflows/release.yml, and hands vsce a credential valid for 15 minutes.
       - name: Publish to VS Code Marketplace
@@ -99,4 +117,79 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
-          gh release create "$TAG" release/*.vsix --title "$TAG" --generate-notes || gh release upload "$TAG" release/*.vsix --clobber
+          gh release create "$TAG" release/*.vsix release-ci/pr-this-ci-*.tgz --title "$TAG" --generate-notes \
+            || gh release upload "$TAG" release/*.vsix release-ci/pr-this-ci-*.tgz --clobber
+
+      # Move floating major tag (e.g. v1) for stable releases so `uses: moscait/pr-this/ci@v1` tracks latest v1.x.y.
+      - name: Update floating major Action tag
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: |
+          if [[ "$TAG" =~ ^v([0-9]+)\.[0-9]+\.[0-9]+$ ]]; then
+            MAJOR="v${BASH_REMATCH[1]}"
+            gh api -X PATCH "repos/${GH_REPO}/git/refs/tags/${MAJOR}" -f sha="$SHA" -F force=true \
+              || gh api -X POST "repos/${GH_REPO}/git/refs" -f ref="refs/tags/${MAJOR}" -f sha="$SHA"
+          fi
+
+  # Publishes the zero-dependency pr-this-ci tarball to npm using npm Trusted Publishing (OIDC, no stored token).
+  # Runs no project code; independent of `publish` so Marketplace & GitHub Release never block on npm setup.
+  publish-npm:
+    name: Publish pr-this-ci to npm
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          registry-url: 'https://registry.npmjs.org'
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pr-this-ci
+          path: release-ci
+
+      - name: Publish pr-this-ci tarball
+        run: npm publish release-ci/pr-this-ci-*.tgz --provenance --access public
+
+  # Builds and pushes the small pr-this-ci container image to GHCR from the prebuilt dist-ci artifact (no project code run).
+  publish-container:
+    name: Publish pr-this-ci Container Image
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pr-this-ci
+          path: .
+
+      - name: Build and push GHCR image
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_USER: ${{ github.actor }}
+          OWNER: ${{ github.repository_owner }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          IMAGE="ghcr.io/$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')/pr-this-ci"
+          VERSION="${TAG#v}"
+          TAGS=(-t "${IMAGE}:${VERSION}" -t "${IMAGE}:${TAG}")
+          if [[ "$VERSION" =~ ^([0-9]+)\.([0-9]+)\.[0-9]+$ ]]; then
+            TAGS+=(-t "${IMAGE}:v${BASH_REMATCH[1]}.${BASH_REMATCH[2]}" -t "${IMAGE}:v${BASH_REMATCH[1]}" -t "${IMAGE}:latest")
+          fi
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+          docker build -f ci/Dockerfile "${TAGS[@]}" .
+          for arg in "${TAGS[@]}"; do
+            if [ "$arg" != "-t" ]; then
+              docker push "$arg"
+            fi
+          done

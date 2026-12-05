@@ -7,6 +7,7 @@ All notable changes to PR This are listed here. The format follows [Keep a Chang
 ### Added
 
 - **PR This CI bundles in the Change Lens**: when `prThis.ci.publicKeys` is configured (in user or workspace settings), PR This fetches `refs/notes/pr-this` from `prThis.ci.results` (default `origin`, or a separate results repository URL; disable automatic fetches with `prThis.ci.fetch: "off"`), verifies the ed25519 signature and LogicDistillery version, and displays precomputed logic changes, callers, and code metrics at once—even for languages turned off locally. Missing, untrusted, or older-version bundles fall back seamlessly to local computation.
+- **PR This CI packaging & workflows**: added `npm run package:ci` (`pr-this-ci` zero-dependency npm package), `ci/Dockerfile`, portable composite Action (`ci/action.yml`), and ready-to-copy workflow templates for Forgejo/Gitea (`ci/workflows/forgejo-gitea.yml`) and GitHub Actions (`ci/workflows/github.yml`), wired into `.github/workflows/release.yml` for npm Trusted Publishing, GHCR container images, and floating Action major tags.
 
 ## [1.6.0] - 2026-12-05
 

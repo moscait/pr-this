@@ -1,0 +1,109 @@
+# pr-this-ci
+
+Precompute **PR This** exact results (LogicDistillery logic changes, callers, and code metrics) in CI and store them as signed git notes under `refs/notes/pr-this`.
+
+Reviewers using the [PR This](https://github.com/moscait/pr-this) VS Code extension configure `prThis.ci.publicKeys` and get verified results immediately—without downloading or running LogicDistillery modules locally, even for languages turned off in their user settings.
+
+---
+
+## Quick Start
+
+### 1. Generate a signing key pair
+
+```bash
+npx pr-this-ci keygen --out pr-this-ci.pem
+```
+
+- Store the contents of `pr-this-ci.pem` as a CI secret named **`PR_THIS_CI_SIGNING_KEY`** (never commit the private key).
+- Put the printed `ed25519:…` public key in your repository's `.vscode/settings.json`:
+
+```json
+{
+  "prThis.ci.publicKeys": [
+    "ed25519:<paste-public-key-here>"
+  ]
+}
+```
+
+### 2. Add a CI workflow
+
+Ready-to-use workflows are in [`ci/workflows/`](https://github.com/moscait/pr-this/tree/main/ci/workflows):
+
+- **Forgejo / Gitea Actions:** copy `ci/workflows/forgejo-gitea.yml` into `.forgejo/workflows/pr-this.yml` (or `.gitea/workflows/pr-this.yml`).
+- **GitHub Actions:** copy `ci/workflows/github.yml` into `.github/workflows/pr-this.yml`.
+
+Both workflows:
+- Compute and sign commit bundles on pushes to the default branch.
+- Compute and sign pull-request range bundles (`base..head`) for same-repo PRs (fork PRs are skipped so the signing secret is never exposed to untrusted workflows).
+- Prune expired bundles on a weekly schedule.
+- Expose manual `workflow_dispatch` inputs for **backfill** (`range`, `branch`, `since`, `limit`, `force`) and **prune** (`dry_run`).
+
+You can also invoke the composite Action directly on Forgejo, Gitea, or GitHub:
+
+```yaml
+- uses: moscait/pr-this/ci@v1
+  with:
+    mode: auto
+    signing-key: ${{ secrets.PR_THIS_CI_SIGNING_KEY }}
+```
+
+### 3. Optional: Repository configuration (`.pr-this-ci.json`)
+
+Add `.pr-this-ci.json` on your **default branch** (always read from the default branch so a PR cannot weaken its own analysis):
+
+```json
+{
+  "languages": ["java", "typescript", "postgresql", "xlsx"],
+  "exclude": ["generated/**"],
+  "callers": {
+    "scope": "repository",
+    "exclude": ["**/fixtures/**"]
+  },
+  "keep": {
+    "days": 90,
+    "perBranch": { "branches": ["main"], "count": 50 },
+    "pullRequests": "until-closed"
+  }
+}
+```
+
+When `languages` is omitted, `pr-this-ci` automatically detects the LogicDistillery languages present in the commit's tree.
+
+---
+
+## Container Image
+
+For CI runners without Node.js (or self-hosted boxes), use the container image published alongside each release:
+
+```bash
+docker run --rm \
+  -v "$PWD:/repo" \
+  -v "pr-this-ci-cache:/cache" \
+  -e PR_THIS_CI_SIGNING_KEY \
+  ghcr.io/moscait/pr-this-ci:v1 \
+  run --repo /repo --commit HEAD --push origin
+```
+
+LogicDistillery modules are **never bundled** in the npm package or container image; they download once into `PR_THIS_CI_CACHE` and are checked against pinned SHA-256 checksums on every load.
+
+---
+
+## Commands
+
+```bash
+pr-this-ci keygen --out FILE                           # generate an ed25519 key pair (mode 0600)
+pr-this-ci run --commit REV --push origin              # compute, sign, and push a commit bundle
+pr-this-ci run --range BASE..HEAD --push origin        # compute, sign, and push a PR range bundle
+pr-this-ci verify --commit REV --key ed25519:...       # verify a commit's note locally (or --fetch origin)
+pr-this-ci backfill --branch main --limit 200 --push origin
+pr-this-ci prune --push origin [--dry-run]
+pr-this-ci settings                                    # print effective layered settings
+```
+
+## Key Rotation
+
+Add the new public key to `prThis.ci.publicKeys` alongside the old one, switch `PR_THIS_CI_SIGNING_KEY` to the new private key, and remove the old public key once retention drops or backfill replaces older bundles.
+
+## Separate Results Repository
+
+To keep `refs/notes/pr-this` out of the main repository (or for read-only pull mirrors), pass `--push <results-repo-url>` in CI and set `"prThis.ci.results": "<results-repo-url>"` in `.vscode/settings.json`.
