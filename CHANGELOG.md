@@ -4,6 +4,8 @@ All notable changes to PR This are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-05
+
 ### Added
 
 - **Whole-change determinism index**: hovering the header's `x% deterministic` meter now shows both the current view's share and the whole change's share, and clicking the meter adds a **This view / Whole change** switcher to the breakdown popover with source bars, total confirmed/contradicted AI references across the overview, file explanations, and Ask answers, and a coverage note showing which AI pieces have been generated so far.
@@ -224,7 +226,16 @@ All notable changes to PR This are listed here. The format follows [Keep a Chang
 
 - First release: explain uncommitted changes, a commit, or a branch comparison at four zoom levels (intent, architecture, files, lines), with review Q&A and Markdown export, using Ollama, LM Studio, OpenAI-compatible servers, OpenAI, Anthropic, or Gemini.
 
-[Unreleased]: https://github.com/moscait/pr-this/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/moscait/pr-this/compare/v1.7.0...HEAD
+[1.7.0]: https://github.com/moscait/pr-this/compare/v1.6.0...v1.7.0
+[1.6.0]: https://github.com/moscait/pr-this/compare/v1.5.1...v1.6.0
+[1.5.1]: https://github.com/moscait/pr-this/compare/v1.5.0...v1.5.1
+[1.5.0]: https://github.com/moscait/pr-this/compare/v1.4.0...v1.5.0
+[1.4.0]: https://github.com/moscait/pr-this/compare/v1.3.0...v1.4.0
+[1.3.0]: https://github.com/moscait/pr-this/compare/v1.2.0...v1.3.0
+[1.2.0]: https://github.com/moscait/pr-this/compare/v1.1.0...v1.2.0
+[1.1.0]: https://github.com/moscait/pr-this/compare/v1.0.0...v1.1.0
+[1.0.0]: https://github.com/moscait/pr-this/compare/v0.8.0...v1.0.0
 [0.8.0]: https://github.com/moscait/pr-this/compare/v0.7.2...v0.8.0
 [0.7.2]: https://github.com/moscait/pr-this/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/moscait/pr-this/compare/v0.7.0...v0.7.1
