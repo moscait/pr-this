@@ -13,7 +13,7 @@ of the [LogicDistillery integration](logic-distillery.md#phased-plan).
 | Rule cards show callers (Lines) | Released (1.0.0) | `CallersRow` in `Logic.tsx`; links open the caller at that side of the change |
 | File and Ask prompts include callers | Released (1.0.0) | In `logicFacts`, so the overview's stand-in rules carry them too |
 | Supertypes followed, so inherited calls resolve | Released (1.1.0) | `filesDeclaring`, `typeNames` in `src/logic/callers.ts`; see [Supertypes](#supertypes) |
-| TypeScript callers; each rule keeps only the calls resolved to its own file | Done (unreleased) | LogicDistillery v0.1.13 resolves TypeScript calls through declared types; see [TypeScript, and rules sharing a name](#typescript-and-rules-sharing-a-name) |
+| TypeScript callers; each rule keeps only the calls resolved to its own file | Released (1.6.0) | LogicDistillery v0.1.13 resolves TypeScript calls through declared types; see [TypeScript, and rules sharing a name](#typescript-and-rules-sharing-a-name) |
 | LogicDistillery: `callers` for several names at once, and unresolved calls | Released (1.2.0) | LogicDistillery v0.1.10; see [Asks of LogicDistillery](#asks-of-logicdistillery) |
 
 ## Summary
