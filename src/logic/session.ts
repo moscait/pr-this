@@ -5,11 +5,12 @@ import { isSecretPath } from '../core/diff';
 import { BlobTooLargeError, sessionSides, type Side } from '../core/sides';
 import type { ChangeSession, ChangedField, ChangedRule, DiffFile, FileLogic, LogicLanguage } from '../shared/types';
 import { formatBytes } from '../shared/format';
-import { isWorkbook } from '../shared/logic';
+import { fileLanguage, isSqlScript, isWorkbook, SQL_DIALECTS } from '../shared/logic';
 import { LOGIC_FILES, LOGIC_LANGUAGE_LABELS, LogicModuleError, logicLanguageOf } from './modules';
 import type { LdCells, LdChangedRules, LdSpan } from './protocol';
 import { NotTextError, type RuleIrSource } from './ruleIr';
 import { CALLER_LANGUAGES, findCallers, hasCallerWork } from './callers';
+import { settleSessionDialects } from './dialect';
 
 export { RuleIrCache, RuleIrSource } from './ruleIr';
 
@@ -47,7 +48,12 @@ export function logicEligible(f: DiffFile): boolean {
 
 /** True when logic facts apply: an eligible file in a language the user turned on. */
 export function logicApplies(f: DiffFile, enabled: ReadonlySet<LogicLanguage>): boolean {
-  return logicEligible(f) && enabled.has(logicLanguageOf(f.path)!);
+  return logicEligible(f) && enabled.has(fileLanguage(f)!);
+}
+
+/** A file that may apply once its dialect is decided: a `.sql` file, with some SQL dialect turned on. */
+function mayApply(f: DiffFile, enabled: ReadonlySet<LogicLanguage>): boolean {
+  return logicApplies(f, enabled) || (logicEligible(f) && isSqlScript(f.path) && SQL_DIALECTS.some((d) => enabled.has(d)));
 }
 
 /** One rule's pseudocode, without the newline LogicDistillery ends every line with. */
@@ -119,10 +125,10 @@ export class SessionLogic {
 
   /** Describe the rules each applicable file's change touches, updating the files in place. */
   async distill(session: ChangeSession, opts: DistillOptions): Promise<void> {
-    const files = session.files.filter((f) => logicApplies(f, opts.enabled));
+    const candidates = session.files.filter((f) => mayApply(f, opts.enabled));
     // Registered before the first await, so an explanation requested right after this call still waits.
     const mine = new Map<DiffFile, Waiter>();
-    for (const f of files) {
+    for (const f of candidates) {
       let resolve!: () => void;
       const done = new Promise<void>((r) => (resolve = r));
       mine.set(f, { done, resolve });
@@ -133,16 +139,22 @@ export class SessionLogic {
       w?.resolve();
       if (w && this.waiting.get(f) === w) this.waiting.delete(f);
     };
+    let files: DiffFile[];
     try {
-      // With callers, a Java, C# or T-SQL file is settled only once its callers are found, so an explanation that waits
+      // A `.sql` file's dialect decides whether it applies. Decided whenever LogicDistillery is in use at all, so a
+      // file in a dialect that's off names it in the suggestion banner.
+      if (opts.enabled.size) await settleSessionDialects(this.distiller, session, session.files.filter(logicEligible), opts.signal);
+      files = session.files.filter((f) => logicApplies(f, opts.enabled));
+      for (const f of candidates) if (!files.includes(f)) release(f);
+      // With callers, a Java, C# or SQL file is settled only once its callers are found, so an explanation that waits
       // for facts gets them too (still bounded by `settled`'s timeout).
-      const later = opts.callers ? new Set(files.filter((f) => CALLER_LANGUAGES.has(logicLanguageOf(f.path)!))) : new Set<DiffFile>();
+      const later = opts.callers ? new Set(files.filter((f) => CALLER_LANGUAGES.has(fileLanguage(f)!))) : new Set<DiffFile>();
       await this.distillFiles(session, files, opts, (f) => !later.has(f) && release(f));
       if (opts.callers && !opts.signal?.aborted && hasCallerWork(files, opts.enabled)) {
         await findCallers(session, this.source, { enabled: opts.enabled, exclude: opts.callers.exclude, onChange: opts.onChange, signal: opts.signal }).catch(() => undefined);
       }
     } finally {
-      for (const f of files) release(f);
+      for (const f of candidates) release(f);
     }
   }
 
@@ -181,7 +193,7 @@ export class SessionLogic {
     if (!files.length) return;
     for (const f of files) {
       f.logicStatus = 'pending';
-      const lang = logicLanguageOf(f.path)!;
+      const lang = fileLanguage(f)!;
       f.logicNote = (await this.distiller.isDownloaded(lang))
         ? undefined
         : `Downloading the ${LOGIC_LANGUAGE_LABELS[lang]} LogicDistillery module (${formatBytes(LOGIC_FILES[lang].bytes)})…`;
@@ -201,7 +213,7 @@ export class SessionLogic {
     const version = this.source.version;
     for (const f of files) {
       if (opts.signal?.aborted) return;
-      const lang = logicLanguageOf(f.path)!;
+      const lang = fileLanguage(f)!;
       const failed = failedLanguages.get(lang);
       if (failed) {
         this.fail(f, failed, failOpts);

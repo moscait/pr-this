@@ -21,7 +21,8 @@ import { editCommitFilter as editCommitFilter_ } from './filterPicker';
 import { buildCommitLogic, LogicIndex, logicScope, noLogicChange } from './logic/history';
 import { LogicScanner } from './logic/historyScan';
 import { entryPseudocode, ruleAt, ruleHistory, type HistoryEntry } from './logic/ruleHistory';
-import { logicLanguageOf } from './logic/modules';
+import { LOGIC_LANGUAGE_LABELS, logicLanguageOf } from './logic/modules';
+import { isSqlScript } from './shared/logic';
 import { LogicHistoryView } from './logicHistoryView';
 import { globToRegExp, isSecretPath } from './core/diff';
 import { gitBlobSha } from './core/sides';
@@ -349,13 +350,15 @@ export function activate(ctx: vscode.ExtensionContext): PrThisApi {
       return;
     }
     const rel = path.relative(root, file).split(path.sep).join('/');
-    const lang = logicLanguageOf(rel);
+    let lang = logicLanguageOf(rel);
+    // A script's dialect from its own text, as LogicDistillery decides; T-SQL when it shows none.
+    if (lang && isSqlScript(rel) && enabledLanguages().size) lang = (await logicSource.distiller.sqlDialect(editor.document.getText()).catch(() => null)) ?? 'tsql';
     if (!lang) {
       vscode.window.showInformationMessage("PR This: LogicDistillery doesn't read this file's language.");
       return;
     }
     if (!(await logicFilterReady()) || !enabledLanguages().has(lang)) {
-      if (enabledLanguages().size) vscode.window.showInformationMessage(`PR This: turn on ${lang} in prThis.logicDistillery.languages to see its rules' history.`);
+      if (enabledLanguages().size) vscode.window.showInformationMessage(`PR This: turn on ${LOGIC_LANGUAGE_LABELS[lang]} (${lang}) in prThis.logicDistillery.languages to see its rules' history.`);
       return;
     }
     if (isSecretPath(rel) || settings().exclude.some((g) => globToRegExp(g).test(rel))) {

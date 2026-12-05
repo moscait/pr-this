@@ -9,6 +9,8 @@ export const LOGIC_LANGUAGE_LABELS: Record<LogicLanguage, string> = {
   typescript: 'TypeScript',
   csharp: 'C#',
   tsql: 'T-SQL',
+  postgresql: 'PostgreSQL',
+  mysql: 'MySQL',
   xlsx: 'Excel',
 };
 
@@ -24,7 +26,10 @@ const EXTENSIONS: Record<string, LogicLanguage> = {
   cts: 'typescript',
   tsx: 'typescript',
   cs: 'csharp',
+  // A `.sql` file's dialect comes from its text (`DiffFile.logicLanguage`); T-SQL until it is decided.
   sql: 'tsql',
+  pgsql: 'postgresql',
+  psql: 'postgresql',
   xlsx: 'xlsx',
   xlsm: 'xlsx',
 };
@@ -35,6 +40,19 @@ export function logicLanguageOf(p: string): LogicLanguage | undefined {
   if (/\.d\.[cm]?ts$/.test(name)) return undefined; // declaration files hold no code
   const dot = name.lastIndexOf('.');
   return dot > 0 ? EXTENSIONS[name.slice(dot + 1)] : undefined;
+}
+
+/** The SQL dialects, each with its own module. */
+export const SQL_DIALECTS: readonly LogicLanguage[] = ['tsql', 'postgresql', 'mysql'];
+
+/** A `.sql` file, whose dialect is decided from its text. */
+export function isSqlScript(p: string): boolean {
+  return /\.sql$/i.test(p);
+}
+
+/** The language a file is read in: its decided dialect for a `.sql` file, otherwise by extension. */
+export function fileLanguage(f: Pick<DiffFile, 'path' | 'logicLanguage'>): LogicLanguage | undefined {
+  return f.logicLanguage ?? logicLanguageOf(f.path);
 }
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -119,7 +137,7 @@ export function isLogicLanguage(v: unknown): v is LogicLanguage {
  * Languages worth suggesting for a change: those of its files that LogicDistillery could describe but that are turned
  * off (status `off`), minus the ones the user asked not to be suggested. In the order of `LOGIC_LANGUAGE_LABELS`.
  */
-export function suggestedLanguages(files: Pick<DiffFile, 'path' | 'logicStatus'>[], dismissed: readonly LogicLanguage[]): LogicLanguage[] {
-  const found = new Set(files.filter((f) => f.logicStatus === 'off').map((f) => logicLanguageOf(f.path)));
+export function suggestedLanguages(files: Pick<DiffFile, 'path' | 'logicStatus' | 'logicLanguage'>[], dismissed: readonly LogicLanguage[]): LogicLanguage[] {
+  const found = new Set(files.filter((f) => f.logicStatus === 'off').map((f) => fileLanguage(f)));
   return (Object.keys(LOGIC_LANGUAGE_LABELS) as LogicLanguage[]).filter((l) => found.has(l) && !dismissed.includes(l));
 }

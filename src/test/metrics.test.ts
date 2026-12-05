@@ -295,6 +295,7 @@ test('SessionMetrics: both sides of a commit, renames, additions, deletions, lan
     const counting: LogicDistiller = {
       distillerVersion: distiller.distillerVersion,
       isDownloaded: (l) => distiller.isDownloaded(l),
+      sqlDialect: (t) => distiller.sqlDialect(t),
       distill: (l, p, src) => {
         parses++;
         return distiller.distill(l, p, src);

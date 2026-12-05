@@ -6,10 +6,12 @@ import * as path from 'path';
 import { commitLogicFiles, type CommitFilter } from '../core/git';
 import { sessionSides, type Side } from '../core/sides';
 import type { DiffFile, LogicLanguage } from '../shared/types';
-import { COMMIT_LOGIC_SCHEMA, LogicModuleError, logicLanguageOf } from './modules';
+import { fileLanguage } from '../shared/logic';
+import { settleSessionDialects } from './dialect';
+import { COMMIT_LOGIC_SCHEMA, LogicModuleError } from './modules';
 import type { LdCommitFile, LdCommitLogic } from './protocol';
 import type { RuleIrSource } from './ruleIr';
-import { distillLimit, logicApplies } from './session';
+import { distillLimit, logicApplies, logicEligible } from './session';
 
 /** Commits changing more files than this are summarized as incomplete without distilling (merges, vendoring). */
 export const MAX_COMMIT_FILES = 300;
@@ -21,6 +23,16 @@ const SKIPPED_DIRS = new Set(['.git', 'target', 'node_modules', '.venv', 'venv',
 export function skippedPath(p: string): boolean {
   const parts = p.split('/');
   return parts.pop() === 'LOGIC.distilled.md' || parts.some((d) => SKIPPED_DIRS.has(d));
+}
+
+/**
+ * Gives a commit's `.sql` files their dialect by the rule agreed with LogicDistillery: from the commit's blobs, an
+ * undecided one taking the majority of the commit's other describable `.sql` files.
+ */
+export async function settleCommitDialects(source: RuleIrSource, root: string, listed: Awaited<ReturnType<typeof commitLogicFiles>>, signal?: AbortSignal): Promise<void> {
+  if (!listed.files) return;
+  const describable = (f: DiffFile) => logicEligible(f) && !listed.special.has(f.path) && !skippedPath(f.path) && !(f.oldPath && skippedPath(f.oldPath));
+  await settleSessionDialects(source.distiller, { repoRoot: root, leftRef: listed.parent, rightRef: listed.sha }, listed.files.filter(describable), signal);
 }
 
 /** A commit's logic summary as kept in the index: LogicDistillery's, with only the number of undescribed files. */
@@ -70,8 +82,10 @@ export async function buildCommitSummary(source: RuleIrSource, root: string, sha
 
   const undescribed: string[] = [];
   const candidates: DiffFile[] = [];
+  const describable = (f: DiffFile) => !listed.special.has(f.path) && !skippedPath(f.path) && !(f.oldPath && skippedPath(f.oldPath));
+  if (opts.enabled.size) await settleCommitDialects(source, root, listed, opts.signal);
   for (const f of listed.files) {
-    if (logicApplies(f, opts.enabled) && !listed.special.has(f.path) && !skippedPath(f.path) && !(f.oldPath && skippedPath(f.oldPath))) candidates.push(f);
+    if (logicApplies(f, opts.enabled) && describable(f)) candidates.push(f);
     else undescribed.push(f.path);
   }
   const sides = candidates.length ? await sessionSides({ repoRoot: root, leftRef: listed.parent, rightRef: listed.sha }, candidates, (f) => distillLimit(f.path)) : new Map();
@@ -79,7 +93,7 @@ export async function buildCommitSummary(source: RuleIrSource, root: string, sha
   const files: LdCommitFile[] = [];
   for (const f of candidates) {
     if (opts.signal?.aborted) throw new Error('Cancelled.');
-    const lang = logicLanguageOf(f.path)!;
+    const lang = fileLanguage(f)!;
     const { before, after } = sides.get(f)! as { before: Side; after: Side };
     const ir = async (side: Side, filePath: string): Promise<string | undefined> => {
       if ('tooLarge' in side) throw new FileSkip();

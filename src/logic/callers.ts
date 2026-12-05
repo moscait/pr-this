@@ -8,24 +8,29 @@ import { BlobTooLargeError, blobsAt, readBlob, workingSide } from '../core/sides
 import type { ChangedRule, ChangeSession, DiffFile, LogicLanguage, RuleCaller } from '../shared/types';
 
 export { callName } from '../shared/logic';
-import { callName, logicLanguageOf } from '../shared/logic';
+import { callName, isSqlScript, logicLanguageOf, SQL_DIALECTS } from '../shared/logic';
+import { blobDialect } from './dialect';
 import type { LdCallEdge, LdCallersOf } from './protocol';
 import type { RuleIrSource } from './ruleIr';
 
 /** Languages whose calls LogicDistillery resolves across files today. */
-export const CALLER_LANGUAGES: ReadonlySet<LogicLanguage> = new Set(['java', 'csharp', 'tsql']);
+export const CALLER_LANGUAGES: ReadonlySet<LogicLanguage> = new Set(['java', 'csharp', 'tsql', 'postgresql', 'mysql']);
 
-/** Languages whose code can call a rule in each language: C# runs T-SQL procedures, and T-SQL is called from C#. */
+/** Languages whose code can call a rule in each language: C# runs SQL procedures and functions, and SQL calls SQL. */
 const FAMILY: Partial<Record<LogicLanguage, LogicLanguage[]>> = {
   java: ['java'],
-  csharp: ['csharp', 'tsql'],
+  csharp: ['csharp', 'tsql', 'postgresql', 'mysql'],
   tsql: ['tsql', 'csharp'],
+  postgresql: ['postgresql', 'csharp'],
+  mysql: ['mysql', 'csharp'],
 };
 
 const PATTERNS: Partial<Record<LogicLanguage, string[]>> = {
   java: ['*.java'],
   csharp: ['*.cs'],
   tsql: ['*.sql'],
+  postgresql: ['*.sql', '*.pgsql', '*.psql'],
+  mysql: ['*.sql'],
 };
 
 /** The turned-on languages whose code can call a rule in `language`. */
@@ -50,7 +55,7 @@ const MAX_FILE_BYTES = 1024 * 1024;
  * untracked) when `rev` is undefined. The word is a fixed string after `-e`, so it can't become an option or pattern.
  */
 export async function filesMentioning(root: string, rev: string | undefined, word: string, languages: readonly LogicLanguage[]): Promise<string[]> {
-  const patterns = languages.flatMap((l) => PATTERNS[l] ?? []);
+  const patterns = [...new Set(languages.flatMap((l) => PATTERNS[l] ?? []))];
   if (!patterns.length) return [];
   const args = ['grep', '-l', '-I', '-w', '-F', '-z', '-e', word, ...(rev ? [rev] : ['--untracked']), '--', ...patterns];
   const out = await git(root, args, [1]); // 1: no match
@@ -143,6 +148,9 @@ export async function findCallers(session: ChangeSession, source: RuleIrSource, 
   const excluded = opts.exclude.map(globToRegExp);
   const allowed = (p: string) => !isSecretPath(p) && !excluded.some((r) => r.test(p));
   const max = opts.maxFiles ?? MAX_CANDIDATE_FILES;
+  // A searched script that shows no dialect is read in the one most of the change's scripts were read in.
+  const sqlCounts = SQL_DIALECTS.map((d) => session.files.filter((f) => isSqlScript(f.path) && f.logicLanguage === d).length);
+  const sqlDefault = SQL_DIALECTS[sqlCounts.indexOf(Math.max(...sqlCounts))];
   const done = new Set<DiffFile>();
 
   for (const side of ['after', 'before'] as const) {
@@ -166,7 +174,7 @@ export async function findCallers(session: ChangeSession, source: RuleIrSource, 
     for (const paths of mentions.values()) for (const p of paths) counts.set(p, (counts.get(p) ?? 0) + 1);
     const kept = [...counts.keys()].sort((a, b) => counts.get(b)! - counts.get(a)! || a.localeCompare(b)).slice(0, max);
 
-    const docs = await loadDocs(root, rev, kept, source, opts);
+    const docs = await loadDocs(root, rev, kept, source, { ...opts, sqlDefault });
     if (opts.signal?.aborted) return;
 
     // A call through an inherited method resolves only when the files declaring the caller's supertypes are in the
@@ -198,7 +206,7 @@ export async function findCallers(session: ChangeSession, source: RuleIrSource, 
         const load = [...new Set(found)].filter((p) => !tried.has(p)).slice(0, budget);
         budget -= load.length;
         for (const p of load) tried.add(p);
-        for (const [p, ir] of await loadDocs(root, rev, load, source, opts)) docs.set(p, ir);
+        for (const [p, ir] of await loadDocs(root, rev, load, source, { ...opts, sqlDefault })) docs.set(p, ir);
         if (opts.signal?.aborted) return [...set];
         const added = found.filter((p) => docs.has(p) && !set.has(p));
         if (!added.length) break;
@@ -260,13 +268,19 @@ export async function findCallers(session: ChangeSession, source: RuleIrSource, 
 }
 
 /** RuleIR of `paths` at `rev` (or in the working tree), from the shared cache; unreadable or too large files are skipped. */
-async function loadDocs(root: string, rev: string | undefined, paths: string[], source: RuleIrSource, opts: CallersOptions): Promise<Map<string, string>> {
+async function loadDocs(
+  root: string,
+  rev: string | undefined,
+  paths: string[],
+  source: RuleIrSource,
+  opts: CallersOptions & { sqlDefault: LogicLanguage },
+): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   const shas = rev ? await blobsAt(root, rev, paths).catch(() => new Map<string, string>()) : undefined;
   for (const p of paths) {
     if (opts.signal?.aborted) break;
-    const lang = logicLanguageOf(p);
-    if (!lang || !opts.enabled.has(lang)) continue;
+    const byName = logicLanguageOf(p);
+    if (!byName || (!opts.enabled.has(byName) && !(isSqlScript(p) && SQL_DIALECTS.some((d) => opts.enabled.has(d))))) continue;
     try {
       let sha: string | undefined;
       let read: () => Promise<Buffer>;
@@ -281,6 +295,9 @@ async function loadDocs(root: string, rev: string | undefined, paths: string[], 
         read = side.read;
       }
       if (!sha) continue;
+      // A script's dialect from its own text; one that shows none is read in the change's dialect.
+      const lang = isSqlScript(p) ? ((await blobDialect(source.distiller, { sha, read }, opts.signal)) ?? opts.sqlDefault) : byName;
+      if (!opts.enabled.has(lang)) continue;
       out.set(p, await source.get(lang, sha, p, read, opts.signal));
     } catch (e) {
       if (opts.signal?.aborted) break;

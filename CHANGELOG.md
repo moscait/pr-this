@@ -2,6 +2,16 @@
 
 All notable changes to PR This are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- PostgreSQL and MySQL as LogicDistillery languages (`postgresql`, `mysql`), for logic changes, code metrics and callers. Each `.sql` file is read in the dialect its text shows, decided by LogicDistillery (`.pgsql` and `.psql` are always PostgreSQL); a script that shows none, such as a migration of `ALTER TABLE`s, is read in the dialect most of the change's other scripts use, or T-SQL. The suggestion banner names the dialect it found. Commit summaries and rule history decide dialects the same way, by the rule agreed with LogicDistillery.
+
+### Changed
+
+- LogicDistillery is pinned at v0.1.11 (distiller 1.8.0), so files are described again once.
+
 ## [1.2.0] - 2026-12-04
 
 ### Added

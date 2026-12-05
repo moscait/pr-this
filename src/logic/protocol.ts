@@ -67,6 +67,9 @@ export interface LdCallEdge {
   resolution: { status: string; via?: string; reason?: string; target?: LdRuleRef; targets?: LdRuleRef[] };
 }
 
+/** A `.sql` file's dialect, as LogicDistillery decides it; `null` when its text shows none more than the others. */
+export type SqlDialectAnswer = 'tsql' | 'postgresql' | 'mysql' | null;
+
 /** One rule's entry in the `callers` query's `names` form (v0.1.10), in request order. */
 export interface LdCallersOf {
   name: string;
@@ -117,6 +120,8 @@ export type WorkerRequest =
   /** Compile a language's module. `loader` is the verified source of `distiller.mjs`, `wasm` the verified module. */
   | { id: number; op: 'load'; language: LogicLanguage; loader: string; wasm: Uint8Array }
   /** Distill one file's text; answers with its RuleIR as JSON text. */
+  /** Which SQL dialect's module reads a `.sql` file's text: `sqlDialect` from the verified loader (v0.1.11). */
+  | { id: number; op: 'sqlDialect'; loader: string; text: string }
   | { id: number; op: 'distill'; language: LogicLanguage; filePath: string; source: DistillSource }
   /** Compare two RuleIR documents (JSON text; absent for a side the file did not exist on). */
   | { id: number; op: 'changedRules'; language: LogicLanguage; before?: string; after?: string; hunks: LdHunk[] }

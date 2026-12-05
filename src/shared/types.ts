@@ -81,6 +81,8 @@ export interface DiffFile {
   metricsNote?: string;
   /** Business rules the change touches, from LogicDistillery; only for languages the user turned logic facts on for. */
   logic?: FileLogic;
+  /** The language LogicDistillery reads the file in, when its extension doesn't settle it: a `.sql` file's dialect. */
+  logicLanguage?: LogicLanguage;
   logicStatus?: LogicStatus;
   /** Why logic facts are unavailable, shown to the user. */
   logicNote?: string;
@@ -131,7 +133,7 @@ export interface FileMetricsResult {
 }
 
 /** Languages LogicDistillery can describe (setting `prThis.logicDistillery.languages`). */
-export type LogicLanguage = 'java' | 'python' | 'javascript' | 'typescript' | 'csharp' | 'tsql' | 'xlsx';
+export type LogicLanguage = 'java' | 'python' | 'javascript' | 'typescript' | 'csharp' | 'tsql' | 'postgresql' | 'mysql' | 'xlsx';
 
 /**
  * `pending`: being distilled (the module may be downloading); `unavailable`: see `logicNote`; `off`: LogicDistillery
@@ -349,7 +351,7 @@ export type HostMessage =
   | { type: 'file:image'; path: string; image: ImageDiff }
   | { type: 'file:diagnostics'; path: string; diagnostics: DiffDiagnostic[]; status?: DiagnosticsStatus }
   | { type: 'file:metrics'; path: string; metrics?: FileMetricsResult; status: MetricsStatus; note?: string }
-  | { type: 'file:logic'; path: string; logic?: FileLogic; status?: LogicStatus; note?: string }
+  | { type: 'file:logic'; path: string; logic?: FileLogic; language?: LogicLanguage; status?: LogicStatus; note?: string }
   /** Languages the user turned LogicDistillery on for (`prThis.logicDistillery.languages`), and what to suggest. */
   | { type: 'logic:config'; languages: LogicLanguage[]; suggest: LogicSuggest }
   | { type: 'ask:chunk'; id: string; text: string }

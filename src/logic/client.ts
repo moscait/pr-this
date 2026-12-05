@@ -4,7 +4,7 @@
 import { Worker } from 'worker_threads';
 import type { LogicLanguage } from '../shared/types';
 import { COMMIT_LOGIC_SCHEMA, DISTILLER_VERSION, LOGIC_ABI, LogicError, LogicModuleError, type LogicModuleStore } from './modules';
-import type { DistillSource, LdCallersOf, LdChangedRules, LdCommitFile, LdCommitLogic, LdHunk, LoadResult, WorkerRequest, WorkerResponse } from './protocol';
+import type { DistillSource, SqlDialectAnswer, LdCallersOf, LdChangedRules, LdCommitFile, LdCommitLogic, LdHunk, LoadResult, WorkerRequest, WorkerResponse } from './protocol';
 
 /** What the session pass needs from LogicDistillery; tests swap in a fake. */
 export interface LogicDistiller {
@@ -12,6 +12,8 @@ export interface LogicDistiller {
   readonly distillerVersion: string;
   /** True when the language's module is already downloaded, so the first use won't wait on the network. */
   isDownloaded(language: LogicLanguage): Promise<boolean>;
+  /** The SQL dialect whose module reads a `.sql` file's text, decided as LogicDistillery decides; `null` when undecided. */
+  sqlDialect(text: string, signal?: AbortSignal): Promise<SqlDialectAnswer>;
   /** RuleIR of a file's text (or a workbook's bytes), as JSON text. */
   distill(language: LogicLanguage, filePath: string, source: DistillSource, signal?: AbortSignal): Promise<string>;
   changedRules(language: LogicLanguage, before: string | undefined, after: string | undefined, hunks: LdHunk[], signal?: AbortSignal): Promise<LdChangedRules>;
@@ -81,6 +83,11 @@ export class WorkerDistiller implements LogicDistiller {
     const summary = (await this.request({ op: 'commitChanges', language, files, undescribed }, this.timeoutMs, signal)) as LdCommitLogic | undefined;
     if (summary?.schema !== COMMIT_LOGIC_SCHEMA) throw new LogicError(`LogicDistillery returned no ${COMMIT_LOGIC_SCHEMA} summary.`);
     return summary;
+  }
+
+  async sqlDialect(text: string, signal?: AbortSignal): Promise<SqlDialectAnswer> {
+    const loader = Buffer.from(await this.modules.load('loader')).toString('utf8');
+    return (await this.request({ op: 'sqlDialect', loader, text }, this.timeoutMs, signal)) as SqlDialectAnswer;
   }
 
   dispose(): void {

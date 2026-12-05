@@ -1,6 +1,6 @@
 import { useEffect, useState, type Dispatch } from 'react';
 import type { ChangedField, ChangedRule, DiffFile, LineSpan, LogicLanguage, RuleCaller } from '../../../src/shared/types';
-import { callName, hunkForRule, isCosmetic, isDataOnly, isWorkbook, logicLanguageOf, logicPillText, LOGIC_LANGUAGE_LABELS, suggestedLanguages } from '../../../src/shared/logic';
+import { callName, hunkForRule, isCosmetic, isDataOnly, fileLanguage, isWorkbook, logicPillText, LOGIC_LANGUAGE_LABELS, suggestedLanguages } from '../../../src/shared/logic';
 import type { Action, State } from '../state';
 import { formatBytes } from '../../../src/shared/format';
 import { send } from '../vscode';
@@ -27,7 +27,7 @@ export function LdMark({ size = 14, state = 'on' }: { size?: number; state?: LdS
 export function ldStatus(files: DiffFile[], languages: LogicLanguage[] | undefined): { state: LdState; text: string } {
   const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
   const langs = (fs: DiffFile[]) =>
-    [...new Set(fs.map((f) => logicLanguageOf(f.path)).filter((l): l is LogicLanguage => !!l))].map((l) => LOGIC_LANGUAGE_LABELS[l]).join(', ');
+    [...new Set(fs.map((f) => fileLanguage(f)).filter((l): l is LogicLanguage => !!l))].map((l) => LOGIC_LANGUAGE_LABELS[l]).join(', ');
   const pending = files.filter((f) => f.logicStatus === 'pending');
   const ready = files.filter((f) => f.logicStatus === 'ready');
   const failed = files.filter((f) => f.logicStatus === 'unavailable');
