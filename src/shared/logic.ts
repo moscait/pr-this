@@ -9,6 +9,7 @@ export const LOGIC_LANGUAGE_LABELS: Record<LogicLanguage, string> = {
   typescript: 'TypeScript',
   csharp: 'C#',
   tsql: 'T-SQL',
+  xlsx: 'Excel',
 };
 
 const EXTENSIONS: Record<string, LogicLanguage> = {
@@ -24,6 +25,8 @@ const EXTENSIONS: Record<string, LogicLanguage> = {
   tsx: 'typescript',
   cs: 'csharp',
   sql: 'tsql',
+  xlsx: 'xlsx',
+  xlsm: 'xlsx',
 };
 
 /** The LogicDistillery language for a file path, if any module reads it. */
@@ -36,21 +39,46 @@ export function logicLanguageOf(p: string): LogicLanguage | undefined {
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-/** True when every rule and field the change touches was only reformatted, and nothing else changed. */
+/** True for an Excel workbook, which git treats as binary but LogicDistillery reads. */
+export function isWorkbook(p: string): boolean {
+  return logicLanguageOf(p) === 'xlsx';
+}
+
+/** Workbooks: no formula, validation or constant changed in logic. */
+function noWorkbookLogic(l: FileLogic): boolean {
+  return [...l.rules, ...l.fields].every((r) => r.change === 'reformatted');
+}
+
+/**
+ * True when every rule and field the change touches was only reformatted, and nothing else changed. For a workbook:
+ * no formula, validation or constant changed and no data changed (formatting only).
+ */
 export function isCosmetic(l: FileLogic): boolean {
+  if (l.language === 'xlsx') return noWorkbookLogic(l) && !l.dataChanged;
   const touched = [...l.rules, ...l.fields];
   return touched.length > 0 && touched.every((r) => r.change === 'reformatted') && l.outsideRules.length === 0;
 }
 
+/** A workbook change that only edits data: the formulas, validations and constants are the same. */
+export function isDataOnly(l: FileLogic): boolean {
+  return l.language === 'xlsx' && noWorkbookLogic(l) && !!l.dataChanged;
+}
+
 /** Short text for a file's logic pill, e.g. "2 rules changed · 1 reformatted" or "Cosmetic". */
 export function logicPillText(l: FileLogic): string {
+  if (l.language === 'xlsx') {
+    if (isDataOnly(l)) return 'Data only';
+    if (isCosmetic(l)) return 'Formatting only';
+  }
   if (isCosmetic(l)) return 'Cosmetic';
   const changed = l.rules.filter((r) => r.change !== 'reformatted').length;
   const fields = l.fields.filter((r) => r.change !== 'reformatted').length;
   const reformatted = l.rules.length + l.fields.length - changed - fields;
+  const book = l.language === 'xlsx';
   const parts = [
-    changed ? `${plural(changed, 'rule')} changed` : '',
-    fields ? `${plural(fields, 'field')} changed` : '',
+    changed ? `${plural(changed, book ? 'formula' : 'rule')} changed` : '',
+    fields ? `${plural(fields, book ? 'constant' : 'field')} changed` : '',
+    book && l.dataChanged ? 'data changed' : '',
     reformatted ? `${reformatted} reformatted` : '',
   ].filter(Boolean);
   if (parts.length) return parts.join(' · ');

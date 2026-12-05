@@ -10,6 +10,12 @@ export interface LdHunk {
   new_lines: number;
 }
 
+/** Where a workbook rule lives. */
+export interface LdCells {
+  sheet: string;
+  range: string;
+}
+
 export interface LdSpan {
   start_line: number;
   end_line: number;
@@ -27,7 +33,12 @@ export interface LdChangedRules {
     after_lines?: LdSpan | null;
     before_pseudocode?: string | null;
     after_pseudocode?: string | null;
+    /** Workbooks: the cells the rule covers on each side. */
+    before_cells?: LdCells | null;
+    after_cells?: LdCells | null;
   }[];
+  /** Workbooks: whether any cell that isn't a formula changed. */
+  data_changed?: boolean;
   /** Changed field declarations (Java and C#), from v0.1.6. */
   fields?: {
     qualified_name: string;
@@ -85,14 +96,18 @@ export interface LdCommitFile {
   language: LogicLanguage;
   before?: string;
   after?: string;
-  hunks: LdHunk[];
+  /** Left out for a workbook, whose diff is binary: every rule is compared. */
+  hunks?: LdHunk[];
 }
+
+/** A file's text, or a binary file's bytes as base64 (workbooks). */
+export type DistillSource = string | { base64: string };
 
 export type WorkerRequest =
   /** Compile a language's module. `loader` is the verified source of `distiller.mjs`, `wasm` the verified module. */
   | { id: number; op: 'load'; language: LogicLanguage; loader: string; wasm: Uint8Array }
   /** Distill one file's text; answers with its RuleIR as JSON text. */
-  | { id: number; op: 'distill'; language: LogicLanguage; filePath: string; source: string }
+  | { id: number; op: 'distill'; language: LogicLanguage; filePath: string; source: DistillSource }
   /** Compare two RuleIR documents (JSON text; absent for a side the file did not exist on). */
   | { id: number; op: 'changedRules'; language: LogicLanguage; before?: string; after?: string; hunks: LdHunk[] }
   /** Calls that resolve to the rule `name`, across `documents` (RuleIR as JSON text, each with the path it is at now). */

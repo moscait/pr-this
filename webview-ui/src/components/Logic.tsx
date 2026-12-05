@@ -1,6 +1,6 @@
 import { useEffect, useState, type Dispatch } from 'react';
 import type { ChangedField, ChangedRule, DiffFile, LineSpan, LogicLanguage } from '../../../src/shared/types';
-import { callName, hunkForRule, isCosmetic, logicLanguageOf, logicPillText, LOGIC_LANGUAGE_LABELS, suggestedLanguages } from '../../../src/shared/logic';
+import { callName, hunkForRule, isCosmetic, isDataOnly, isWorkbook, logicLanguageOf, logicPillText, LOGIC_LANGUAGE_LABELS, suggestedLanguages } from '../../../src/shared/logic';
 import type { Action, State } from '../state';
 import { formatBytes } from '../../../src/shared/format';
 import { send } from '../vscode';
@@ -74,13 +74,17 @@ const lines = (s: LineSpan) => (s.start === s.end ? `L${s.start}` : `L${s.start}
 export function LogicBadge({ file }: { file: DiffFile }) {
   const l = file.logicStatus === 'ready' ? file.logic : undefined;
   if (!l) return null;
-  const cosmetic = isCosmetic(l);
+  const cosmetic = isCosmetic(l) || isDataOnly(l);
   const text = logicPillText(l);
+  const why = isDataOnly(l)
+    ? 'Only data changed: the formulas, validations and constants are the same.'
+    : cosmetic
+      ? l.language === 'xlsx'
+        ? 'Only formatting changed: the formulas, validations, constants and data are the same.'
+        : 'Only layout or comments changed: the logic is the same.'
+      : `${l.language === 'xlsx' ? 'Formulas' : 'Rules'} this change touches: ${text}.`;
   return (
-    <span
-      className={`logic-pill ${cosmetic ? 'cosmetic' : ''}`}
-      title={`${cosmetic ? 'Only layout or comments changed: the logic is the same.' : `Rules this change touches: ${text}.`} ${FACT_TOOLTIP}`}
-    >
+    <span className={`logic-pill ${cosmetic ? 'cosmetic' : ''}`} title={`${why} ${FACT_TOOLTIP}`}>
       <LdMark size={11} />
       {text}
     </span>
@@ -156,6 +160,15 @@ function RuleRow({ file, rule }: { file: DiffFile; rule: ChangedRule }) {
     else if (at) send({ type: 'openFile', path: file.path, line: at.start, side: rule.after ? 'new' : 'old' });
   };
   const hasCode = !!(rule.beforePseudocode || rule.afterPseudocode);
+  // A workbook rule lives in cells, not lines, and the file can't be opened at a line.
+  const book = isWorkbook(file.path);
+  const where = book
+    ? (rule.afterCells ?? (rule.beforeCells ? `was ${rule.beforeCells}` : ''))
+    : rule.after
+      ? lines(rule.after)
+      : rule.before
+        ? `was ${lines(rule.before)}`
+        : '';
   // A reformatted rule reads the same before and after, so one side is enough.
   const sides =
     rule.change === 'reformatted'
@@ -168,12 +181,14 @@ function RuleRow({ file, rule }: { file: DiffFile; rule: ChangedRule }) {
     <li className={`rule-row rule-${rule.change}`}>
       <div className="rule-head">
         <span className={`fn-kind ${rule.change}`}>{KIND_LABEL[rule.change]}</span>
-        <button className="link mono rule-name" onClick={go} title={hunk ? `Show hunk ${hunk.index}` : 'Open in the editor'}>
-          {rule.name}
-        </button>
-        <span className="muted small mono">
-          {rule.after ? lines(rule.after) : rule.before ? `was ${lines(rule.before)}` : ''}
-        </span>
+        {book ? (
+          <span className="mono rule-name">{rule.name}</span>
+        ) : (
+          <button className="link mono rule-name" onClick={go} title={hunk ? `Show hunk ${hunk.index}` : 'Open in the editor'}>
+            {rule.name}
+          </button>
+        )}
+        <span className="muted small mono">{where}</span>
         {hasCode && (
           <button className="btn ghost small rule-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
             {open ? 'Hide pseudocode' : 'Pseudocode'}
@@ -215,15 +230,21 @@ function FieldRow({ file, field }: { file: DiffFile; field: ChangedField }) {
     <li className={`rule-row rule-${field.change}`}>
       <div className="rule-head">
         <span className={`fn-kind ${field.change}`}>{KIND_LABEL[field.change]}</span>
-        <span className="muted small">field</span>
-        <button
-          className="link mono rule-name"
-          title="Open in the editor"
-          onClick={() => at && send({ type: 'openFile', path: file.path, line: at.start, side: field.after ? 'new' : 'old' })}
-        >
-          {field.name}
-        </button>
-        <span className="muted small mono">{field.after ? lines(field.after) : field.before ? `was ${lines(field.before)}` : ''}</span>
+        <span className="muted small">{isWorkbook(file.path) ? 'constant' : 'field'}</span>
+        {isWorkbook(file.path) ? (
+          <span className="mono rule-name">{field.name}</span>
+        ) : (
+          <>
+            <button
+              className="link mono rule-name"
+              title="Open in the editor"
+              onClick={() => at && send({ type: 'openFile', path: file.path, line: at.start, side: field.after ? 'new' : 'old' })}
+            >
+              {field.name}
+            </button>
+            <span className="muted small mono">{field.after ? lines(field.after) : field.before ? `was ${lines(field.before)}` : ''}</span>
+          </>
+        )}
       </div>
       {decl.length > 0 && (
         <div className="field-decl mono small">
@@ -261,6 +282,7 @@ export function FileLogicPanel({ file }: { file: DiffFile }) {
   }
   const l = file.logic;
   const outside = l.outsideRules.length;
+  const book = l.language === 'xlsx';
   return (
     <section className="card logic-card">
       <h2 className="card-title">
@@ -270,7 +292,17 @@ export function FileLogicPanel({ file }: { file: DiffFile }) {
           LogicDistillery
         </span>
       </h2>
-      {isCosmetic(l) && <p className="small logic-cosmetic">Only layout or comments changed: the logic is the same.</p>}
+      {book ? (
+        isDataOnly(l) ? (
+          <p className="small logic-cosmetic">Only data changed: the formulas, validations and constants are the same.</p>
+        ) : isCosmetic(l) ? (
+          <p className="small logic-cosmetic">Only formatting changed: the formulas, validations, constants and data are the same.</p>
+        ) : l.dataChanged ? (
+          <p className="muted small">Data (cells that aren't formulas) changed too. PR This doesn't show cell data.</p>
+        ) : null
+      ) : (
+        isCosmetic(l) && <p className="small logic-cosmetic">Only layout or comments changed: the logic is the same.</p>
+      )}
       {l.rules.length > 0 ? (
         <ul className="rule-list">
           {l.rules.map((r) => (
@@ -278,7 +310,7 @@ export function FileLogicPanel({ file }: { file: DiffFile }) {
           ))}
         </ul>
       ) : (
-        <p className="muted small">No rule's logic changed.</p>
+        <p className="muted small">{book ? 'No formula or validation changed.' : "No rule's logic changed."}</p>
       )}
       {l.fields.length > 0 && (
         <ul className="rule-list field-list">

@@ -4,7 +4,7 @@
 import { Worker } from 'worker_threads';
 import type { LogicLanguage } from '../shared/types';
 import { COMMIT_LOGIC_SCHEMA, DISTILLER_VERSION, LOGIC_ABI, LogicError, LogicModuleError, type LogicModuleStore } from './modules';
-import type { LdCallEdge, LdChangedRules, LdCommitFile, LdCommitLogic, LdHunk, LoadResult, WorkerRequest, WorkerResponse } from './protocol';
+import type { DistillSource, LdCallEdge, LdChangedRules, LdCommitFile, LdCommitLogic, LdHunk, LoadResult, WorkerRequest, WorkerResponse } from './protocol';
 
 /** What the session pass needs from LogicDistillery; tests swap in a fake. */
 export interface LogicDistiller {
@@ -12,8 +12,8 @@ export interface LogicDistiller {
   readonly distillerVersion: string;
   /** True when the language's module is already downloaded, so the first use won't wait on the network. */
   isDownloaded(language: LogicLanguage): Promise<boolean>;
-  /** RuleIR of a file's text, as JSON text. */
-  distill(language: LogicLanguage, filePath: string, source: string, signal?: AbortSignal): Promise<string>;
+  /** RuleIR of a file's text (or a workbook's bytes), as JSON text. */
+  distill(language: LogicLanguage, filePath: string, source: DistillSource, signal?: AbortSignal): Promise<string>;
   changedRules(language: LogicLanguage, before: string | undefined, after: string | undefined, hunks: LdHunk[], signal?: AbortSignal): Promise<LdChangedRules>;
   /** Calls that resolve to the rule `name` across `documents`. */
   callers(language: LogicLanguage, documents: { path: string; ir: string }[], name: string, signal?: AbortSignal): Promise<LdCallEdge[]>;
@@ -55,7 +55,7 @@ export class WorkerDistiller implements LogicDistiller {
     return Promise.all([this.modules.cached('loader'), this.modules.cached(language)]).then(([a, b]) => a && b);
   }
 
-  async distill(language: LogicLanguage, filePath: string, source: string, signal?: AbortSignal): Promise<string> {
+  async distill(language: LogicLanguage, filePath: string, source: DistillSource, signal?: AbortSignal): Promise<string> {
     await this.ensureModule(language);
     return (await this.request({ op: 'distill', language, filePath, source }, this.timeoutMs, signal)) as string;
   }

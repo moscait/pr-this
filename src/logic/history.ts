@@ -9,7 +9,7 @@ import type { DiffFile, LogicLanguage } from '../shared/types';
 import { COMMIT_LOGIC_SCHEMA, LogicModuleError, logicLanguageOf } from './modules';
 import type { LdCommitFile, LdCommitLogic } from './protocol';
 import type { RuleIrSource } from './ruleIr';
-import { logicApplies, MAX_DISTILL_BYTES } from './session';
+import { distillLimit, logicApplies } from './session';
 
 /** Commits changing more files than this are summarized as incomplete without distilling (merges, vendoring). */
 export const MAX_COMMIT_FILES = 300;
@@ -74,7 +74,7 @@ export async function buildCommitSummary(source: RuleIrSource, root: string, sha
     if (logicApplies(f, opts.enabled) && !listed.special.has(f.path) && !skippedPath(f.path) && !(f.oldPath && skippedPath(f.oldPath))) candidates.push(f);
     else undescribed.push(f.path);
   }
-  const sides = candidates.length ? await sessionSides({ repoRoot: root, leftRef: listed.parent, rightRef: listed.sha }, candidates, MAX_DISTILL_BYTES) : new Map();
+  const sides = candidates.length ? await sessionSides({ repoRoot: root, leftRef: listed.parent, rightRef: listed.sha }, candidates, (f) => distillLimit(f.path)) : new Map();
 
   const files: LdCommitFile[] = [];
   for (const f of candidates) {
@@ -96,7 +96,8 @@ export async function buildCommitSummary(source: RuleIrSource, root: string, sha
         language: lang,
         ...(beforeIr !== undefined ? { before: beforeIr } : {}),
         ...(afterIr !== undefined ? { after: afterIr } : {}),
-        hunks: f.hunks.map((h) => ({ old_start: h.oldStart, old_lines: h.oldLines, new_start: h.newStart, new_lines: h.newLines })),
+        // A workbook's diff is binary: without hunks, every rule is compared.
+        ...(lang === 'xlsx' ? {} : { hunks: f.hunks.map((h) => ({ old_start: h.oldStart, old_lines: h.oldLines, new_start: h.newStart, new_lines: h.newLines })) }),
       });
     } catch (e) {
       if (opts.signal?.aborted || e instanceof LogicModuleError) throw e;
@@ -130,6 +131,14 @@ export function logicChanges(s: CommitLogic): { name: string; change: string }[]
   }
   for (const m of s.moved) if (m.change === 'modified') out.push({ name: m.qualified_name, change: 'moved and modified' });
   return out;
+}
+
+/**
+ * No logic changed, though a workbook's data may have: what the risk scan rates low without a model. Stricter
+ * `cosmetic` (no data change either) is what Hide cosmetic-only uses.
+ */
+export function noLogicChange(s: CommitLogic): boolean {
+  return s.complete && logicChanges(s).length === 0 && s.files.every((f) => f.outside_rules === 0);
 }
 
 /** Whether a summary passes the filter's logic conditions (`rule` and `hideCosmetic`). */

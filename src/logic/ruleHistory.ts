@@ -10,7 +10,7 @@ import { MAX_COMMIT_FILES } from './history';
 import { logicLanguageOf } from './modules';
 import type { LdChangedRules } from './protocol';
 import type { RuleIrSource } from './ruleIr';
-import { logicApplies, MAX_DISTILL_BYTES, rulePseudocode } from './session';
+import { distillLimit, logicApplies, rulePseudocode } from './session';
 
 /** At most this many commits of the rule's file are looked at. */
 export const MAX_HISTORY_COMMITS = 100;
@@ -127,7 +127,7 @@ export async function entryPseudocode(
     const f = listed.files?.find((x) => x.path === path);
     const lang = f && logicLanguageOf(f.path);
     if (!f || !lang || !logicApplies(f, opts.enabled)) return undefined;
-    const sides = await sessionSides({ repoRoot: root, leftRef: listed.parent, rightRef: listed.sha }, [f], MAX_DISTILL_BYTES);
+    const sides = await sessionSides({ repoRoot: root, leftRef: listed.parent, rightRef: listed.sha }, [f], distillLimit(f.path));
     const { before, after } = sides.get(f)!;
     const ir = (side: Side, p: string) => ('sha' in side ? source.get(lang, side.sha, p, side.read, opts.signal) : Promise.resolve(undefined));
     const hunks = f.hunks.map((h) => ({ old_start: h.oldStart, old_lines: h.oldLines, new_start: h.newStart, new_lines: h.newLines }));

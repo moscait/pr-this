@@ -264,7 +264,7 @@ Opt-in, deterministic metrics for **Java, Python, JavaScript, TypeScript, C# and
 
 ## Logic changes
 
-Opt-in, deterministic descriptions of the **rules** (functions, methods, procedures) a change touches, from [LogicDistillery](https://github.com/moscait/logic-distillery-releases). Supported languages: **Java, Python, JavaScript, TypeScript, C# and T-SQL**. Turn languages on with `prThis.logicDistillery.languages` in your user settings, for example `["java", "tsql"]` (the same setting turns on [code metrics](#code-metrics)), or click the LogicDistillery mark (a small still) in the Change Lens header. It is off by default.
+Opt-in, deterministic descriptions of the **rules** (functions, methods, procedures) a change touches, from [LogicDistillery](https://github.com/moscait/logic-distillery-releases). Supported languages: **Java, Python, JavaScript, TypeScript, C#, T-SQL and Excel workbooks** (see [Excel workbooks](#excel-workbooks)). Turn languages on with `prThis.logicDistillery.languages` in your user settings, for example `["java", "tsql"]` (the same setting turns on [code metrics](#code-metrics)), or click the LogicDistillery mark (a small still) in the Change Lens header. It is off by default.
 
 When a change has files in a supported language that is off, the Change Lens offers to turn it on: **Turn on Java, C#** adds those languages to the setting and describes the change straight away, after saying how large the downloads are. **Not now** hides the offer for that change; **Don't suggest again** stops suggesting those languages on this computer.
 
@@ -280,8 +280,20 @@ When a change has files in a supported language that is off, the Change Lens off
 - Results are cached by distiller version and the file content's git hash in `globalStorageUri/logic`. A version of a file is only ever distilled once.
 - The first time a language is used, its LogicDistillery module (1–11 MB) is downloaded once from LogicDistillery's GitHub releases and checked against a SHA-256 checksum pinned in PR This. A file that does not match is never loaded. Modules are stored in `globalStorageUri/logic-distillery`.
 - PR This does not include LogicDistillery. Its modules are free to use under LogicDistillery's own license, which does not allow redistributing them, so they are downloaded rather than bundled.
-- Files over 1 MB and binary files are not distilled.
+- Files over 1 MB (20 MB for workbooks) and binary files other than workbooks are not distilled.
 - Finding callers searches at most 200 files per change, keeping those that mention the most changed rules. Files excluded from AI and files that may hold secrets are never searched. Searched files are cached like changed ones, so the next change in the same repository is mostly cached.
+
+### Excel workbooks
+
+With `xlsx` in `prThis.logicDistillery.languages`, `.xlsx` and `.xlsm` files are described like code, though git sees them as binary:
+
+- **Rules** are formulas and data validations. Formulas filled down a column count as one, with their range. Cell references are named from defined names, table columns and header rows, so pseudocode reads `Subtotal - Discount` rather than `B6-B7`.
+- **Constants** (a single cell a name or formula refers to, such as a VIP discount rate) are listed with their old and new values, like fields in code.
+- **Files**: the pill says `2 formulas changed` or `1 constant changed`. **Data only** means the formulas, validations and constants are the same and only data changed; **Formatting only** means nothing but formatting changed.
+- **Lines**: the *Logic changes* card is the workbook's whole change: each formula or validation with its sheet and cells (`Invoice!B8`, `Lines!D2:D201`) and its before/after pseudocode.
+- **AI**: file explanations, Ask and the overview get the changed formulas in place of the diff git can't show. **Cell data is never sent**: only formulas, validations, sheet, table and column names, and the values LogicDistillery reads as constants, labels and headers (numbers, booleans, or text up to 64 characters), with secrets redacted.
+- **Risk filter**: a commit that only changes workbooks' data or formatting (plus any cosmetic code changes) is rated low without asking the model.
+- Workbooks up to 20 MB per version are read; larger ones show "too large to describe". Older `.xls` and `.ods` files aren't read. Workbooks matching `prThis.excludeFromAI` are never read.
 
 ---
 
@@ -361,6 +373,7 @@ if (api?.version === 1) await api.reviewRange(clonePath, lastSeenSha, 'origin/ma
   - Results are cached with logic changes' in `globalStorageUri/logic`. Delete that folder to remove them.
 - **Logic changes** (off unless you turn on `prThis.logicDistillery.languages`):
   - Distilled entirely on this machine; LogicDistillery reads no files and makes no network requests. The rules it finds are sent to your AI provider only as part of the explanations you ask for, like the diff itself.
+  - For Excel workbooks, cell data is never sent: only formulas, validations, names, and constants, labels and headers of at most 64 characters (see [Excel workbooks](#excel-workbooks)).
   - The only network request is a one-time download of each enabled language's module from `github.com/moscait/logic-distillery-releases`, verified against a pinned SHA-256 checksum before it is used.
   - Results (rule names, line ranges and pseudocode) are cached in `globalStorageUri/logic`. Delete that folder to remove them.
 - **Credentials & Workspace Isolation**:

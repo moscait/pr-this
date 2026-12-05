@@ -34,10 +34,11 @@ export const LOGIC_FILES: Record<LogicFileId, PinnedFile> = {
   javascript: pin('logic-distillery-javascript.wasm', 'fb4e2c94258ff16422f496b2aa5a88d2e7f8c8c3193216f0297d206952f298e8', 1740191),
   typescript: pin('logic-distillery-typescript.wasm', 'cef9b444def211a07539a464c938175445320e4999c3d1b7820d433e70ff8c0e', 4173383),
   csharp: pin('logic-distillery-csharp.wasm', 'ae560ed078e1138ba2365e23d410bc8f7e05870a1f827abdda7caca6c60a2c19', 8653315),
+  xlsx: pin('logic-distillery-xlsx.wasm', '7d9c43ac4a17daaa6f917efc44edf4188c9dd690ebf690c6928aac4cab50833a', 1569094),
   tsql: pin('logic-distillery-tsql.wasm', '3cdacc734171489f0bb6f21d1c3a85d833608739601a13b94754f76e6ec70a70', 11673731),
 };
 
-export const LOGIC_LANGUAGES: readonly LogicLanguage[] = ['java', 'python', 'javascript', 'typescript', 'csharp', 'tsql'];
+export const LOGIC_LANGUAGES: readonly LogicLanguage[] = ['java', 'python', 'javascript', 'typescript', 'csharp', 'tsql', 'xlsx'];
 
 /** The LogicDistillery languages named in any of `values` (setting values, so anything may be there), in a fixed order. */
 export function pickLanguages(...values: unknown[]): LogicLanguage[] {

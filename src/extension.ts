@@ -18,7 +18,7 @@ import { modelLabel, modelSignature, RiskIndex } from './risk/index';
 import { RiskScanner } from './risk/scan';
 import { cosmeticOnly } from './risk/cosmetic';
 import { editCommitFilter as editCommitFilter_ } from './filterPicker';
-import { buildCommitLogic, LogicIndex, logicScope } from './logic/history';
+import { buildCommitLogic, LogicIndex, logicScope, noLogicChange } from './logic/history';
 import { LogicScanner } from './logic/historyScan';
 import { entryPseudocode, ruleAt, ruleHistory, type HistoryEntry } from './logic/ruleHistory';
 import { logicLanguageOf } from './logic/modules';
@@ -204,7 +204,7 @@ export function activate(ctx: vscode.ExtensionContext): PrThisApi {
     cosmetic: (s, signal) => {
       // A commit already summarized for a logic filter needs no second look.
       const known = s.scope.kind === 'commit' ? indexedLogic(s.repoRoot, s.scope.sha) : undefined;
-      return known ? Promise.resolve(known.cosmetic && known.complete) : cosmeticOnly(logicDistillery.logic, s, enabledLanguages(), signal);
+      return known ? Promise.resolve(noLogicChange(known)) : cosmeticOnly(logicDistillery.logic, s, enabledLanguages(), signal);
     },
     onChange: () => {
       const p = riskScanner.progress();
