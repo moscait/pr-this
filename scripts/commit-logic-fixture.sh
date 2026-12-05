@@ -17,8 +17,8 @@ export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null TZ=UTC
 n=0
 commit() {
   n=$((n + 1))
-  GIT_AUTHOR_DATE="2026-01-01T00:$(printf %02d "$n"):00Z" GIT_COMMITTER_DATE="2026-01-01T00:$(printf %02d "$n"):00Z" \
-    git -c commit.gpgsign=false commit -q --allow-empty -m "$1"
+  at="2026-01-01T$(printf %02d $((n / 60))):$(printf %02d $((n % 60))):00Z"
+  GIT_AUTHOR_DATE="$at" GIT_COMMITTER_DATE="$at" git -c commit.gpgsign=false commit -q --allow-empty -m "$1"
 }
 git init -q -b main
 
@@ -115,3 +115,53 @@ printf 'def total(a, b):\n    return  a + b   # sum\n\n\ndef count(xs):\n    ret
 git add -A && commit "main: count added"
 GIT_AUTHOR_DATE="2026-01-01T00:59:00Z" GIT_COMMITTER_DATE="2026-01-01T00:59:00Z" \
   git -c commit.gpgsign=false merge -q --no-ff -m "merge: side (first parent sees round_money modified)" side
+
+# SQL dialects (LogicDistillery v0.1.12): each .sql file's dialect comes from the commit's own blobs. The after side's,
+# else the before side's; else the majority of the commit's decided .sql files, each counted once; T-SQL on a tie or
+# with none decided. Dated after the merge, so the commits above keep their ids.
+n=60
+mkdir -p db
+cat > db/orders.sql <<'S'
+CREATE OR REPLACE FUNCTION orders_total(p_order integer) RETURNS numeric AS $$
+DECLARE
+  v_total numeric;
+BEGIN
+  SELECT sum(amount) INTO v_total FROM order_lines WHERE order_id = p_order;
+  RETURN v_total;
+END;
+$$ LANGUAGE plpgsql;
+S
+cat > db/orders_copy.sql <<'S'
+CREATE OR REPLACE FUNCTION orders_copy(p_order integer) RETURNS void AS $$
+BEGIN
+  INSERT INTO order_archive(order_id) VALUES (p_order);
+END;
+$$ LANGUAGE plpgsql;
+S
+cat > db/shop.sql <<'S'
+DELIMITER //
+CREATE PROCEDURE shop_check(IN qty INT UNSIGNED)
+BEGIN
+  IF qty < 1 THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'too few';
+  END IF;
+END //
+DELIMITER ;
+S
+printf 'create table t (id int primary key);\n' > db/001_init.sql
+git add -A && commit "sql decided: two PostgreSQL, one MySQL, an undecided script read as PostgreSQL by majority"
+
+cat > db/orders.sql <<'S'
+DELIMITER //
+CREATE PROCEDURE orders_total(IN p_order INT)
+BEGIN
+  IF p_order < 1 THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'no order';
+  END IF;
+END //
+DELIMITER ;
+S
+git add -A && commit "sql changed dialect: orders.sql from PostgreSQL to MySQL, read as MySQL"
+
+printf 'alter table t add column note varchar(20);\n' > db/002.sql
+git add -A && commit "sql undecided: only an undecided script, read as T-SQL"

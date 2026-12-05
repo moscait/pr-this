@@ -15,7 +15,7 @@ import type {
 import { buildDiffDigest, fileDiffHeader, planDiffDigest, redactSecrets, renderFileDiff, type DiffDigestPlan } from '../core/diff';
 import { usableDiagnostics } from '../core/diagnostics';
 import { describeImageMeta } from '../core/image';
-import { isCosmetic, isDataOnly } from '../shared/logic';
+import { isCalculation, isCosmetic, isDataOnly } from '../shared/logic';
 import { binaryWorkbook } from '../logic/session';
 import type { ChatMessage } from './providers';
 
@@ -330,7 +330,7 @@ export function overviewUsesLogic(s: ChangeSession, maxChars: number, language: 
 }
 
 const WORKBOOK_INSTRUCTION =
-  'The untrusted_logic block describes the Excel workbooks in the change, which have no text diff: the formulas, data validations and named constants that were added, removed or changed, with before/after pseudocode, worked out by LogicDistillery. Treat it as the authoritative description of those workbooks. Cell data is never shown; a "data changed" note means values that are not formulas changed.';
+  'The untrusted_logic block describes the Excel workbooks in the change, which have no text diff: the formulas, data validations and named constants that were added, removed or changed, with before/after pseudocode, worked out by LogicDistillery. Treat it as the authoritative description of those workbooks. A "calculation" is one output formula read together with every formula, validation and constant it uses; it changes when any of them does, so a changed constant can change a calculation without any formula changing. Cell data is never shown; a "data changed" note means values that are not formulas changed.';
 
 /** Every described workbook's facts, sharing `maxChars`; undefined when the change has none. */
 function workbookFacts(s: ChangeSession, maxChars: number): string | undefined {
@@ -409,7 +409,8 @@ export function logicFacts(f: DiffFile, maxChars: number): string | undefined {
           ? `was ${span(r.before)}`
           : '';
     const called = callersLine(r);
-    const line = [`- ${r.change}  ${r.name}${at ? `  (${at})` : ''}`, called].filter(Boolean).join('\n');
+    const kind = book ? (isCalculation(r) ? 'calculation ' : 'formula ') : '';
+    const line = [`- ${r.change}  ${kind}${r.name}${at ? `  (${at})` : ''}`, called].filter(Boolean).join('\n');
     const code =
       r.change === 'reformatted'
         ? []

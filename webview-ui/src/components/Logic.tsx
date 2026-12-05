@@ -1,6 +1,6 @@
 import { useEffect, useState, type Dispatch } from 'react';
 import type { ChangedField, ChangedRule, DiffFile, LineSpan, LogicLanguage, RuleCaller } from '../../../src/shared/types';
-import { callName, hunkForRule, isCosmetic, isDataOnly, fileLanguage, isWorkbook, logicPillText, LOGIC_LANGUAGE_LABELS, suggestedLanguages } from '../../../src/shared/logic';
+import { callName, hunkForRule, isCalculation, isCosmetic, isDataOnly, fileLanguage, isWorkbook, logicPillText, LOGIC_LANGUAGE_LABELS, suggestedLanguages } from '../../../src/shared/logic';
 import type { Action, State } from '../state';
 import { formatBytes } from '../../../src/shared/format';
 import { send } from '../vscode';
@@ -57,6 +57,9 @@ export function LogicStatusButton({ state }: { state: State }) {
     </button>
   );
 }
+
+const CALCULATION_TOOLTIP =
+  'One output formula read together with every formula, validation and constant it uses. It changes when any of them does, so a changed rate shows here even though no formula changed.';
 
 /** Shown on every logic fact, so it is never mistaken for the AI's text. */
 const FACT_TOOLTIP = 'Worked out from the code by LogicDistillery, without an AI model.';
@@ -212,6 +215,11 @@ function RuleRow({ file, rule }: { file: DiffFile; rule: ChangedRule }) {
             {rule.name}
           </button>
         )}
+        {book && isCalculation(rule) && (
+          <span className="fn-kind calc" title={CALCULATION_TOOLTIP}>
+            calculation
+          </span>
+        )}
         <span className="muted small mono">{where}</span>
         {hasCode && (
           <button className="btn ghost small rule-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -329,7 +337,7 @@ export function FileLogicPanel({ file }: { file: DiffFile }) {
       )}
       {l.rules.length > 0 ? (
         <ul className="rule-list">
-          {l.rules.map((r) => (
+          {(book ? [...l.rules].sort((a, b) => Number(isCalculation(a)) - Number(isCalculation(b))) : l.rules).map((r) => (
             <RuleRow key={`${r.change}:${r.key ?? r.name}`} file={file} rule={r} />
           ))}
         </ul>

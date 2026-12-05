@@ -11,7 +11,41 @@ to Excel workbooks.
 | Design (this page) | PR This | Done | LogicDistillery answered every ask; see [Decisions](#decisions-dec-3-2026) |
 | `xlsx` module, with all five asks | LogicDistillery | Released (v0.1.6) | LogicDistillery #26; released in v0.1.6 (distiller 1.7.0) |
 | Workbooks in logic changes, the AI prompts and the suggestion banner | PR This | Released (1.2.0) | Step 1 below; see [As built](#as-built-dec-4-2026) |
+| Calculations: each output formula read with everything it uses (v0.1.12) | Both | Done (unreleased) | See [Calculations](#calculations-v0112) |
 | Code that reads or writes a cell, linked to its formula | PR This | Not started | Step 2 below |
+
+## Calculations (v0.1.12)
+
+LogicDistillery v0.1.12 adds a rule kind `calculation`: for each output (a formula no other formula uses) that uses at
+least one other formula, one rule that reads the whole path to it, with the output's cells. It is modified when any
+formula, validation or constant it folds in changes, so a changed rate shows the constant and the calculation, and no
+formula. For example:
+
+```text
+CALCULATION Invoice.NetTotal_calculation  [B8]
+  INPUTS: UnitPrice, Qty, Rates.VipDiscountRate = 0.05
+  FOR EACH row IN Invoice rows 2-3
+    SET LineTotal = UnitPrice * Qty
+  SET Subtotal = SUM(LineTotal)
+  SET Discount = Subtotal * Rates.VipDiscountRate
+  RETURN ROUND(Subtotal - Discount, 2)
+```
+
+This is what made workbook logic meaningful to read: before, each formula was described alone
+(`RETURN Subtotal - Discount`).
+
+- **Kind:** the first word of `rule_key` (`calculation Invoice.NetTotal_calculation`), part of LogicDistillery's
+  contract. PR This never reads it from the `_calculation` suffix, which only keeps names unique (`ruleKind`,
+  `isCalculation` in `src/shared/logic.ts`).
+- **Logic changes card:** calculations are listed after the formulas, with a *calculation* tag whose tooltip explains
+  them.
+- **File pill:** counted on their own, e.g. "1 constant changed · 1 calculation changed · data changed".
+- **AI prompts:** each workbook rule is named `formula` or `calculation`, and the instructions say what a calculation
+  is, so a model doesn't read a changed calculation as a changed formula.
+- **Grounding:** a calculation's name in AI text is confirmed as "Calculation …".
+- v0.1.12 also rewrites formula pseudocode (lookups, conditional sums, header-named ranges, `_xlfn.` functions), so a
+  workbook reads differently once after the pin. Within a change both sides use the same version, so nothing shows as
+  modified because of it.
 
 ## Summary
 

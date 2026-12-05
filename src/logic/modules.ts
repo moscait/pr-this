@@ -7,9 +7,9 @@ import { PinnedStore, type PinnedFile } from '../core/pinned';
 import type { LogicLanguage } from '../shared/types';
 
 /** The release the pins below come from. */
-export const LOGIC_RELEASE = '0.1.11';
+export const LOGIC_RELEASE = '0.1.12';
 /** What the release's modules report as `default_distiller_version`; results are cached per distiller version. */
-export const DISTILLER_VERSION = '1.8.0';
+export const DISTILLER_VERSION = '1.9.0';
 /**
  * The commit logic summary schema the pinned release answers `commit_changes` with. Stored summaries of any other
  * schema are rebuilt: a schema can change while the distiller version stays the same.
@@ -29,15 +29,15 @@ const pin = (file: string, sha256: string, bytes: number): PinnedFile => ({ file
  */
 export const LOGIC_FILES: Record<LogicFileId, PinnedFile> = {
   loader: pin('distiller.mjs', '378c9066091abf426569f74abb35cace8f1c53bab7dd5f3faa5a00a6f8a52bdd', 10377),
-  java: pin('logic-distillery-java.wasm', '50da8e2b0b3b381bec464913fd0a8d81204ecb7cafea170497f0cb2cd65a11dd', 1922813),
-  python: pin('logic-distillery-python.wasm', '5c3f5f2fd11b51893ebcbcd09ba4d444f2458a130e01746d466bf5ac3fccd065', 1934931),
-  javascript: pin('logic-distillery-javascript.wasm', '88acbef73ddef701523b8077e1a3441683755584fd8ab38ba381f252abef4993', 1896108),
-  typescript: pin('logic-distillery-typescript.wasm', 'aacfab04e98faf740119eb6c264db3a51789a766a49461797d9baa755b81328e', 4329300),
-  csharp: pin('logic-distillery-csharp.wasm', '5bbc435ec9d9b35672540bfe79036120ec965c65c6bc569af4c9d1f294e825d3', 8790472),
-  xlsx: pin('logic-distillery-xlsx.wasm', '1375857a3e13ce3f1d9040546e565145650c0568c498eba4dafa0b1aebebdbd1', 1676447),
-  postgresql: pin('logic-distillery-postgresql.wasm', '01572219db7f92f9f58ba2b2166e927457fa487089c8eb7dd1d494525c74f648', 16575202),
-  mysql: pin('logic-distillery-mysql.wasm', '089dff2565cf3331c785173246d1573c4d78702be37ba5129dc27497a73f6122', 1486294),
-  tsql: pin('logic-distillery-tsql.wasm', '10f83bbef722e2527e0b8d3061fa81a232c872c80d693ae576de74e106d6b969', 11804083),
+  java: pin('logic-distillery-java.wasm', '416c390e329254c7476c5874096674df6438f0cd4c112a0b70e9f1579e1eb036', 1949698),
+  python: pin('logic-distillery-python.wasm', '22e79861461c0bf260616ecdf8f0563703b5939b43204bae55cd7b7eb8d03da9', 1961816),
+  javascript: pin('logic-distillery-javascript.wasm', '9618797bbf5bfc838802ae4b336b85de34e73c8507a14aa283dabba3c6211710', 1922993),
+  typescript: pin('logic-distillery-typescript.wasm', '274332bf91fbc066d44afa25478311c518535bbe84f89c1b0926b04200915af9', 4356185),
+  csharp: pin('logic-distillery-csharp.wasm', '0a78dcfe9a773cf9013e475b7d92d9cd029a782b62af6a6601125d62a279882b', 8817357),
+  xlsx: pin('logic-distillery-xlsx.wasm', 'e488be96e4b3b751d74964ecb3249a9de07c9dd138e3bd9e4881420c6e40992c', 1721447),
+  postgresql: pin('logic-distillery-postgresql.wasm', 'ee91091486c6ef2621d06541afad34bc20a153be512a452778fd342172cc897c', 16620594),
+  mysql: pin('logic-distillery-mysql.wasm', '5a01bd92bf29f4613336c7d0068cfb0f0fc4e16353cd53948087181d4576d3e0', 1531670),
+  tsql: pin('logic-distillery-tsql.wasm', '24e644ad58d7dae5aae1cf871f2be8c0025c4949e8f17ff390eb06d51bf913e4', 11830952),
 };
 
 export const LOGIC_LANGUAGES: readonly LogicLanguage[] = ['java', 'python', 'javascript', 'typescript', 'csharp', 'tsql', 'postgresql', 'mysql', 'xlsx'];
