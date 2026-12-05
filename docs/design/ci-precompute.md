@@ -11,7 +11,7 @@ module hashes recorded, downloads cached).
 | Design (this page) | Draft | |
 | 1. Headless runner (`src/cli/`) for exact results | Done (unreleased) | `pr-this-ci run` and `settings`; see [As built (step 1)](#as-built-step-1) |
 | 2. Signed bundles, stored as git notes | Done (unreleased) | `keygen`, `run --sign --note --push`, `verify`; `backfill`, `prune`; see [As built (step 2)](#as-built-step-2) and [Retention and backfill, as built](#retention-and-backfill-as-built) |
-| 3. The extension uses a bundle when one verifies | Not started | Falls back to computing locally, as today |
+| 3. The extension uses a bundle when one verifies | Done (unreleased) | `prThis.ci.publicKeys`, `prThis.ci.results`, `prThis.ci.fetch`; see [As built (step 3)](#as-built-step-3) |
 | 4. Forgejo/Gitea workflow, then GitHub | Not started | One Actions-style workflow; see [Hosts](#hosts) |
 | 5. Scheduled mode for a self-hosted box (mirrors) | Not started | No CI needed; see [Without CI](#without-ci-a-scheduled-runner) |
 | 6. AI results computed in CI (opt-in) | Later | Labelled as precomputed; see [AI results](#ai-results-later) |
@@ -362,6 +362,28 @@ project):
   long backfill that stops keeps what it has done. A commit that fails is reported, and the backfill goes on and exits 1.
 - **Measured** on this repository: backfilling 20 commits of `main` took about 6 s, including downloading the
   LogicDistillery modules into an empty cache. Rerunning it skipped all 20 in under a second.
+
+## As built (step 3)
+
+- **Settings** (`package.json`, `src/ciConfig.ts`): `prThis.ci.publicKeys` (list of trusted `ed25519:<base64>` keys;
+  setting one or more turns CI bundle reading on), `prThis.ci.results` (remote name or separate results repository URL,
+  default `origin`) and `prThis.ci.fetch` (`auto` or `off`). All three have `resource` scope so a repository's
+  `.vscode/settings.json` can configure them in a trusted workspace.
+- **Reader** (`src/ci/load.ts`, no VS Code imports): `CiBundleLoader` throttles `git fetch` of `refs/notes/pr-this`
+  to once every 5 minutes per repository+remote (rejecting flag-like remote names), verifies signatures against
+  `publicKeys`, matches the session's target (`commit` sha+parent or `range` mergeBase+head) and the pinned
+  `DISTILLER_VERSION`, validates every file's logic and metrics payload as untrusted data, and applies verified
+  `ready` / `unavailable` entries onto `session.files` while still respecting the reviewer's secret and exclusion rules.
+- **Fallback and coexistence** (`src/panel.ts`, `src/logic/session.ts`, `src/logic/callers.ts`, `src/metrics/session.ts`):
+  when a Change Lens opens, `prepareExact` runs the CI check first and awaits it before AI prompts settle. Verified CI
+  results are shown at once—even for languages the reviewer has turned off—without downloading or loading modules.
+  Local `SessionLogic`, `findCallers` and `SessionMetrics` skip CI-sourced files (`logicSource === 'ci'` /
+  `metricsSource === 'ci'`) and compute locally only for remaining files in languages the reviewer turned on. Changing
+  `prThis.ci.*` settings resets the fetch throttle and reloads open panels.
+- **UI markings** (`webview-ui/src/components/Logic.tsx`, `Metrics.tsx`): CI-sourced results are marked in tooltips
+  ("Computed in CI for this commit" / "this range"), in card tags (`LogicDistillery · CI`, `CI`), and in caller rows
+  ("searched the whole repository in CI" or "limit reached" when capped). The determinism meter treats them identically
+  to locally computed exact results.
 
 ## To check while building
 

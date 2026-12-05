@@ -2,6 +2,12 @@
 
 All notable changes to PR This are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **PR This CI bundles in the Change Lens**: when `prThis.ci.publicKeys` is configured (in user or workspace settings), PR This fetches `refs/notes/pr-this` from `prThis.ci.results` (default `origin`, or a separate results repository URL; disable automatic fetches with `prThis.ci.fetch: "off"`), verifies the ed25519 signature and LogicDistillery version, and displays precomputed logic changes, callers, and code metrics at once—even for languages turned off locally. Missing, untrusted, or older-version bundles fall back seamlessly to local computation.
+
 ## [1.6.0] - 2026-12-05
 
 ### Added

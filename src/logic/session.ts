@@ -129,7 +129,7 @@ export class SessionLogic {
 
   /** Describe the rules each applicable file's change touches, updating the files in place. */
   async distill(session: ChangeSession, opts: DistillOptions): Promise<void> {
-    const candidates = session.files.filter((f) => mayApply(f, opts.enabled));
+    const candidates = session.files.filter((f) => f.logicSource !== 'ci' && mayApply(f, opts.enabled));
     // Registered before the first await, so an explanation requested right after this call still waits.
     const mine = new Map<DiffFile, Waiter>();
     for (const f of candidates) {
@@ -147,8 +147,8 @@ export class SessionLogic {
     try {
       // A `.sql` file's dialect decides whether it applies. Decided whenever LogicDistillery is in use at all, so a
       // file in a dialect that's off names it in the suggestion banner.
-      if (opts.enabled.size) await settleSessionDialects(this.distiller, session, session.files.filter(logicEligible), opts.signal);
-      files = session.files.filter((f) => logicApplies(f, opts.enabled));
+      if (opts.enabled.size) await settleSessionDialects(this.distiller, session, session.files.filter((f) => f.logicSource !== 'ci' && logicEligible(f)), opts.signal);
+      files = session.files.filter((f) => f.logicSource !== 'ci' && logicApplies(f, opts.enabled));
       for (const f of candidates) if (!files.includes(f)) release(f);
       // With callers, a Java, C# or SQL file is settled only once its callers are found, so an explanation that waits
       // for facts gets them too (still bounded by `settled`'s timeout).
@@ -186,11 +186,11 @@ export class SessionLogic {
   private async distillFiles(session: ChangeSession, files: DiffFile[], opts: DistillOptions, release: (f: DiffFile) => void): Promise<void> {
     const failOpts = { ...opts, release };
     for (const f of session.files) {
-      if (files.includes(f)) continue;
+      if (files.includes(f) || f.logicSource === 'ci') continue;
       // `off` lets the UI suggest turning the language on; files LogicDistillery can't describe show nothing.
       const status = logicEligible(f) ? 'off' : undefined;
       if (f.logicStatus === status) continue;
-      f.logic = f.logicNote = undefined;
+      f.logic = f.logicNote = f.logicSource = undefined;
       f.logicStatus = status;
       opts.onChange(f);
     }
@@ -242,6 +242,7 @@ export class SessionLogic {
         f.logic = toFileLogic(lang, version, result);
         f.logicStatus = 'ready';
         f.logicNote = undefined;
+        f.logicSource = 'local';
         opts.onChange(f);
         release(f);
       } catch (err) {
@@ -264,6 +265,7 @@ export class SessionLogic {
     f.logic = undefined;
     f.logicStatus = 'unavailable';
     f.logicNote = note;
+    f.logicSource = 'local';
     opts.onChange(f);
     opts.release?.(f);
   }

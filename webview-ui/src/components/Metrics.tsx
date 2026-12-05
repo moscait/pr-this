@@ -1,6 +1,6 @@
 import { motion, type Variants } from 'framer-motion';
 import { useState, type Dispatch } from 'react';
-import type { DiffFile, FunctionMetrics } from '../../../src/shared/types';
+import type { ChangeScope, DiffFile, FunctionMetrics } from '../../../src/shared/types';
 import { COMPLEXITY_THRESHOLD, functionChanges, metricsTotals, signed, type FunctionChange } from '../../../src/shared/metrics';
 import type { Action, State } from '../state';
 import { send } from '../vscode';
@@ -24,10 +24,11 @@ export function MetricsBadge({ file }: { file: DiffFile }) {
   const before = r.before?.complexity;
   const after = r.after?.complexity;
   const delta = (after ?? 0) - (before ?? 0);
+  const ciNote = file.metricsSource === 'ci' ? ' Computed in CI for this commit.' : '';
   return (
     <span
       className={`metric-pill ${trend(delta)}`}
-      title={`Cyclomatic complexity of the file: ${span(before, after)}${r.before && r.after ? ` (${signed(delta)})` : ''}`}
+      title={`Cyclomatic complexity of the file: ${span(before, after)}${r.before && r.after ? ` (${signed(delta)})` : ''}.${ciNote}`}
     >
       CC {span(before, after)}
     </span>
@@ -49,10 +50,15 @@ export function MetricsCard({ state, dispatch, variants }: { state: State; dispa
     .sort((a, b) => b.c.delta - a.c.delta || (b.c.after?.complexity ?? 0) - (a.c.after?.complexity ?? 0))
     .slice(0, 5);
   const delta = t.complexityAfter - t.complexityBefore;
+  const ciCount = tracked.filter((f) => f.metricsStatus === 'ready' && f.metricsSource === 'ci').length;
+  const scope = s.scope.kind === 'range' ? 'this range' : 'this commit';
+  const ciTitle = ciCount ? `Computed in CI for ${scope}.` : undefined;
 
   return (
     <motion.section className="card code-metrics" variants={variants} data-src="metrics">
-      <h2 className="card-title">Code metrics</h2>
+      <h2 className="card-title" title={ciTitle}>
+        Code metrics{ciCount > 0 && ciCount === t.files ? <span className="ld-tag" title={ciTitle}>CI</span> : null}
+      </h2>
       {t.files > 0 && (
         <dl className="metric-totals">
           <div>
@@ -149,7 +155,7 @@ function FunctionRow({ file, c }: { file: DiffFile; c: FunctionChange }) {
 }
 
 /** Per-function metrics for one file at the Lines level. */
-export function FileMetricsPanel({ file }: { file: DiffFile }) {
+export function FileMetricsPanel({ file, scopeKind }: { file: DiffFile; scopeKind?: ChangeScope['kind'] }) {
   const [showAll, setShowAll] = useState(false);
   if (!file.metricsStatus) return null;
   if (file.metricsStatus !== 'ready' || !file.metrics) {
@@ -164,9 +170,13 @@ export function FileMetricsPanel({ file }: { file: DiffFile }) {
   const moved = changes.filter((c) => c.kind !== 'unchanged');
   const shown = showAll ? changes : moved;
   const unchanged = changes.length - moved.length;
+  const fromCi = file.metricsSource === 'ci';
+  const ciTitle = fromCi ? `Computed in CI for ${scopeKind === 'range' ? 'this range' : 'this commit'}.` : undefined;
   return (
     <section className="card file-metrics" data-src="metrics">
-      <h2 className="card-title">Code metrics</h2>
+      <h2 className="card-title" title={ciTitle}>
+        Code metrics{fromCi ? <span className="ld-tag" title={ciTitle}>CI</span> : null}
+      </h2>
       <p className="metric-line small">
         Complexity <b>{span(r.before?.complexity, r.after?.complexity)}</b> · functions{' '}
         <b>{span(r.before?.functions.length, r.after?.functions.length)}</b> · code lines <b>{span(r.before?.code, r.after?.code)}</b> · comment lines{' '}

@@ -1,5 +1,5 @@
 import { useEffect, useState, type Dispatch } from 'react';
-import type { ChangedField, ChangedRule, DiffFile, LineSpan, LogicLanguage, RuleCaller } from '../../../src/shared/types';
+import type { ChangeScope, ChangedField, ChangedRule, CiOrigin, DiffFile, LineSpan, LogicLanguage, RuleCaller } from '../../../src/shared/types';
 import { callName, hunkForRule, isCalculation, isCosmetic, isDataOnly, fileLanguage, isWorkbook, logicPillText, LOGIC_LANGUAGE_LABELS, suggestedLanguages } from '../../../src/shared/logic';
 import type { Action, State } from '../state';
 import { formatBytes } from '../../../src/shared/format';
@@ -23,8 +23,10 @@ export function LdMark({ size = 14, state = 'on' }: { size?: number; state?: LdS
   );
 }
 
+const scopeLabel = (kind?: ChangeScope['kind']) => (kind === 'range' ? 'this range' : 'this commit');
+
 /** Whether LogicDistillery is in use for this change, from the files' logic status and the languages turned on. */
-export function ldStatus(files: DiffFile[], languages: LogicLanguage[] | undefined): { state: LdState; text: string } {
+export function ldStatus(files: DiffFile[], languages: LogicLanguage[] | undefined, scopeKind?: ChangeScope['kind']): { state: LdState; text: string } {
   const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
   const langs = (fs: DiffFile[]) =>
     [...new Set(fs.map((f) => fileLanguage(f)).filter((l): l is LogicLanguage => !!l))].map((l) => LOGIC_LANGUAGE_LABELS[l]).join(', ');
@@ -35,8 +37,15 @@ export function ldStatus(files: DiffFile[], languages: LogicLanguage[] | undefin
   const local = 'It works locally, without an AI model.';
   if (pending.length) return { state: 'working', text: `LogicDistillery is describing ${plural(pending.length, 'file')} (${langs(pending)}). ${local}` };
   if (ready.length) {
+    const fromCi = ready.filter((f) => f.logicSource === 'ci');
     const extra = failed.length ? ` ${plural(failed.length, 'file')} couldn't be described.` : '';
-    return { state: 'on', text: `LogicDistillery described the rules in ${plural(ready.length, 'file')} (${langs(ready)}).${extra} ${local}` };
+    const origin =
+      fromCi.length === ready.length
+        ? `Computed in CI for ${scopeLabel(scopeKind)}.`
+        : fromCi.length > 0
+          ? `${plural(fromCi.length, 'file')} computed in CI for ${scopeLabel(scopeKind)}; the rest locally without an AI model.`
+          : local;
+    return { state: 'on', text: `LogicDistillery described the rules in ${plural(ready.length, 'file')} (${langs(ready)}).${extra} ${origin}` };
   }
   if (failed.length) return { state: 'error', text: `LogicDistillery couldn't describe ${plural(failed.length, 'file')}: ${failed[0].logicNote ?? 'unknown error'}` };
   const on = languages?.map((l) => LOGIC_LANGUAGE_LABELS[l]).join(', ');
@@ -50,7 +59,7 @@ export function ldStatus(files: DiffFile[], languages: LogicLanguage[] | undefin
 
 /** Header button: LogicDistillery's mark, in colour when it is in use for this change. Opens the setting. */
 export function LogicStatusButton({ state }: { state: State }) {
-  const { state: ld, text } = ldStatus(state.session?.files ?? [], state.logicLanguages);
+  const { state: ld, text } = ldStatus(state.session?.files ?? [], state.logicLanguages, state.session?.scope.kind);
   return (
     <button className={`icon-btn ld-status ld-status-${ld}`} title={text} aria-label={text} onClick={() => send({ type: 'openLogicSettings' })}>
       <LdMark size={16} state={ld} />
@@ -63,6 +72,7 @@ const CALCULATION_TOOLTIP =
 
 /** Shown on every logic fact, so it is never mistaken for the AI's text. */
 const FACT_TOOLTIP = 'Worked out from the code by LogicDistillery, without an AI model.';
+const ciFactTooltip = (kind?: ChangeScope['kind']) => `Computed in CI for ${scopeLabel(kind)} by LogicDistillery, without an AI model.`;
 
 const KIND_LABEL: Record<ChangedRule['change'], string> = {
   added: 'added',
@@ -86,8 +96,9 @@ export function LogicBadge({ file }: { file: DiffFile }) {
         ? 'Only formatting changed: the formulas, validations, constants and data are the same.'
         : 'Only layout or comments changed: the logic is the same.'
       : `${l.language === 'xlsx' ? 'Formulas' : 'Rules'} this change touches: ${text}.`;
+  const tip = file.logicSource === 'ci' ? ciFactTooltip() : FACT_TOOLTIP;
   return (
-    <span className={`logic-pill ${cosmetic ? 'cosmetic' : ''}`} title={`${why} ${FACT_TOOLTIP}`}>
+    <span className={`logic-pill ${cosmetic ? 'cosmetic' : ''}`} title={`${why} ${tip}`}>
       <LdMark size={11} />
       {text}
     </span>
@@ -103,12 +114,12 @@ const fileName = (p: string) => p.slice(p.lastIndexOf('/') + 1);
  * Who calls a changed rule, as LogicDistillery resolved it in the files that mention its name. Never says "no callers":
  * a call it couldn't resolve is missing, so an empty list says where it looked.
  */
-function CallersRow({ rule }: { rule: ChangedRule }) {
+function CallersRow({ rule, fromCi, ci }: { rule: ChangedRule; fromCi: boolean; ci?: CiOrigin }) {
   const c = rule.callers;
   if (!c) return null;
   return (
     <>
-      <ResolvedCallers rule={rule} />
+      <ResolvedCallers rule={rule} fromCi={fromCi} ci={ci} />
       {!!c.unresolved?.length && (
         <CallerList
           label={c.side === 'before' ? 'May also have been called by' : 'May also be called by'}
@@ -157,27 +168,32 @@ function CallerList({ label, callers, side, title, muted }: { label: string; cal
   );
 }
 
-function ResolvedCallers({ rule }: { rule: ChangedRule }) {
+function ResolvedCallers({ rule, fromCi, ci }: { rule: ChangedRule; fromCi: boolean; ci?: CiOrigin }) {
   const c = rule.callers;
   if (!c) return null;
   const word = callName(rule.name) ?? rule.name;
-  const where =
-    (c.searched < c.mentioned
-      ? `searched ${c.searched} of ${c.mentioned} files that mention ${word}`
-      : `in ${c.searched} ${c.searched === 1 ? 'file' : 'files'} that mention ${word}`) +
-    (c.related ? ` and ${c.related} that ${c.related === 1 ? 'declares a supertype' : 'declare supertypes'}` : '');
+  const related = c.related ? ` and ${c.related} that ${c.related === 1 ? 'declares a supertype' : 'declare supertypes'}` : '';
+  const where = fromCi
+    ? c.searched < c.mentioned
+      ? `searched ${c.searched} of ${c.mentioned} files that mention ${word} in CI (limit reached)${related}`
+      : ci?.callerScope === 'repository'
+        ? `searched the whole repository in CI (${c.searched} ${c.searched === 1 ? 'file' : 'files'} that mention ${word}${related})`
+        : `in ${c.searched} ${c.searched === 1 ? 'file' : 'files'} that mention ${word}${related} in CI`
+    : (c.searched < c.mentioned
+        ? `searched ${c.searched} of ${c.mentioned} files that mention ${word}`
+        : `in ${c.searched} ${c.searched === 1 ? 'file' : 'files'} that mention ${word}`) + related;
   const label = c.side === 'before' ? 'Called before this change by' : 'Called by';
   if (!c.callers.length) {
     return (
-      <div className="rule-callers muted small" title="Found by LogicDistillery. Calls it couldn't resolve are listed separately when there are any.">
-        No callers found {where}.
+      <div className="rule-callers muted small" title={fromCi ? 'Computed in CI by LogicDistillery. Calls it couldn\'t resolve are listed separately when there are any.' : "Found by LogicDistillery. Calls it couldn't resolve are listed separately when there are any."}>
+        No callers found ({where}).
       </div>
     );
   }
-  return <CallerList label={label} callers={c.callers} side={c.side} title={`Found by LogicDistillery ${where}.`} />;
+  return <CallerList label={label} callers={c.callers} side={c.side} title={`Found by LogicDistillery: ${where}.`} />;
 }
 
-function RuleRow({ file, rule }: { file: DiffFile; rule: ChangedRule }) {
+function RuleRow({ file, rule, ci }: { file: DiffFile; rule: ChangedRule; ci?: CiOrigin }) {
   const [open, setOpen] = useState(false);
   const hunk = hunkForRule(file, rule);
   const at = rule.after ?? rule.before;
@@ -236,7 +252,7 @@ function RuleRow({ file, rule }: { file: DiffFile; rule: ChangedRule }) {
           </button>
         )}
       </div>
-      <CallersRow rule={rule} />
+      <CallersRow rule={rule} fromCi={file.logicSource === 'ci'} ci={ci} />
       {open && (
         <div className={`pseudo-grid ${sides.length > 1 ? 'two-col' : 'one-col'}`}>
           {sides.map((x) => (
@@ -294,7 +310,7 @@ function FieldRow({ file, field }: { file: DiffFile; field: ChangedField }) {
 }
 
 /** The Lines-level card of rules a file's change touches, or the file's logic state (downloading, unavailable, off). */
-export function FileLogicPanel({ file }: { file: DiffFile }) {
+export function FileLogicPanel({ file, ci, scopeKind }: { file: DiffFile; ci?: CiOrigin; scopeKind?: ChangeScope['kind'] }) {
   const status = file.logicStatus;
   if (!status) return null;
   // A language that is off is suggested once, for the whole change, by the banner (LogicSuggestBanner).
@@ -315,13 +331,14 @@ export function FileLogicPanel({ file }: { file: DiffFile }) {
   const l = file.logic;
   const outside = l.outsideRules.length;
   const book = l.language === 'xlsx';
+  const fromCi = file.logicSource === 'ci';
   return (
     <section className="card logic-card" data-src="logic">
       <h2 className="card-title">
         Logic changes{' '}
-        <span className="ld-tag" title={`${FACT_TOOLTIP} Distiller ${l.distiller}.`}>
+        <span className="ld-tag" title={`${fromCi ? ciFactTooltip(scopeKind) : FACT_TOOLTIP} Distiller ${l.distiller}.`}>
           <LdMark size={11} />
-          LogicDistillery
+          {fromCi ? 'LogicDistillery · CI' : 'LogicDistillery'}
         </span>
       </h2>
       {book ? (
@@ -338,7 +355,7 @@ export function FileLogicPanel({ file }: { file: DiffFile }) {
       {l.rules.length > 0 ? (
         <ul className="rule-list">
           {(book ? [...l.rules].sort((a, b) => Number(isCalculation(a)) - Number(isCalculation(b))) : l.rules).map((r) => (
-            <RuleRow key={`${r.change}:${r.key ?? r.name}`} file={file} rule={r} />
+            <RuleRow key={`${r.change}:${r.key ?? r.name}`} file={file} rule={r} ci={ci} />
           ))}
         </ul>
       ) : (
