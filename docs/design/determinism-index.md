@@ -7,8 +7,8 @@ Started Dec 5, 2026. The [decisions](#decisions-dec-5-2026) are made.
 | Step | Status | Notes |
 | --- | --- | --- |
 | Design (this page) | Done | |
-| 1. References in AI text marked confirmed or contradicted | Done (unreleased) | `src/shared/grounding.ts`, `Ref` in `webview-ui/src/grounding.tsx`; see [As built](#as-built-step-1) |
-| 2. "x% exact" meter per view and per Ask answer | Done (unreleased) | `measure` and `ExactMeter` in `webview-ui/src/grounding.tsx`; see [As built](#as-built-step-2) |
+| 1. References in AI text marked confirmed or contradicted | Released (1.4.0) | `src/shared/grounding.ts`, `Ref` in `webview-ui/src/grounding.tsx`; see [As built](#as-built-step-1) |
+| 2. "x% exact" meter per view and per Ask answer | Released (1.4.0) | `measure` and `ExactMeter` in `webview-ui/src/grounding.tsx`; see [As built](#as-built-step-2) |
 | 3. One number for the whole change | Not started | Needs every view's content measured, not only the one on screen |
 
 PR This shows two kinds of content side by side:
