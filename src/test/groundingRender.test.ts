@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Markdown } from '../../webview-ui/src/components/Markdown';
-import { ExactPanel, exactLabel, FactsProvider, measure, pendingNote } from '../../webview-ui/src/grounding';
+import { coverageNote, ExactPanel, exactLabel, FactsProvider, measure, pendingNote, type WholeChangeShare } from '../../webview-ui/src/grounding';
 import type { DiffFile } from '../shared/types';
 
 test('grounding (webview): code spans in AI text are marked confirmed, contradicted or left plain', () => {
@@ -122,4 +122,29 @@ test('determinism index: a view still waiting for content is pending, AI first',
   assert.equal(view('exact').pending, 'exact');
   assert.equal(view('exact', 'ai').pending, 'ai');
   assert.match(pendingNote(view('ai')), /AI text for this view is still on its way/);
+  assert.match(pendingNote(view('ai'), true), /AI text for this change is still on its way/);
+});
+
+test('determinism index: ExactPanel shows scope tabs and whole-change breakdown', () => {
+  const viewShare = {
+    total: 100,
+    ai: 50,
+    bySource: { diff: 50, ai: 50 },
+    refs: { total: 0, confirmed: 0, contradicted: [] },
+  };
+  const wholeShare: WholeChangeShare = {
+    total: 1000,
+    ai: 200,
+    bySource: { diff: 500, logic: 250, grounded: 50, ai: 200 },
+    refs: { total: 4, confirmed: 4, contradicted: [] },
+    coverage: { hasOverview: true, explainedFiles: 2, totalFiles: 4, askAnswers: 1 },
+  };
+  const panel = renderToStaticMarkup(createElement(ExactPanel, { share: viewShare, wholeChange: wholeShare, initialScope: 'change' }))
+    .replace(/<[^>]+>/g, '|')
+    .replace(/\|+/g, '|');
+  assert.match(panel, /This view · 50%\|Whole change · 80%/);
+  assert.match(panel, /80% deterministic across the whole change/);
+  assert.match(panel, /Diff\|50%\|LogicDistillery\|25%\|AI, confirmed by facts\|5%\|AI\|20%/);
+  assert.match(panel, /Whole-change count includes: diff &amp; exact facts, overview, 2 of 4 file explanations, 1 Ask answer\./);
+  assert.equal(coverageNote({ hasOverview: true, explainedFiles: 0, totalFiles: 3, askAnswers: 0 }), 'Whole-change count includes: diff & exact facts, overview.');
 });

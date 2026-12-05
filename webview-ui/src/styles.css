@@ -503,6 +503,10 @@ button.crumb:hover { background: var(--card-hover); color: var(--fg); }
 .exact-meter { display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: 11px; color: var(--muted); white-space: nowrap; background: none; border: 1px solid transparent; border-radius: 4px; padding: 2px 5px; cursor: pointer; }
 .exact-meter:hover, .exact-meter[aria-expanded='true'] { border-color: var(--border); color: var(--fg); }
 .exact-panel { position: absolute; top: calc(100% + 6px); right: 0; z-index: 50; width: 320px; padding: 10px 12px; background: var(--card); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25); font-size: 12px; text-align: left; white-space: normal; }
+.exact-tabs { display: flex; gap: 4px; margin-bottom: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+.exact-tab { flex: 1; font: inherit; font-size: 11px; padding: 3px 6px; border-radius: 4px; border: 1px solid transparent; background: transparent; color: var(--muted); cursor: pointer; text-align: center; }
+.exact-tab:hover { color: var(--fg); border-color: var(--border); }
+.exact-tab.on { background: color-mix(in srgb, var(--accent) 16%, transparent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); color: var(--fg); font-weight: 600; }
 .exact-panel p { margin: 8px 0 0; }
 .exact-panel-head { font-weight: 600; margin-bottom: 6px; }
 .exact-rows { width: 100%; border-collapse: collapse; }

@@ -2,6 +2,12 @@
 
 All notable changes to PR This are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **Whole-change determinism index**: hovering the header's `x% deterministic` meter now shows both the current view's share and the whole change's share, and clicking the meter adds a **This view / Whole change** switcher to the breakdown popover with source bars, total confirmed/contradicted AI references across the overview, file explanations, and Ask answers, and a coverage note showing which AI pieces have been generated so far.
+
 ## [1.6.0] - 2026-12-05
 
 ### Added

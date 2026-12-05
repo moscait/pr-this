@@ -2,8 +2,21 @@
 // See docs/design/determinism-index.md.
 
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { buildFactIndex, checkReference, type FactIndex } from '../../src/shared/grounding';
+import {
+  buildFactIndex,
+  checkReference,
+  extractCodeSpans,
+  grounding,
+  measureChange,
+  type FactIndex,
+  type Share,
+  type Source,
+  type WholeChangeCoverage,
+  type WholeChangeShare,
+} from '../../src/shared/grounding';
 import type { DiffFile } from '../../src/shared/types';
+
+export { grounding, measureChange, type Share, type Source, type WholeChangeCoverage, type WholeChangeShare };
 
 const Facts = createContext<FactIndex | undefined>(undefined);
 
@@ -34,9 +47,6 @@ export function Ref({ text }: { text: string }) {
   return <code>{text}</code>;
 }
 
-/** Where a block of content comes from, set as `data-src` on the block. Everything but `ai` is exact. */
-export type Source = 'ai' | 'diff' | 'analysis' | 'metrics' | 'logic';
-
 const SOURCE_LABELS: Record<Source | 'grounded', string> = {
   diff: 'Diff',
   analysis: 'Static analysis',
@@ -46,25 +56,7 @@ const SOURCE_LABELS: Record<Source | 'grounded', string> = {
   ai: 'AI',
 };
 
-export interface Share {
-  /** Characters shown, all sources. */
-  total: number;
-  /** Characters counted as AI-written: `Σ w · (1 − ½ · g)` over AI blocks. */
-  ai: number;
-  /** Characters by source; `grounded` is the share of AI blocks that grounding counts as exact. */
-  bySource: Partial<Record<Source | 'grounded', number>>;
-  /** Set while the view still waits for content: `ai` for AI text, `exact` for metrics, analysis or LogicDistillery. */
-  pending?: 'ai' | 'exact';
-  /** Code spans in AI text: how many there are, how many the facts confirm, and the ones they contradict. */
-  refs: { total: number; confirmed: number; contradicted: { text: string; fact: string }[] };
-}
-
 const textLength = (el: Element) => (el.textContent ?? '').replace(/\s+/g, ' ').trim().length;
-
-/** The share of an AI text's references the facts confirm (0 when it makes none). */
-export function grounding(confirmed: number, references: number): number {
-  return references ? confirmed / references : 0;
-}
 
 /**
  * The determinism index of what `root` shows (docs/design/determinism-index.md): each outermost `[data-src]` block
@@ -102,21 +94,35 @@ export function measure(root: ParentNode): Share {
 
 const pct = (n: number, total: number) => `${Math.round((n / total) * 100)}%`;
 
+const shortPct = (s: Share | undefined) => (s && !s.pending && s.total ? pct(s.total - s.ai, s.total) : undefined);
+
 /** "72% deterministic" for a share; undefined when nothing is shown. */
 export function exactLabel(s: Share): string | undefined {
   return s.total ? `${pct(s.total - s.ai, s.total)} deterministic` : undefined;
 }
 
+/** Human-readable summary of what generated AI content is included in a whole-change count. */
+export function coverageNote(c: WholeChangeCoverage): string {
+  const parts: string[] = ['diff & exact facts'];
+  if (c.hasOverview) parts.push('overview');
+  if (c.explainedFiles > 0) {
+    parts.push(`${c.explainedFiles} of ${Math.max(c.totalFiles, c.explainedFiles)} file explanation${c.explainedFiles === 1 ? '' : 's'}`);
+  }
+  if (c.askAnswers > 0) parts.push(`${c.askAnswers} Ask answer${c.askAnswers === 1 ? '' : 's'}`);
+  return `Whole-change count includes: ${parts.join(', ')}.`;
+}
+
 /** The pending meter's tooltip: why there is no number yet. */
-export function pendingNote(s: Share): string {
+export function pendingNote(s: Share, whole = false): string {
+  const scope = whole ? 'this change' : 'this view';
   return [
-    s.pending === 'ai' ? 'AI text for this view is still on its way.' : 'Metrics, analysis or LogicDistillery results for this view are still on their way.',
+    s.pending === 'ai' ? `AI text for ${scope} is still on its way.` : `Metrics, analysis or LogicDistillery results for ${scope} are still on their way.`,
     'The share of deterministic content is shown once everything has arrived, so it never reads high just because the AI has not answered yet.',
   ].join('\n');
 }
 
-/** The determinism index of the view under `selector`, kept up to date as it renders. */
-export function ExactMeter({ selector, deps }: { selector: string; deps: unknown[] }) {
+/** The determinism index of the view under `selector`, plus the whole-change index on hover and in the breakdown. */
+export function ExactMeter({ selector, deps, wholeChange }: { selector: string; deps: unknown[]; wholeChange?: WholeChangeShare }) {
   const [share, setShare] = useState<Share>();
   useEffect(() => {
     const root = document.querySelector(selector);
@@ -151,6 +157,12 @@ export function ExactMeter({ selector, deps }: { selector: string; deps: unknown
   if (!share || (!label && !share.pending)) return null;
   const exact = share.total ? (share.total - share.ai) / share.total : 0;
   const pending = share.pending;
+  const wholeLabel = wholeChange && !wholeChange.pending ? exactLabel(wholeChange) : undefined;
+  const tooltip = pending
+    ? pendingNote(share)
+    : wholeLabel
+      ? `This view: ${label} · Whole change: ${wholeLabel}. Click for the breakdown.`
+      : 'How much of this view is deterministic. Click for the breakdown.';
   const show = (i: number) => {
     const el = document.querySelector(selector)?.querySelectorAll('code.ref-bad')[i];
     el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -158,41 +170,63 @@ export function ExactMeter({ selector, deps }: { selector: string; deps: unknown
   };
   return (
     <span className="exact-wrap" ref={wrap}>
-      <button
-        className={`exact-meter ${pending ? 'pending' : ''}`}
-        title={pending ? pendingNote(share) : 'How much of this view is deterministic. Click for the breakdown.'}
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-      >
+      <button className={`exact-meter ${pending ? 'pending' : ''}`} title={tooltip} aria-expanded={open} onClick={() => setOpen(!open)}>
         <span className="exact-bar">
           <i style={pending ? undefined : { width: `${Math.round(exact * 100)}%` }} />
         </span>
         {pending === 'ai' ? 'waiting for AI' : pending ? 'measuring…' : label}
       </button>
-      {open && <ExactPanel share={share} onShowRef={show} />}
+      {open && <ExactPanel share={share} wholeChange={wholeChange} onShowRef={show} />}
     </span>
   );
 }
 
-/** The meter's breakdown: each source's share of the view, and how the AI text's references check out. */
-export function ExactPanel({ share, onShowRef }: { share: Share; onShowRef?: (i: number) => void }) {
+/** The meter's breakdown: each source's share of the view (and the whole change), plus AI reference checks. */
+export function ExactPanel({
+  share,
+  wholeChange,
+  initialScope = 'view',
+  onShowRef,
+}: {
+  share: Share;
+  wholeChange?: WholeChangeShare;
+  initialScope?: 'view' | 'change';
+  onShowRef?: (i: number) => void;
+}) {
+  const [scope, setScope] = useState<'view' | 'change'>(wholeChange && initialScope === 'change' ? 'change' : 'view');
+  const active: Share = scope === 'change' && wholeChange ? wholeChange : share;
+  const isWhole = scope === 'change' && !!wholeChange;
   const order: (Source | 'grounded')[] = ['diff', 'logic', 'metrics', 'analysis', 'grounded', 'ai'];
-  const rows = order.filter((k) => (share.bySource[k] ?? 0) > 0);
-  const { refs } = share;
+  const rows = order.filter((k) => (active.bySource[k] ?? 0) > 0);
+  const { refs } = active;
+  const viewPct = shortPct(share);
+  const changePct = shortPct(wholeChange);
   return (
     <div className="exact-panel" role="dialog" aria-label="Determinism index">
-      <div className="exact-panel-head">{share.pending ? 'Still loading' : `${exactLabel(share)} of what this view shows`}</div>
-      {share.pending && <p className="muted small">{pendingNote(share)}</p>}
-      {!!share.total && (
+      {wholeChange && (
+        <div className="exact-tabs" role="tablist" aria-label="Determinism scope">
+          <button type="button" role="tab" aria-selected={!isWhole} className={`exact-tab ${!isWhole ? 'on' : ''}`} onClick={() => setScope('view')}>
+            This view{viewPct ? ` · ${viewPct}` : ''}
+          </button>
+          <button type="button" role="tab" aria-selected={isWhole} className={`exact-tab ${isWhole ? 'on' : ''}`} onClick={() => setScope('change')}>
+            Whole change{changePct ? ` · ${changePct}` : ' · …'}
+          </button>
+        </div>
+      )}
+      <div className="exact-panel-head">
+        {active.pending ? 'Still loading' : `${exactLabel(active)} ${isWhole ? 'across the whole change' : 'of what this view shows'}`}
+      </div>
+      {active.pending && <p className="muted small">{pendingNote(active, isWhole)}</p>}
+      {!!active.total && (
         <table className="exact-rows">
           <tbody>
             {rows.map((k) => (
               <tr key={k} className={k === 'ai' ? 'ai' : k === 'grounded' ? 'grounded' : ''}>
                 <td>{SOURCE_LABELS[k]}</td>
                 <td className="exact-row-bar">
-                  <i style={{ width: pct(share.bySource[k]!, share.total) }} />
+                  <i style={{ width: pct(active.bySource[k]!, active.total) }} />
                 </td>
-                <td className="num">{pct(share.bySource[k]!, share.total)}</td>
+                <td className="num">{pct(active.bySource[k]!, active.total)}</td>
               </tr>
             ))}
           </tbody>
@@ -208,14 +242,19 @@ export function ExactPanel({ share, onShowRef }: { share: Share; onShowRef?: (i:
         <ul className="exact-bad-refs">
           {refs.contradicted.map((r, i) => (
             <li key={i}>
-              <button className="link-btn" onClick={() => onShowRef?.(i)} title="Show it in the view">
+              {!isWhole && onShowRef ? (
+                <button className="link-btn" onClick={() => onShowRef(i)} title="Show it in the view">
+                  <code className="ref ref-bad">{r.text}</code>
+                </button>
+              ) : (
                 <code className="ref ref-bad">{r.text}</code>
-              </button>{' '}
+              )}{' '}
               <span className="muted">{r.fact}</span>
             </li>
           ))}
         </ul>
       )}
+      {isWhole && wholeChange && <p className="muted small">{coverageNote(wholeChange.coverage)}</p>}
       <p className="muted small">
         Counted by characters. Deterministic content is computed from the change and is the same every time. AI text can differ between runs and can be wrong;
         the names it uses that the facts confirm count half toward the deterministic share.
@@ -228,7 +267,7 @@ export function ExactPanel({ share, onShowRef }: { share: Share; onShowRef?: (i:
 export function useAnswerGrounding(text: string): { references: number; confirmed: number; contradicted: number; exact: number } {
   const index = useContext(Facts);
   return useMemo(() => {
-    const spans = [...text.replace(/```[\s\S]*?```/g, '').matchAll(/`([^`]+)`/g)].map((m) => m[1]);
+    const spans = extractCodeSpans(text);
     const checks = index ? spans.map((s) => checkReference(s, index).status) : [];
     const confirmed = checks.filter((c) => c === 'confirmed').length;
     const contradicted = checks.filter((c) => c === 'contradicted').length;

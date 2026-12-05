@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { useCallback, useEffect, useReducer, useRef } from 'react';
-import type { HostMessage } from '../../src/shared/types';
+import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react';
+import type { FileDetail, HostMessage } from '../../src/shared/types';
 import { initialState, reducer, LEVELS, type Level, type State } from './state';
 import { persisted, send } from './vscode';
 import { LogicStatusButton, LogicSuggestBanner } from './components/Logic';
@@ -12,7 +12,7 @@ import { LinesLevel } from './components/LinesLevel';
 import { AskBar } from './components/AskBar';
 import { Icon } from './components/Icons';
 import { splitPath } from './components/common';
-import { ExactMeter, FactsProvider } from './grounding';
+import { ExactMeter, FactsProvider, measureChange } from './grounding';
 
 const variants = {
   enter: (dir: number) => ({ opacity: 0, scale: dir > 0 ? 0.92 : 1.08, filter: 'blur(6px)' }),
@@ -91,6 +91,27 @@ export function App() {
   }, [zoom]);
 
   const s = state.session;
+  const wholeChange = useMemo(() => {
+    if (!s) return undefined;
+    const fileDetails: Record<string, FileDetail | undefined> = {};
+    let filesPending = false;
+    for (const [p, v] of Object.entries(state.files)) {
+      if (v.status === 'ready') fileDetails[p] = v.value;
+      else if (v.status === 'loading') filesPending = true;
+    }
+    const askAnswers = state.ask.turns.filter((t) => t.role === 'assistant' && !t.streaming && t.content).map((t) => t.content);
+    const askPending = state.ask.turns.some((t) => t.role === 'assistant' && t.streaming);
+    return measureChange({
+      session: s,
+      overview: state.overview.status === 'ready' ? state.overview.value : undefined,
+      overviewPending: state.overview.status === 'loading' || state.overview.status === 'idle',
+      fileDetails,
+      filesPending,
+      askAnswers,
+      askPending,
+    });
+  }, [s, state.overview, state.files, state.ask.turns]);
+
   if (!s) {
     return (
       <div className="boot">
@@ -128,7 +149,7 @@ export function App() {
               <span className="provider-model">{p.model}</span>
             </button>
           )}
-          <ExactMeter selector="main.stage" deps={[state.level, state.selectedFile]} />
+          <ExactMeter selector="main.stage" deps={[state.level, state.selectedFile]} wholeChange={wholeChange} />
           <LogicStatusButton state={state} />
           <button className="icon-btn" title="Copy summary as Markdown (for PR descriptions)" disabled={!o} onClick={() => send({ type: 'copyMarkdown' })}>
             <Icon.copy size={14} />

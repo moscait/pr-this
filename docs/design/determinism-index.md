@@ -9,7 +9,7 @@ Started Dec 5, 2026. The [decisions](#decisions-dec-5-2026) are made.
 | Design (this page) | Done | |
 | 1. References in AI text marked confirmed or contradicted | Released (1.4.0) | `src/shared/grounding.ts`, `Ref` in `webview-ui/src/grounding.tsx`; see [As built](#as-built-step-1) |
 | 2. "x% exact" meter per view and per Ask answer | Released (1.4.0) | `measure` and `ExactMeter` in `webview-ui/src/grounding.tsx`; see [As built](#as-built-step-2) |
-| 3. One number for the whole change | Not started | Needs every view's content measured, not only the one on screen |
+| 3. One number for the whole change | Done (unreleased) | `measureChange` in `src/shared/grounding.ts`, scope switcher in `ExactPanel`; see [As built (step 3)](#as-built-step-3) |
 
 PR This shows two kinds of content side by side:
 
@@ -185,3 +185,18 @@ The user agreed to each recommendation:
   `½·g`.
 - **The whole-change number** is left for later: it would need every view rendered or a second, data-based count. The
   per-view meter answers "how much of what I'm reading is AI" without it.
+
+## As built (step 3)
+
+- **Data-based whole-change count** (`measureChange` in `src/shared/grounding.ts`): computes one determinism index across
+  the whole change without rendering every view:
+  - **Exact:** added and removed diff lines across every file (context lines excluded), static analysis diagnostics on
+    modified lines, code metrics, and LogicDistillery rules, pseudocode, fields, cells and callers.
+  - **AI:** the overview (headline, intent, summary, risk reasons, key changes, review focus, components, flows and file
+    summaries), every ready file explanation (narrative and hunk notes), and every finished Ask answer — each weighed by
+    collapsed characters and grounded with the same `½ · g` cap against the change's `FactIndex`.
+- **In the UI** (`ExactMeter` and `ExactPanel` in `webview-ui/src/grounding.tsx`): the header meter tooltip shows both
+  numbers ("This view: x% deterministic · Whole change: y% deterministic"), and clicking the meter opens a breakdown
+  popover with a **This view · x%** / **Whole change · y%** switcher, source bars, confirmed and contradicted reference
+  counts across the whole change, and a coverage line noting which generated AI pieces (overview, file explanations, Ask
+  answers) are included so far.
