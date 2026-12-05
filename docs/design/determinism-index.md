@@ -8,7 +8,8 @@ Started Dec 5, 2026. The [decisions](#decisions-dec-5-2026) are made.
 | --- | --- | --- |
 | Design (this page) | Done | |
 | 1. References in AI text marked confirmed or contradicted | Done (unreleased) | `src/shared/grounding.ts`, `Ref` in `webview-ui/src/grounding.tsx`; see [As built](#as-built-step-1) |
-| 2. "x% exact" meter per view, per change and per Ask answer | Not started | |
+| 2. "x% exact" meter per view and per Ask answer | Done (unreleased) | `measure` and `ExactMeter` in `webview-ui/src/grounding.tsx`; see [As built](#as-built-step-2) |
+| 3. One number for the whole change | Not started | Needs every view's content measured, not only the one on screen |
 
 PR This shows two kinds of content side by side:
 
@@ -156,3 +157,22 @@ The user agreed to each recommendation:
   unchanged method.
 - The index is built in the webview from the session it already has, and rebuilt when files' logic arrives. Nothing
   is sent anywhere, and prompts and caches are unchanged.
+
+## As built (step 2)
+
+- **Blocks** carry `data-src`, which is `ai`, `diff`, `analysis`, `metrics` or `logic`:
+  - Every `inline`/`Markdown` render is `ai`, and so are the overview headline and hunk-note titles.
+  - The change stats and the added and removed line text are `diff`. Line numbers and context lines don't count.
+  - The static analysis card and per-line problems are `analysis`.
+  - Both metrics cards are `metrics`.
+  - The Logic changes card is `logic`.
+  - Headers, buttons and labels carry no tag and don't count.
+- **`measure`** walks the outermost tagged blocks of the view on screen (`main.stage`) and weighs each by its visible
+  characters, whitespace collapsed. An AI block's `g` is its confirmed code spans divided by all its code spans. The
+  header meter recomputes 250 ms after the view changes (MutationObserver), and its tooltip breaks the share down by
+  source.
+- **Ask answers** show `AI · x% exact · n of m references confirmed by the change's facts` under each finished
+  answer, with any contradicted references counted in the warning colour. For a single AI block, "x% exact" is
+  `½·g`.
+- **The whole-change number** is left for later: it would need every view rendered or a second, data-based count. The
+  per-view meter answers "how much of what I'm reading is AI" without it.

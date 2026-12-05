@@ -49,7 +49,9 @@ export function OverviewLevel({ state, dispatch }: { state: State; dispatch: Dis
         </div>
         {o ? (
           <>
-            <h1 className="headline">{o.headline}</h1>
+            <h1 className="headline" data-src="ai">
+              {o.headline}
+            </h1>
             {o.intent && <p className="intent">{inline(o.intent)}</p>}
             {ov.status === 'loading' && (
               <Thinking label={`${state.provider?.label ?? 'AI'} is streaming the overview…`} chars={ov.chars} startedAt={ov.startedAt} />
@@ -63,7 +65,7 @@ export function OverviewLevel({ state, dispatch }: { state: State; dispatch: Dis
             <Thinking label={`${state.provider?.label ?? 'AI'} is reading ${s.files.length} file${s.files.length === 1 ? '' : 's'}…`} chars={ov.status === 'loading' ? ov.chars : 0} startedAt={ov.status === 'loading' ? ov.startedAt : undefined} />
           </>
         )}
-        <div className="stats">
+        <div className="stats" data-src="diff">
           <Stat value={s.files.length} label="files" />
           <Stat value={`+${s.additions}`} label="added" className="num-add" />
           <Stat value={`−${s.deletions}`} label="removed" className="num-del" />

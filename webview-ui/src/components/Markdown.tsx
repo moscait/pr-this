@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Ref } from '../grounding';
 
 /**
@@ -6,7 +6,11 @@ import { Ref } from '../grounding';
  * so its code spans are checked against the change's facts (`Ref`).
  */
 export function Markdown({ text, className }: { text: string; className?: string }) {
-  return <div className={`md ${className ?? ''}`}>{blocks(text)}</div>;
+  return (
+    <div className={`md ${className ?? ''}`} data-src="ai">
+      {blocks(text)}
+    </div>
+  );
 }
 
 function blocks(src: string): ReactNode[] {
@@ -80,5 +84,5 @@ export function inline(s: string): ReactNode {
     last = m.index + t.length;
   }
   if (last < s.length) parts.push(s.slice(last));
-  return <Fragment>{parts}</Fragment>;
+  return <span data-src="ai">{parts}</span>;
 }

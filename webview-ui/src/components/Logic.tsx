@@ -308,7 +308,7 @@ export function FileLogicPanel({ file }: { file: DiffFile }) {
   const outside = l.outsideRules.length;
   const book = l.language === 'xlsx';
   return (
-    <section className="card logic-card">
+    <section className="card logic-card" data-src="logic">
       <h2 className="card-title">
         Logic changes{' '}
         <span className="ld-tag" title={`${FACT_TOOLTIP} Distiller ${l.distiller}.`}>

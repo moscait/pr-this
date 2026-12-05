@@ -51,7 +51,7 @@ export function MetricsCard({ state, dispatch, variants }: { state: State; dispa
   const delta = t.complexityAfter - t.complexityBefore;
 
   return (
-    <motion.section className="card code-metrics" variants={variants}>
+    <motion.section className="card code-metrics" variants={variants} data-src="metrics">
       <h2 className="card-title">Code metrics</h2>
       {t.files > 0 && (
         <dl className="metric-totals">
@@ -165,7 +165,7 @@ export function FileMetricsPanel({ file }: { file: DiffFile }) {
   const shown = showAll ? changes : moved;
   const unchanged = changes.length - moved.length;
   return (
-    <section className="card file-metrics">
+    <section className="card file-metrics" data-src="metrics">
       <h2 className="card-title">Code metrics</h2>
       <p className="metric-line small">
         Complexity <b>{span(r.before?.complexity, r.after?.complexity)}</b> · functions{' '}

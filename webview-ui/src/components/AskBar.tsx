@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type Dispatch } from 'react';
 import type { Action, State } from '../state';
 import { Icon } from './Icons';
 import { Markdown } from './Markdown';
+import { useAnswerGrounding } from '../grounding';
 import { send } from '../vscode';
 import { splitPath } from './common';
 
@@ -75,6 +76,7 @@ export function AskBar({ state, dispatch }: { state: State; dispatch: Dispatch<A
                   {t.role === 'assistant' ? (
                     <>
                       {t.content ? <Markdown text={t.content} /> : t.streaming ? <span className="typing"><i /><i /><i /></span> : null}
+                      {t.content && !t.streaming && <AnswerGrounding text={t.content} />}
                       {t.error && <div className="turn-error">{t.error}</div>}
                     </>
                   ) : (
@@ -127,6 +129,24 @@ export function AskBar({ state, dispatch }: { state: State; dispatch: Dispatch<A
           </>
         )}
       </form>
+    </div>
+  );
+}
+
+/** Under an answer: how many of the names it uses the change's facts confirm, and its share of exact content. */
+function AnswerGrounding({ text }: { text: string }) {
+  const g = useAnswerGrounding(text);
+  const exact = `${Math.round(g.exact * 100)}% exact`;
+  const refs = g.references
+    ? `${g.confirmed} of ${g.references} reference${g.references === 1 ? '' : 's'} confirmed by the change's facts`
+    : 'no references to check against the change';
+  return (
+    <div
+      className="answer-grounding"
+      title="An AI answer. Names it writes in code style are checked against the change's files and LogicDistillery's facts; confirmed ones are underlined, and count half as exact."
+    >
+      AI · {exact} · {refs}
+      {g.contradicted > 0 && <span className="bad"> · {g.contradicted} not matching the facts</span>}
     </div>
   );
 }

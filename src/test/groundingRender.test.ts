@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Markdown } from '../../webview-ui/src/components/Markdown';
-import { FactsProvider } from '../../webview-ui/src/grounding';
+import { exactLabel, FactsProvider, measure, shareBreakdown } from '../../webview-ui/src/grounding';
 import type { DiffFile } from '../shared/types';
 
 test('grounding (webview): code spans in AI text are marked confirmed, contradicted or left plain', () => {
@@ -15,16 +15,94 @@ test('grounding (webview): code spans in AI text are marked confirmed, contradic
       deletions: 0,
       binary: true,
       hunks: [],
-      logic: { language: 'xlsx', distiller: '1.8.0', outsideRules: [], fields: [], rules: [{ name: 'Invoice.NetTotal', change: 'modified', afterCells: 'Invoice!B8' }] },
+      logic: {
+        language: 'xlsx',
+        distiller: '1.8.0',
+        outsideRules: [],
+        fields: [],
+        rules: [
+          {
+            name: 'Invoice.NetTotal',
+            change: 'modified',
+            afterCells: 'Invoice!B8',
+          },
+        ],
+      },
     },
   ];
   const html = renderToStaticMarkup(
-    createElement(FactsProvider, { files }, createElement(Markdown, { text: '- `NetTotal` (at `B8`) in `pricing.xlsx`\n- `Rates.NetTotal`? `ROUND`' })),
+    createElement(FactsProvider, {
+      files,
+      children: createElement(Markdown, { text: '- `NetTotal` (at `B8`) in `pricing.xlsx`\n- `Rates.NetTotal`? `ROUND`' }),
+    }),
   );
-  assert.match(html, /<code class="ref ref-ok" title="Confirmed: Formula Invoice\.NetTotal \(modified\) in pricing\.xlsx, Invoice!B8, from LogicDistillery \(Excel\)">NetTotal<\/code>/);
+  assert.match(
+    html,
+    /<code class="ref ref-ok" title="Confirmed: Formula Invoice\.NetTotal \(modified\) in pricing\.xlsx, Invoice!B8, from LogicDistillery \(Excel\)">NetTotal<\/code>/,
+  );
   assert.match(html, /<code class="ref ref-ok"[^>]*>B8<\/code>/);
   assert.match(html, /<code class="ref ref-ok" title="Confirmed: File in this change \(modified\)">pricing\.xlsx<\/code>/);
   assert.equal((html.match(/ref-bad/g) ?? []).length, 0, 'Rates is not a known qualifier here, so no contradiction');
   assert.match(html, /<code>Rates\.NetTotal<\/code>/);
   assert.match(html, /<code>ROUND<\/code>/);
+});
+
+/** Just enough of a DOM element for `measure`. */
+class El {
+  parentElement: El | null = null;
+  children: El[] = [];
+  constructor(
+    readonly tag: string,
+    readonly attrs: Record<string, string> = {},
+    readonly text = '',
+  ) {}
+  add(...kids: El[]): this {
+    for (const k of kids) {
+      k.parentElement = this;
+      this.children.push(k);
+    }
+    return this;
+  }
+  get textContent(): string {
+    return this.text + this.children.map((c) => c.textContent).join('');
+  }
+  getAttribute(name: string): string | null {
+    return this.attrs[name] ?? null;
+  }
+  private all(): El[] {
+    return this.children.flatMap((c) => [c, ...c.all()]);
+  }
+  private matches(sel: string): boolean {
+    if (sel === '[data-src]') return 'data-src' in this.attrs;
+    if (sel === 'code') return this.tag === 'code';
+    if (sel === 'code.ref-ok') return this.tag === 'code' && (this.attrs.class ?? '').split(' ').includes('ref-ok');
+    throw new Error(`unsupported selector ${sel}`);
+  }
+  querySelectorAll(sel: string): El[] {
+    return this.all().filter((e) => e.matches(sel));
+  }
+  closest(sel: string): El | null {
+    return this.matches(sel) ? this : (this.parentElement?.closest(sel) ?? null);
+  }
+}
+
+test('determinism index: exact blocks count whole, AI blocks count 1 − ½·g, nested blocks once', () => {
+  const root = new El('main').add(
+    new El('section', { 'data-src': 'diff' }, 'x'.repeat(600)),
+    new El('section', { 'data-src': 'logic' }, 'y'.repeat(100)),
+    // 200 AI characters with 4 references, 2 confirmed: g = ½, so 150 count as AI and 50 as grounded.
+    new El('div', { 'data-src': 'ai' }).add(
+      new El('span', { 'data-src': 'ai' }, 'z'.repeat(180)),
+      new El('code', { class: 'ref ref-ok' }, 'aaaaa'),
+      new El('code', { class: 'ref ref-ok' }, 'bbbbb'),
+      new El('code', {}, 'ccccc'),
+      new El('code', {}, 'ddddd'),
+    ),
+    new El('header', {}, 'chrome is not counted'),
+  );
+  const s = measure(root as unknown as ParentNode);
+  assert.deepEqual(s, { total: 900, ai: 150, bySource: { diff: 600, logic: 100, ai: 150, grounded: 50 } });
+  assert.equal(exactLabel(s), '83% exact');
+  assert.match(shareBreakdown(s), /83% exact of what this view shows[\s\S]*Diff: 67%\nLogicDistillery: 11%\nAI, confirmed by facts: 6%\nAI: 17%/);
+  assert.equal(exactLabel(measure(new El('main') as unknown as ParentNode)), undefined);
 });

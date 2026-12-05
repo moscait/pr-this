@@ -56,7 +56,15 @@ function describeFile(f: DiffFile): string {
 
 /** The facts of a change that AI text can be checked against. */
 export function buildFactIndex(session: Pick<ChangeSession, 'files'>): FactIndex {
-  const ix: FactIndex = { paths: new Map(), basenames: new Map(), names: new Map(), lastSegments: new Map(), cells: [], sheets: new Set(), qualifiers: new Set() };
+  const ix: FactIndex = {
+    paths: new Map(),
+    basenames: new Map(),
+    names: new Map(),
+    lastSegments: new Map(),
+    cells: [],
+    sheets: new Set(),
+    qualifiers: new Set(),
+  };
   const addName = (name: string, text: string) => {
     if (ix.names.has(name)) return;
     const fact = { name, text };
@@ -107,7 +115,15 @@ export function parseCell(s: string): { sheet?: string; range: Range } | undefin
   const r1 = Number(m[4]);
   const c2 = m[5] ? colNumber(m[5]) : c1;
   const r2 = m[6] ? Number(m[6]) : r1;
-  return { sheet: m[1] ?? m[2], range: { c1: Math.min(c1, c2), r1: Math.min(r1, r2), c2: Math.max(c1, c2), r2: Math.max(r1, r2) } };
+  return {
+    sheet: m[1] ?? m[2],
+    range: {
+      c1: Math.min(c1, c2),
+      r1: Math.min(r1, r2),
+      c2: Math.max(c1, c2),
+      r2: Math.max(r1, r2),
+    },
+  };
 }
 
 const within = (a: Range, b: Range) => a.c1 >= b.c1 && a.c2 <= b.c2 && a.r1 >= b.r1 && a.r2 <= b.r2;
@@ -134,7 +150,11 @@ export function checkReference(raw: string, ix: FactIndex): RefCheck {
   const cell = parseCell(s);
   if (cell) {
     const hits = ix.cells.filter((c) => (!cell.sheet || c.sheet === cell.sheet) && within(cell.range, c.range));
-    if (hits.length) return { status: 'confirmed', fact: [...new Set(hits.map((h) => h.text))].join('\n') };
+    if (hits.length)
+      return {
+        status: 'confirmed',
+        fact: [...new Set(hits.map((h) => h.text))].join('\n'),
+      };
     return { status: 'unchecked' };
   }
 
@@ -142,12 +162,20 @@ export function checkReference(raw: string, ix: FactIndex): RefCheck {
     const elsewhere = ix.basenames.get(baseName(path));
     if (elsewhere?.length) {
       if (!path.includes('/') && elsewhere.length === 1) return { status: 'confirmed', fact: ix.paths.get(elsewhere[0]) };
-      if (path.includes('/')) return { status: 'contradicted', fact: `Not a file in this change. The change has ${elsewhere.join(', ')}.` };
+      if (path.includes('/'))
+        return {
+          status: 'contradicted',
+          fact: `Not a file in this change. The change has ${elsewhere.join(', ')}.`,
+        };
     }
     if (path.includes('/') || !/^[\w$]+\.[\w$]+$/.test(path)) return { status: 'unchecked' };
   }
 
-  if (ix.sheets.has(s)) return { status: 'confirmed', fact: `Sheet ${s} in a workbook in this change` };
+  if (ix.sheets.has(s))
+    return {
+      status: 'confirmed',
+      fact: `Sheet ${s} in a workbook in this change`,
+    };
 
   const seg = lastSegment(s);
   const same = ix.lastSegments.get(seg) ?? [];
@@ -157,6 +185,10 @@ export function checkReference(raw: string, ix: FactIndex): RefCheck {
   }
   // A near miss: a qualifier the facts know (`Rates`), with a name the change has only under another one
   // (`Invoice.NetTotal`). `this.lateFee` or an unknown type is left unchecked.
-  if (same.length && ix.qualifiers.has(qualifierOf(s))) return { status: 'contradicted', fact: `Not in this change's facts. The change has ${same.map((x) => x.name).join(', ')}.` };
+  if (same.length && ix.qualifiers.has(qualifierOf(s)))
+    return {
+      status: 'contradicted',
+      fact: `Not in this change's facts. The change has ${same.map((x) => x.name).join(', ')}.`,
+    };
   return { status: 'unchecked' };
 }

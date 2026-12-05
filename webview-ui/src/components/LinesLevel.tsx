@@ -231,7 +231,7 @@ function Hunk({ file, hunk, note, showNote, pending }: { file: DiffFile; hunk: D
               <div className="hunk-note-inner">
                 <div className="hunk-note-title">
                   <span className="hunk-index">{hunk.index}</span>
-                  {note.title || 'Change'}
+                  <span data-src="ai">{note.title || 'Change'}</span>
                 </div>
                 <div className="hunk-note-body">{inline(note.explanation)}</div>
                 {note.concern && (
@@ -277,10 +277,12 @@ function Hunk({ file, hunk, note, showNote, pending }: { file: DiffFile; hunk: D
                     <td className="ln-num">{l.oldLine ?? ''}</td>
                     <td className="ln-num">{l.newLine ?? ''}</td>
                     <td className="ln-sign">{l.kind === 'add' ? '+' : l.kind === 'del' ? '−' : l.kind === 'meta' ? '' : ''}</td>
-                    <td className="ln-text">{l.kind === 'meta' ? <i>{l.text}</i> : l.text || ' '}</td>
+                    <td className="ln-text" data-src={l.kind === 'add' || l.kind === 'del' ? 'diff' : undefined}>
+                      {l.kind === 'meta' ? <i>{l.text}</i> : l.text || ' '}
+                    </td>
                   </tr>
                   {lineDiags?.map((d, di) => (
-                    <tr key={`diag-${i}-${di}`} className={`ln-diag-row ln-diag-${d.severity}`}>
+                    <tr key={`diag-${i}-${di}`} className={`ln-diag-row ln-diag-${d.severity}`} data-src="analysis">
                       <td className="ln-num"></td>
                       <td className="ln-num">{d.line}</td>
                       <td className="ln-sign">
