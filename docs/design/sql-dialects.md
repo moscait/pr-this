@@ -9,14 +9,14 @@ how PR This picks a file's dialect and what changes for the user.
 | Milestone | Status | Notes |
 | --- | --- | --- |
 | Design (this page) | Done | |
-| Pin v0.1.11 (distiller 1.8.0) | Done (unreleased) | Every file's hash checked against my own download |
-| `.sql` files routed by dialect | Done (unreleased) | `sqlDialect()` from the pinned `distiller.mjs` |
-| PostgreSQL and MySQL callers | Done (unreleased) | Same as T-SQL: SQL calls SQL, and C# that runs it |
+| Pin v0.1.11 (distiller 1.8.0) | Released (1.3.0) | Every file's hash checked against my own download |
+| `.sql` files routed by dialect | Released (1.3.0) | `sqlDialect()` from the pinned `distiller.mjs` |
+| PostgreSQL and MySQL callers | Released (1.3.0) | Same as T-SQL: SQL calls SQL, and C# that runs it |
 | Commit summaries agree with LogicDistillery's CLI for `.sql` files | Waiting on LogicDistillery v0.1.12 | Rule agreed; the CLI fix and the shared fixture cases come with v0.1.12; see [Commit history](#commit-history) |
 | PostgreSQL pseudocode: `SELECT INTO`, `INSERT` | Coming in LogicDistillery v0.1.12 | Raw statement text today; see [Pseudocode quality](#pseudocode-quality) |
 | Python callers (type hints, v0.1.11) | Not started | Judged on real output first; see [Later](#later) |
 
-Released together with LogicDistillery v0.1.12 (workbook logic), so the distiller version changes once for users.
+Released in 1.3.0 on v0.1.11. v0.1.12 (workbook logic, the CLI's history dialect fix, PostgreSQL `SELECT INTO`/`INSERT`) follows in a later release, which changes the distiller version again.
 
 ## Settings
 

@@ -2,7 +2,7 @@
 
 All notable changes to PR This are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.3.0] - 2026-12-05
 
 ### Added
 
@@ -11,8 +11,6 @@ All notable changes to PR This are listed here. The format follows [Keep a Chang
 ### Changed
 
 - LogicDistillery is pinned at v0.1.11 (distiller 1.8.0), so files are described again once.
-
-## [Unreleased]
 
 ### Fixed
 
