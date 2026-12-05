@@ -2,7 +2,7 @@
 
 All notable changes to PR This are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.5.1] - 2026-12-05
 
 ### Changed
 
@@ -12,7 +12,7 @@ All notable changes to PR This are listed here. The format follows [Keep a Chang
 ### Fixed
 
 - Asking about a whole change now gives the AI the formulas and calculations of the change's Excel workbooks, as file explanations and the overview already did, so an answer about a workbook no longer sees only "binary file".
-- Source files that `.gitattributes` marks binary (`-diff` or `binary`) but that are plain text, in a language LogicDistillery reads (SQL, C#, Java and the others), are diffed, described and measured again, and the AI sees their changes instead of "binary file". Other files marked binary stay binary.
+- Source files that `.gitattributes` marks binary (`-diff` or `binary`) but that are plain text, in a language LogicDistillery reads (SQL, C#, Java and the others), are now diffed, described and measured, and the AI sees their changes instead of "binary file". Other files marked binary stay binary.
 
 ## [1.5.0] - 2026-12-05
 
