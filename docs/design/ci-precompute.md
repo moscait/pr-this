@@ -10,7 +10,7 @@ module hashes recorded, downloads cached).
 | --- | --- | --- |
 | Design (this page) | Draft | |
 | 1. Headless runner (`src/cli/`) for exact results | Not started | Reuses `core`, `logic`, `metrics`, `shared` |
-| 2. Signed bundles, stored as git notes | Not started | ed25519 key held by CI; public key in the project's settings |
+| 2. Signed bundles, stored as git notes | Not started | ed25519 key held by CI; public keys in the project's settings |
 | 3. The extension uses a bundle when one verifies | Not started | Falls back to computing locally, as today |
 | 4. Forgejo/Gitea workflow, then GitHub | Not started | One Actions-style workflow; see [Hosts](#hosts) |
 | 5. Scheduled mode for a self-hosted box (mirrors) | Not started | No CI needed; see [Without CI](#without-ci-a-scheduled-runner) |
@@ -33,7 +33,7 @@ Forgejo or Gitea on one small machine, possibly mirroring GitHub, with no paid C
 In a shared project, results are written by the CI/CD process, not by users. The design makes that checkable:
 
 - CI signs each bundle with a key only CI holds. The project puts the matching public key in its settings
-  (`prThis.ci.publicKey`, in the repository's `.vscode/settings.json` or workspace settings).
+  (`prThis.ci.publicKeys`, in the repository's `.vscode/settings.json` or workspace settings).
 - The extension uses a bundle only if its signature verifies against that key. A bundle written by anyone else,
   including a teammate with push access, is ignored.
 - Because the signature proves the source, the storage needs no special protection. See [Where bundles live](#where-bundles-live).
@@ -96,11 +96,36 @@ or API token, and the extension fetches it with the git access it already has
 - **Alternative:** the CI system's artifacts. Each host needs its own API and a token to read, so this is not planned
   first. The signature check would be the same.
 
+## Configuration
+
+The runner's settings (languages, retention, callers) come from three layers. A later layer wins:
+
+1. **Defaults** built into the runner.
+2. **The repository's file**, `.pr-this-ci.json`, read from the repository's **default branch**, never from the commit
+   being processed. Otherwise a pull request could change its own analysis, for example a `callers.exclude` that hides
+   the callers of the rule it changes. The bundle would still verify, because a signature proves where a result came
+   from, not that its settings were fair.
+3. **The runner's own config**, per repository, on the machine that runs it (for example
+   `/etc/pr-this-ci/<repository>.json`, or the CI job's inputs). It wins over the repository's file, and it can also
+   set **limits** the repository's file can't exceed, such as a maximum `keep.days` or `callers.maxFiles`.
+
+Why the runner gets the last word:
+
+- **A mirror of someone else's project** has no `.pr-this-ci.json`, and none can be added: the upstream isn't yours
+  and the mirror is read-only. The runner's config is the only place to configure it.
+- **The machine belongs to whoever runs it.** A repository's file is written by whoever commits to it, and it shouldn't
+  be able to ask a small shared box to keep everything forever or search 200,000 files.
+
+In ordinary CI there is usually no runner config, so the repository's file (from the default branch) and the defaults
+are all there is. The bundle records the settings it was made with.
+
+**Languages:** `languages` lists the LogicDistillery languages to distill. The default is the languages the repository
+contains, so a runner never downloads a module (PostgreSQL's is about 17 MB) for files a project doesn't have.
+
 ## Retention and reruns
 
 Bundles are a cache: dropping one loses nothing, because the extension computes locally when a bundle is missing.
-How long to keep them is the project's choice, set in a config file the runner reads (`.pr-this-ci.json` in the
-repository, or flags):
+How long to keep them is the project's choice, set in the runner's [configuration](#configuration):
 
 - `keep.days` (for example 90): commits older than this lose their bundle.
 - `keep.perBranch`: always keep the newest N commits of each listed branch, however old.
@@ -119,7 +144,7 @@ Commits that already have a bundle for the current versions are skipped, so a ba
 
 ## In the extension
 
-- New settings: `prThis.ci.publicKey` (turns the feature on), `prThis.ci.results` (where notes are, default
+- New settings: `prThis.ci.publicKeys` (turns the feature on; a list, see [Keys](#keys)), `prThis.ci.results` (where notes are, default
   `origin`) and `prThis.ci.fetch` (`auto` or `off`).
 - When a change opens, the extension fetches the notes ref if it is older than a few minutes, looks for the commit's
   bundle, and verifies it. If it verifies and the versions match, its results are shown at once. If not, the extension
@@ -183,7 +208,7 @@ The first target is a self-hosted **Forgejo or Gitea**, because that is what a s
   workflow. The signing job runs from the base repository's workflow (for example on `workflow_run`): it checks out
   the fork's commit and runs the runner, which only reads git objects and never runs the repository's code, then signs.
   A project can also skip forks.
-- The signing key is a CI secret. Rotating it means updating the secret and the `prThis.ci.publicKey` setting.
+- The signing key is a CI secret. See [Keys](#keys) for rotation.
 
 ## Without CI: a scheduled runner
 
@@ -197,6 +222,20 @@ project):
   before it starts.
 - With a mirror, reviewers keep cloning from GitHub (or the mirror) and set `prThis.ci.results` to the results
   repository. Commit SHAs are the same in both, so the notes apply.
+- **Commits only, at first.** Per-PR bundles (merge base to head) need to know which pull requests exist, which takes
+  the host's API. CI learns that from its trigger; the scheduled runner only sees commits. PR bundles in scheduled mode
+  come later, through the Forgejo or Gitea API when a token is configured. Reviewers of a PR still get every commit's
+  bundle meanwhile.
+- **The signing key** is a file on the machine, readable only by the user the runner runs as (mode `0600`), named in
+  the runner's config. See [Keys](#keys).
+
+## Keys
+
+- `prThis.ci.publicKeys` is a **list**. The extension accepts a bundle signed by any key in it.
+- **Rotation without a gap:** add the new public key to the list, switch the runner to the new private key, and
+  remove the old public key once retention has dropped the bundles it signed (or after a backfill). Bundles stay
+  usable throughout.
+- In CI the private key is a secret; on a self-hosted runner it is a `0600` file. It is never in a repository.
 
 ## Releases
 
@@ -220,3 +259,16 @@ project):
 4. **Forgejo or Gitea first**, self-hosted and possibly mirroring GitHub, with a scheduled mode that needs no CI. The
    project stays free and open source, sized for teams with modest resources. See [Hosts](#hosts) and
    [Without CI](#without-ci-a-scheduled-runner).
+5. **Configuration is layered:** defaults, then the repository's `.pr-this-ci.json` from its default branch, then the
+   runner's own per-repository config, which wins and can set limits. See [Configuration](#configuration).
+6. **Languages** are configurable and default to those the repository contains.
+7. **Scheduled mode is commits-only at first**; PR bundles there need the host's API and come later.
+8. **Keys:** the extension trusts a list of public keys, so rotation never invalidates existing bundles. A self-hosted
+   runner's private key is a `0600` file. See [Keys](#keys).
+
+## To check while building
+
+- Whether one Actions-style workflow runs unchanged on Forgejo, Gitea and GitHub.
+- Whether Forgejo and Gitea support a trigger like GitHub's `workflow_run` for pull requests from forks. If not, the
+  workflow skips forks there.
+- Bundle and notes sizes for large changes, and a run's memory and CPU (step 1).
