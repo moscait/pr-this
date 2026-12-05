@@ -9,7 +9,7 @@ import { fileLanguage, isSqlScript, isWorkbook, SQL_DIALECTS } from '../shared/l
 import { LOGIC_FILES, LOGIC_LANGUAGE_LABELS, LogicModuleError, logicLanguageOf } from './modules';
 import type { LdCells, LdChangedRules, LdSpan } from './protocol';
 import { NotTextError, type RuleIrSource } from './ruleIr';
-import { CALLER_LANGUAGES, findCallers, hasCallerWork } from './callers';
+import { findCallers, hasCallerWork, needsCallerPass } from './callers';
 import { settleSessionDialects } from './dialect';
 
 export { RuleIrCache, RuleIrSource } from './ruleIr';
@@ -152,7 +152,7 @@ export class SessionLogic {
       for (const f of candidates) if (!files.includes(f)) release(f);
       // With callers, a Java, C# or SQL file is settled only once its callers are found, so an explanation that waits
       // for facts gets them too (still bounded by `settled`'s timeout).
-      const later = opts.callers ? new Set(files.filter((f) => CALLER_LANGUAGES.has(fileLanguage(f)!))) : new Set<DiffFile>();
+      const later = opts.callers ? new Set(files.filter((f) => needsCallerPass(f, opts.enabled))) : new Set<DiffFile>();
       await this.distillFiles(session, files, opts, (f) => !later.has(f) && release(f));
       if (opts.callers && !opts.signal?.aborted && hasCallerWork(files, opts.enabled)) {
         await findCallers(session, this.source, { enabled: opts.enabled, exclude: opts.callers.exclude, maxFiles: opts.callers.maxFiles, onChange: opts.onChange, signal: opts.signal }).catch(() => undefined);

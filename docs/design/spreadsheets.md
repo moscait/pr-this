@@ -12,7 +12,7 @@ to Excel workbooks.
 | `xlsx` module, with all five asks | LogicDistillery | Released (v0.1.6) | LogicDistillery #26; released in v0.1.6 (distiller 1.7.0) |
 | Workbooks in logic changes, the AI prompts and the suggestion banner | PR This | Released (1.2.0) | Step 1 below; see [As built](#as-built-dec-4-2026) |
 | Calculations: each output formula read with everything it uses (v0.1.12) | Both | Released (1.5.0) | See [Calculations](#calculations-v0112) |
-| Code that reads or writes a cell, linked to its formula | PR This | Not started | Step 2 below |
+| Code that reads or writes a cell, linked to its formula | PR This | Done (unreleased) | Step 2 below; see [As built (step 2)](#as-built-step-2) |
 
 ## Calculations (v0.1.12)
 
@@ -165,6 +165,16 @@ section will follow when step 1 ships.
 - Prompts: a described workbook's facts replace its diff in the file and Ask prompts; the overview gets every described
   workbook's facts in one untrusted block, sharing a quarter of the budget.
 - Metrics are not shown for workbooks yet.
+
+## As built (step 2)
+
+- **Worker & client (`src/logic/protocol.ts`, `worker.ts`, `client.ts`):** added the `calls` query op (with LogicDistillery v0.1.14's `file_path` scoping) alongside `callers`.
+- **Bidirectional linker (`src/logic/sheetLinks.ts`, called from `findCallers`):**
+  - **Workbook formula -> code:** for each changed non-reformatted workbook formula (excluding folded `calculation` summaries, which LogicDistillery does not target directly), searches enabled spreadsheet-capable code languages (`python`, `java`, `csharp`, `typescript`, `javascript`) with `git grep -F` for the workbook's basename, distills the workbook and candidate code files through `RuleIrSource`, resolves `SheetRef` edges with `callers`, and attaches `access` (`read` / `write`) and `target` (workbook filename) onto `rule.callers`.
+  - **Code rule -> workbook formula:** for each changed code rule in those languages when `xlsx` is enabled, walks its already-cached RuleIR statements for `sheet_ref` nodes; when any are present, matches repository workbooks (respecting `prThis.excludeFromAI` and secret-path guards, 20 MB limit), resolves cell references via `calls`, and records `CellFormulaLink` entries (`workbook`, `formula`, `cell`, `access`, `line`, lifted `summary`) on `rule.sheetRefs`.
+- **UI, prompts, grounding, and CI bundles:**
+  - `Logic.tsx` labels workbook formula callers as *Cells read/written by* with `reads`/`writes` annotations, and renders a *Workbook cells* row on code rule cards linking each accessed cell to its formula, lifted expression, workbook, and clickable code line.
+  - `prompts.ts` includes both directions in `logicFacts`, `grounding.ts` indexes linked formulas and cells so AI references to them are confirmed and counted as exact logic facts, and `src/ci/load.ts` validates the new fields inside signed CI bundles.
 
 ## Asks of LogicDistillery
 

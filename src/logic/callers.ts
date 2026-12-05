@@ -8,10 +8,11 @@ import { BlobTooLargeError, blobsAt, readBlob, workingSide } from '../core/sides
 import type { ChangedRule, ChangeSession, DiffFile, LogicLanguage, RuleCaller } from '../shared/types';
 
 export { callName } from '../shared/logic';
-import { callName, isSqlScript, logicLanguageOf, SQL_DIALECTS } from '../shared/logic';
+import { callName, fileLanguage, isSqlScript, logicLanguageOf, SQL_DIALECTS } from '../shared/logic';
 import { blobDialect } from './dialect';
 import type { LdCallEdge, LdCallersOf } from './protocol';
 import type { RuleIrSource } from './ruleIr';
+import { findSheetLinks, hasSheetLinkWork } from './sheetLinks';
 
 /** Languages whose calls LogicDistillery resolves across files today. */
 export const CALLER_LANGUAGES: ReadonlySet<LogicLanguage> = new Set(['java', 'csharp', 'typescript', 'tsql', 'postgresql', 'mysql']);
@@ -135,22 +136,34 @@ function jobsFor(files: DiffFile[], enabled: ReadonlySet<LogicLanguage>): Job[] 
   return jobs;
 }
 
-/** Whether `files` have rules whose callers this pass would look for. */
+/** Whether a file participates in the callers / workbook cell-link pass for `enabled` languages. */
+export function needsCallerPass(f: DiffFile, enabled: ReadonlySet<LogicLanguage>): boolean {
+  if (f.logicSource === 'ci') return false;
+  const lang = f.logic?.language ?? fileLanguage(f);
+  if (!lang || !enabled.has(lang)) return false;
+  return CALLER_LANGUAGES.has(lang) || hasSheetLinkWork(f, enabled, lang);
+}
+
+/** Whether `files` have rules whose callers or workbook cell links this pass would look for. */
 export function hasCallerWork(files: DiffFile[], enabled: ReadonlySet<LogicLanguage>): boolean {
-  return files.some((f) => f.logicSource !== 'ci' && f.logic && CALLER_LANGUAGES.has(f.logic.language) && enabled.has(f.logic.language));
+  return files.some((f) => f.logic && needsCallerPass(f, enabled));
 }
 
 /**
  * Finds the callers of each added, modified and removed rule in the session's files whose logic facts are ready, and
- * sets `rule.callers`. Failures leave a rule without callers rather than stopping the pass.
+ * sets `rule.callers`. Also links Excel workbook formulas with code rules that read or write their cells. Failures
+ * leave a rule without callers rather than stopping the pass.
  */
 export async function findCallers(session: ChangeSession, source: RuleIrSource, opts: CallersOptions): Promise<void> {
+  const max = opts.maxFiles ?? MAX_CANDIDATE_FILES;
   const jobs = jobsFor(session.files, opts.enabled);
-  if (!jobs.length) return;
+  if (!jobs.length) {
+    await findSheetLinks(session, source, { ...opts, maxFiles: max });
+    return;
+  }
   const root = session.repoRoot;
   const excluded = opts.exclude.map(globToRegExp);
   const allowed = (p: string) => !isSecretPath(p) && !excluded.some((r) => r.test(p));
-  const max = opts.maxFiles ?? MAX_CANDIDATE_FILES;
   // A searched script that shows no dialect is read in the one most of the change's scripts were read in.
   const sqlCounts = SQL_DIALECTS.map((d) => session.files.filter((f) => isSqlScript(f.path) && f.logicLanguage === d).length);
   const sqlDefault = SQL_DIALECTS[sqlCounts.indexOf(Math.max(...sqlCounts))];
@@ -269,6 +282,9 @@ export async function findCallers(session: ChangeSession, source: RuleIrSource, 
     }
   }
   for (const f of done) opts.onChange(f);
+  if (!opts.signal?.aborted) {
+    await findSheetLinks(session, source, { ...opts, maxFiles: max });
+  }
 }
 
 /** RuleIR of `paths` at `rev` (or in the working tree), from the shared cache; unreadable or too large files are skipped. */

@@ -114,12 +114,13 @@ const fileName = (p: string) => p.slice(p.lastIndexOf('/') + 1);
  * Who calls a changed rule, as LogicDistillery resolved it in the files that mention its name. Never says "no callers":
  * a call it couldn't resolve is missing, so an empty list says where it looked.
  */
-function CallersRow({ rule, fromCi, ci }: { rule: ChangedRule; fromCi: boolean; ci?: CiOrigin }) {
+function CallersRow({ file, rule, fromCi, ci }: { file: DiffFile; rule: ChangedRule; fromCi: boolean; ci?: CiOrigin }) {
   const c = rule.callers;
   if (!c) return null;
+  const book = isWorkbook(file.path);
   return (
     <>
-      <ResolvedCallers rule={rule} fromCi={fromCi} ci={ci} />
+      <ResolvedCallers rule={rule} book={book} fromCi={fromCi} ci={ci} />
       {!!c.unresolved?.length && (
         <CallerList
           label={c.side === 'before' ? 'May also have been called by' : 'May also be called by'}
@@ -142,23 +143,27 @@ function CallerList({ label, callers, side, title, muted }: { label: string; cal
       <span className="muted">
         {label} {callers.length}:
       </span>{' '}
-      {shown.map((x, i) => (
-        <span key={`${x.path}:${x.line}:${x.name}`}>
-          {i > 0 && <span className="muted"> · </span>}
-          <button
-            className="link mono"
-            title={`${x.path}:${x.line}${x.via ? ` (through ${x.via}, which has other implementations)` : ''}${x.reason ? ` (${x.reason})` : ''}`}
-            onClick={() => send({ type: 'openFile', path: x.path, line: x.line, side: side === 'before' ? 'old' : 'new' })}
-          >
-            {x.name}
-          </button>
-          <span className="muted">
-            {' '}
-            ({fileName(x.path)}:{x.line}
-            {x.via ? `, via ${x.via}` : ''})
+      {shown.map((x, i) => {
+        const access = x.access ? (x.access === 'write' ? 'writes' : 'reads') : '';
+        const detail = [access, x.via ? `via ${x.via}` : ''].filter(Boolean).join(', ');
+        return (
+          <span key={`${x.path}:${x.line}:${x.name}:${access}`}>
+            {i > 0 && <span className="muted"> · </span>}
+            <button
+              className="link mono"
+              title={`${x.path}:${x.line}${access ? ` (${access} cell)` : ''}${x.via ? ` (through ${x.via}, which has other implementations)` : ''}${x.reason ? ` (${x.reason})` : ''}`}
+              onClick={() => send({ type: 'openFile', path: x.path, line: x.line, side: side === 'before' ? 'old' : 'new' })}
+            >
+              {x.name}
+            </button>
+            <span className="muted">
+              {' '}
+              ({fileName(x.path)}:{x.line}
+              {detail ? `, ${detail}` : ''})
+            </span>
           </span>
-        </span>
-      ))}
+        );
+      })}
       {callers.length > CALLERS_SHOWN && (
         <button className="link rule-callers-more" onClick={() => setAll(!all)}>
           {all ? ' show fewer' : ` and ${callers.length - CALLERS_SHOWN} more`}
@@ -168,10 +173,10 @@ function CallerList({ label, callers, side, title, muted }: { label: string; cal
   );
 }
 
-function ResolvedCallers({ rule, fromCi, ci }: { rule: ChangedRule; fromCi: boolean; ci?: CiOrigin }) {
+function ResolvedCallers({ rule, book, fromCi, ci }: { rule: ChangedRule; book: boolean; fromCi: boolean; ci?: CiOrigin }) {
   const c = rule.callers;
   if (!c) return null;
-  const word = callName(rule.name) ?? rule.name;
+  const word = c.target ?? callName(rule.name) ?? rule.name;
   const related = c.related ? ` and ${c.related} that ${c.related === 1 ? 'declares a supertype' : 'declare supertypes'}` : '';
   const where = fromCi
     ? c.searched < c.mentioned
@@ -182,15 +187,65 @@ function ResolvedCallers({ rule, fromCi, ci }: { rule: ChangedRule; fromCi: bool
     : (c.searched < c.mentioned
         ? `searched ${c.searched} of ${c.mentioned} files that mention ${word}`
         : `in ${c.searched} ${c.searched === 1 ? 'file' : 'files'} that mention ${word}`) + related;
-  const label = c.side === 'before' ? 'Called before this change by' : 'Called by';
+  const label = book
+    ? c.side === 'before'
+      ? 'Cells read/written before this change by'
+      : 'Cells read/written by'
+    : c.side === 'before'
+      ? 'Called before this change by'
+      : 'Called by';
   if (!c.callers.length) {
     return (
       <div className="rule-callers muted small" title={fromCi ? 'Computed in CI by LogicDistillery. Calls it couldn\'t resolve are listed separately when there are any.' : "Found by LogicDistillery. Calls it couldn't resolve are listed separately when there are any."}>
-        No callers found ({where}).
+        {book ? 'No code references found' : 'No callers found'} ({where}).
       </div>
     );
   }
   return <CallerList label={label} callers={c.callers} side={c.side} title={`Found by LogicDistillery: ${where}.`} />;
+}
+
+/** Workbook formulas reached by a code rule that reads or writes their cells (Excel step 2). */
+function SheetRefsRow({ file, rule, fromCi }: { file: DiffFile; rule: ChangedRule; fromCi: boolean }) {
+  const [all, setAll] = useState(false);
+  const refs = rule.sheetRefs;
+  if (!refs?.length) return null;
+  const shown = all ? refs : refs.slice(0, CALLERS_SHOWN);
+  const side = rule.change === 'removed' ? 'old' : 'new';
+  const targetPath = side === 'old' ? (file.oldPath ?? file.path) : file.path;
+  const title = fromCi
+    ? 'Excel workbook cells this rule reads or writes, linked to their formulas in CI by LogicDistillery.'
+    : 'Excel workbook cells this rule reads or writes, linked to their formulas by LogicDistillery.';
+  return (
+    <div className="rule-callers small" title={title}>
+      <span className="muted">Workbook cells {refs.length}:</span>{' '}
+      {shown.map((x, i) => (
+        <span key={`${x.workbook}:${x.formula}:${x.cell}:${x.line}:${x.access}`}>
+          {i > 0 && <span className="muted"> · </span>}
+          <span className="muted">{x.access === 'write' ? 'writes' : 'reads'} </span>
+          <span className="mono">{x.cell}</span>
+          <span className="muted"> → </span>
+          <span className="mono" title={x.summary ? `${x.formula} = ${x.summary} (${x.workbook})` : `${x.formula} (${x.workbook})`}>
+            {x.formula}
+          </span>
+          {x.summary && <span className="muted mono"> = {x.summary}</span>}
+          <span className="muted"> ({fileName(x.workbook)}, </span>
+          <button
+            className="link mono"
+            title={`Open ${targetPath}:${x.line}`}
+            onClick={() => send({ type: 'openFile', path: targetPath, line: x.line, side })}
+          >
+            L{x.line}
+          </button>
+          <span className="muted">)</span>
+        </span>
+      ))}
+      {refs.length > CALLERS_SHOWN && (
+        <button className="link rule-callers-more" onClick={() => setAll(!all)}>
+          {all ? ' show fewer' : ` and ${refs.length - CALLERS_SHOWN} more`}
+        </button>
+      )}
+    </div>
+  );
 }
 
 function RuleRow({ file, rule, ci }: { file: DiffFile; rule: ChangedRule; ci?: CiOrigin }) {
@@ -252,7 +307,8 @@ function RuleRow({ file, rule, ci }: { file: DiffFile; rule: ChangedRule; ci?: C
           </button>
         )}
       </div>
-      <CallersRow rule={rule} fromCi={file.logicSource === 'ci'} ci={ci} />
+      <CallersRow file={file} rule={rule} fromCi={file.logicSource === 'ci'} ci={ci} />
+      <SheetRefsRow file={file} rule={rule} fromCi={file.logicSource === 'ci'} />
       {open && (
         <div className={`pseudo-grid ${sides.length > 1 ? 'two-col' : 'one-col'}`}>
           {sides.map((x) => (

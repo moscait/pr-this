@@ -95,7 +95,19 @@ export function buildFactIndex(session: Pick<ChangeSession, 'files'>): FactIndex
         }
       }
       for (const c of [...(r.callers?.callers ?? []), ...(r.callers?.unresolved ?? [])]) {
-        addName(c.name, `Caller of ${r.name}, ${c.path}:${c.line}, ${from}`);
+        const how = c.access ? `${c.access === 'write' ? 'Writes' : 'Reads'} ${r.name}` : `Caller of ${r.name}`;
+        addName(c.name, `${how}, ${c.path}:${c.line}, ${from}`);
+      }
+      for (const sr of r.sheetRefs ?? []) {
+        const how = sr.access === 'write' ? 'written' : 'read';
+        const expr = sr.summary ? ` (= ${sr.summary})` : '';
+        const srText = `Formula ${sr.formula} in ${sr.workbook}, ${sr.cell}${expr}, ${how} by ${r.name} (${f.path}:${sr.line}), ${from}`;
+        addName(sr.formula, srText);
+        const cell = parseCell(sr.cell);
+        if (cell?.sheet) {
+          ix.sheets.add(cell.sheet);
+          ix.cells.push({ sheet: cell.sheet, range: cell.range, text: srText });
+        }
       }
     }
     for (const x of l.fields) {
@@ -340,7 +352,10 @@ export function measureChange(input: WholeChangeInput): WholeChangeShare {
         logicChars += chars(r.name) + chars(r.change) + chars(r.beforeCells) + chars(r.afterCells);
         logicChars += chars(r.beforePseudocode) + chars(r.afterPseudocode);
         for (const c of [...(r.callers?.callers ?? []), ...(r.callers?.unresolved ?? [])]) {
-          logicChars += chars(c.name) + chars(c.path) + chars(c.via) + chars(c.reason);
+          logicChars += chars(c.name) + chars(c.path) + chars(c.via) + chars(c.reason) + chars(c.access);
+        }
+        for (const sr of r.sheetRefs ?? []) {
+          logicChars += chars(sr.workbook) + chars(sr.formula) + chars(sr.cell) + chars(sr.access) + chars(sr.summary);
         }
       }
       for (const fld of f.logic.fields) {

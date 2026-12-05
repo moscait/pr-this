@@ -72,6 +72,9 @@ class FakeDistiller implements LogicDistiller {
   async callers(): Promise<LdCallersOf[]> {
     return [];
   }
+  async calls() {
+    return [];
+  }
   async commitChanges(): Promise<LdCommitLogic> {
     throw new Error('not used');
   }

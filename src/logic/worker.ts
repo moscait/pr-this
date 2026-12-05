@@ -78,6 +78,11 @@ async function handle(req: WorkerRequest): Promise<unknown> {
       const documents = req.documents.map((x) => relocate(JSON.parse(x.ir), x.path));
       return unwrap(d.query({ op: 'callers', documents, names: req.names })).result;
     }
+    case 'calls': {
+      const d = await distiller(req.language);
+      const documents = req.documents.map((x) => relocate(JSON.parse(x.ir), x.path));
+      return unwrap(d.query({ op: 'calls', documents, name: req.name, ...(req.filePath ? { file_path: req.filePath } : {}) })).result;
+    }
     case 'commitChanges': {
       const d = await distiller(req.language);
       const files = req.files.map((f) => ({

@@ -180,9 +180,27 @@ export interface ChangedRule {
   afterPseudocode?: string;
   /** Who calls the rule, when callers were looked for (see `docs/design/callers.md`). */
   callers?: RuleCallers;
+  /** Workbook formulas reached by a code rule that reads or writes their cells (see `docs/design/spreadsheets.md`, step 2). */
+  sheetRefs?: CellFormulaLink[];
   /** Workbooks: the cells the formula or validation covers, e.g. `Invoice!B8` or `Lines!D2:D201`. */
   beforeCells?: string;
   afterCells?: string;
+}
+
+/** A workbook formula reached by a code rule that reads or writes its cell (Excel step 2). */
+export interface CellFormulaLink {
+  /** Workbook path in the repository, e.g. `models/pricing.xlsx`. */
+  workbook: string;
+  /** Qualified formula name in the workbook, e.g. `Invoice.NetTotal`. */
+  formula: string;
+  /** Cell or range in `Sheet!Ref` form, e.g. `Invoice!B8`. */
+  cell: string;
+  /** Whether the code reads or writes the cell. */
+  access: 'read' | 'write';
+  /** 1-based line in the code rule where the cell is accessed. */
+  line: number;
+  /** Deterministic lifted formula expression from LogicDistillery, e.g. `Subtotal - Discount`. */
+  summary?: string;
 }
 
 /** One call to a changed rule, found by LogicDistillery's call resolution. */
@@ -196,6 +214,8 @@ export interface RuleCaller {
   via?: string;
   /** For a call that may reach the rule: why its target couldn't be determined. */
   reason?: string;
+  /** For a code caller of a workbook formula: whether the code reads or writes the cell. */
+  access?: 'read' | 'write';
 }
 
 /**
@@ -213,6 +233,8 @@ export interface RuleCallers {
   mentioned: number;
   /** Files also searched because they declare a supertype of a type in the search (they needn't mention the name). */
   related?: number;
+  /** Word searched in candidate files when it differs from `callName(rule.name)` (e.g. a workbook's filename). */
+  target?: string;
 }
 
 /** Changed line ranges, in diff-hunk terms. */
