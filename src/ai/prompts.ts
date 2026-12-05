@@ -500,6 +500,7 @@ export function askMessages(
   if (overview) {
     parts.push(untrusted('summary', `Summary of the change: ${overview.headline}\n${overview.summary}`));
   }
+  let logicNote = '';
   if (file) {
     const askDiags = usableDiagnostics(file);
     if (askDiags.length > 0) {
@@ -507,15 +508,23 @@ export function askMessages(
       parts.push(untrusted('diagnostics', `Static code analysis diagnostics on modified lines:\n${diagLines.join('\n')}`));
     }
     const { facts, diffChars } = filePromptBudget(file, maxChars);
-    if (facts) parts.push(untrusted('logic', facts));
+    if (facts) {
+      parts.push(untrusted('logic', facts));
+      logicNote = `\n${LOGIC_INSTRUCTION}`;
+    }
     parts.push(untrusted('diff', `The reviewer is currently looking at ${file.path}:\n\n${describedWorkbook(file) ? WORKBOOK_DIFF : renderFileDiff(file, diffChars)}`));
   } else {
+    const books = workbookFacts(s, Math.floor(maxChars * LOGIC_SHARE));
+    if (books) {
+      parts.push(untrusted('logic', books));
+      logicNote = `\n${WORKBOOK_INSTRUCTION}`;
+    }
     parts.push(untrusted('diff', `Diff:\n${buildDiffDigest(s.files.filter((f) => !f.excluded), Math.floor(maxChars * 0.6))}`));
   }
   return [
     {
       role: 'system',
-      content: `${SYSTEM_BASE}\nWrite all human-readable text in ${language}.\nAnswer the reviewer's questions concisely in markdown, ground answers in the diff, and say so when something is not visible in the diff.${file && filePromptBudget(file, maxChars).facts ? `\n${LOGIC_INSTRUCTION}` : ''}\n\n${parts.join('\n\n')}`,
+      content: `${SYSTEM_BASE}\nWrite all human-readable text in ${language}.\nAnswer the reviewer's questions concisely in markdown, ground answers in the diff, and say so when something is not visible in the diff.${logicNote}\n\n${parts.join('\n\n')}`,
     },
     ...history.slice(-10),
     { role: 'user', content: question },

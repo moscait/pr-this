@@ -2,6 +2,12 @@
 
 All notable changes to PR This are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- Asking about a whole change now gives the AI the formulas and calculations of the change's Excel workbooks, as file explanations and the overview already did, so an answer about a workbook no longer sees only "binary file".
+
 ## [1.5.0] - 2026-12-05
 
 ### Added

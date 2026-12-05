@@ -4,7 +4,7 @@ import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { describedWorkbook, fileMessages, logicFacts, overviewMessages } from '../ai/prompts';
+import { askMessages, describedWorkbook, fileMessages, logicFacts, overviewMessages } from '../ai/prompts';
 import { commitSession } from '../core/git';
 import { WorkerDistiller } from '../logic/client';
 import { buildCommitSummary } from '../logic/history';
@@ -82,6 +82,12 @@ test('workbooks: a changed formula is described with its cells, and given to the
   assert.match(overview[0].content, /Excel workbooks in the change/);
   assert.match(overview[1].content, /Invoice\.NetTotal/);
   assert.doesNotMatch(overview[1].content, /Widget|Gadget/, 'row data never reaches the prompt');
+
+  // Whole-change Ask also receives workbook formulas/calculations as LogicDistillery facts.
+  const ask = askMessages(s, undefined, undefined, [], 'What changed in pricing.xlsx?', 20000, 'English');
+  assert.match(ask[0].content, /Excel workbooks in the change/);
+  assert.match(ask[0].content, /Invoice\.NetTotal/);
+  assert.doesNotMatch(ask[0].content, /Widget|Gadget/, 'row data never reaches whole-change Ask');
 });
 
 test('workbooks: a data-only edit, a new constant value, and a filled-down formula', async () => {
