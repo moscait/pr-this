@@ -204,12 +204,15 @@ Both shipped in LogicDistillery v0.1.10 and are used from PR This's v0.1.10 pin:
   function calls through the module and its imports. A structural type such as `x: { lateFee(n: number): number }` is
   correctly not a caller of `Fees.lateFee`. Files searched: `*.ts`, `*.tsx`, `*.mts`, `*.cts`; declaration files hold no
   code and are skipped.
-- **No possible callers for a TypeScript function outside a class.** Its calls bind through imports, which
-  LogicDistillery resolves. A call it can't resolve is to a local function or parameter of the same name, or a method on
-  an object, so it can't reach the rule; on this repository such lists were all noise (`git(...)` closures in tests,
-  `p.resolve()` on promises). Methods keep **May also be called by**, since a receiver of unknown type may be the class.
-- **Known gap:** a local function that shadows an imported one (`const run = () => 3; return run();`) is resolved to the
-  import, so it shows as a caller. Reported to LogicDistillery.
+- **Possible callers of a TypeScript function outside a class: only through path aliases.** Its calls bind through
+  imports, which LogicDistillery resolves, namespace imports and re-exports included. A call it can't resolve is to a
+  local function or parameter of the same name, or a method on an object, so it can't reach the rule; on this repository
+  such lists were all noise (`git(...)` closures in tests, `p.resolve()` on promises). The exception is an import through
+  a path alias (`@/util/helper`): LogicDistillery doesn't read tsconfig `paths`, so the call is unresolved with a reason
+  saying "is a path alias", and it is kept under **May also be called by**. Methods keep the whole list, since a
+  receiver of unknown type may be the class.
+- **Known gap until v0.1.14:** a local function or parameter that shadows an imported one (`const run = () => 3;
+  return run();`) is resolved to the import, so it shows as a caller. Fixed in LogicDistillery PR #50.
 - **Checked** on this repository's own commits (for example 524deff, 20+ new functions across `src/ci` and `src/cli`):
   every listed caller was right.
 

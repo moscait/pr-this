@@ -252,7 +252,8 @@ export async function findCallers(session: ChangeSession, source: RuleIrSource, 
         const inOwn = (e: LdCallEdge) => own.has(e.caller.file_path);
         const rulePath = side === 'before' ? (j.file.oldPath ?? j.file.path) : j.file.path;
         const callers = answer ? toCallers(answer.callers.filter((e) => inOwn(e) && reaches(e, rulePath)), j.rule.name, rulePath) : [];
-        const unresolved = answer && !bindsByImport(j) ? toCallers(answer.unresolved.filter(inOwn), j.rule.name, rulePath) : [];
+        const possible = (e: LdCallEdge) => inOwn(e) && (!bindsByImport(j) || viaPathAlias(e));
+        const unresolved = answer ? toCallers(answer.unresolved.filter(possible), j.rule.name, rulePath) : [];
         const related = paths.length - searched.length;
         j.rule.callers = {
           side,
@@ -311,10 +312,12 @@ async function loadDocs(
 
 /**
  * A TypeScript function outside a class is reached only through its module or an import, which LogicDistillery
- * resolves. A call it can't resolve is to a local function or parameter of that name, or a method on an object, so it
- * is never a possible caller.
+ * resolves, namespace imports and re-exports included. A call it can't resolve is to a local function or parameter of
+ * that name, or a method on an object, so it is never a possible caller, unless it was imported through a path alias
+ * (`@/util/helper`): LogicDistillery doesn't read tsconfig `paths`, so such a call may reach the rule.
  */
 const bindsByImport = (j: Job) => j.language === 'typescript' && !j.rule.name.includes('.');
+const viaPathAlias = (e: LdCallEdge) => /is a path alias/.test(e.resolution.reason ?? '');
 
 /**
  * Whether a resolved call reaches the rule in `rulePath`. A query by name returns the calls of every rule with that name

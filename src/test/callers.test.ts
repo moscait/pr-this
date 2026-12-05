@@ -366,3 +366,26 @@ test('callers (TypeScript): methods through declared types, functions through im
     fs.rmSync(r.dir, { recursive: true, force: true });
   }
 });
+
+test('callers (TypeScript): a function imported through a path alias is a possible caller; a local closure is not', async () => {
+  const r = repo();
+  try {
+    r.write('tsconfig.json', '{ "compilerOptions": { "baseUrl": ".", "paths": { "@/*": ["src/*"] } } }\n');
+    r.write('src/util/helper.ts', 'export function helper(): number {\n  return 1;\n}\n');
+    r.write('src/app.ts', "import { helper } from '@/util/helper';\nexport function start(): number {\n  return helper();\n}\n");
+    r.write('src/other.ts', 'export function loop(): number {\n  const helper = () => 2;\n  return helper();\n}\n');
+    r.commit('one');
+    r.write('src/util/helper.ts', 'export function helper(): number {\n  return 2;\n}\n');
+    const sha = r.commit('two');
+    const { rule } = await withCallers(await commitSession(r.dir, sha, []), ['typescript']);
+    const helper = rule('src/util/helper.ts', 'helper');
+    assert.deepEqual(callersOf(helper), []);
+    assert.deepEqual(
+      helper?.callers?.unresolved?.map((c) => c.name),
+      ['start'],
+      'through the alias; not the local closure in other.ts',
+    );
+  } finally {
+    fs.rmSync(r.dir, { recursive: true, force: true });
+  }
+});
