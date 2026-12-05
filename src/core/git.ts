@@ -4,6 +4,7 @@ import * as path from 'path';
 import type { ChangeSession, CommitInfo, DiffFile } from '../shared/types';
 import { globToRegExp, isSecretPath, markExcluded, parseDiff, redactFileSecrets, redactSecrets } from './diff';
 import { buildImageSide, isImagePath, MAX_PREVIEW_IMAGE_BYTES } from './image';
+import { isWorkbook, logicLanguageOf } from '../shared/logic';
 import { decodeTextBuffer, decodeUtf16Buffer, diffLinesToHunks, MAX_UTF16_BYTES, MAX_UTF16_FILES } from './utf16';
 
 export const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
@@ -177,7 +178,8 @@ async function readBlobRef(
 /**
  * Git marks UTF-16 text files (such as SSMS "Unicode" `.sql` scripts, which are UTF-16 LE with BOM)
  * as binary because of NUL bytes. Inspect non-image, non-excluded binary files and synthesize real
- * unified diff hunks in memory when UTF-16 text is detected.
+ * unified diff hunks in memory when UTF-16 text is detected, or UTF-8 text in a LogicDistillery language that
+ * .gitattributes marks binary.
  */
 async function populateUtf16Diffs(
   root: string,
@@ -220,14 +222,16 @@ async function populateUtf16Diffs(
         : before && before.encoding !== 'utf-8'
           ? before.encoding
           : undefined;
-    if (!enc) return;
+    // UTF-8 text that .gitattributes forces binary (`-diff`, `binary`): shown and read as text when it is in a
+    // language LogicDistillery reads, so it gets its diff, logic and metrics. Other forced-binary text stays binary.
+    if (!enc && !(logicLanguageOf(f.path) && !isWorkbook(f.path))) return;
 
     const { hunks, additions, deletions } = diffLinesToHunks(before?.text, after?.text);
     f.binary = false;
     f.hunks = hunks;
     f.additions = additions;
     f.deletions = deletions;
-    f.encoding = enc;
+    if (enc) f.encoding = enc;
   });
 }
 
