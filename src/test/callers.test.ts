@@ -351,7 +351,7 @@ test('callers (TypeScript): methods through declared types, functions through im
     r.write('src/other.ts', 'export function run(): number {\n  return 2;\n}\nexport function useOther(): number {\n  return run();\n}\n');
     r.write(
       'src/invoice.ts',
-      "import { Fees, run } from './fees';\nexport class Invoice {\n  private fees: Fees = new Fees();\n  close(days: number): number {\n    return this.fees.lateFee(days) + run();\n  }\n}\nexport function settle(f: Fees, d: number): number {\n  return f.lateFee(d);\n}\nexport function other(x: { lateFee(n: number): number }): number {\n  return x.lateFee(1);\n}",
+      "import { Fees, run } from './fees';\nexport class Invoice {\n  private fees: Fees = new Fees();\n  close(days: number): number {\n    return this.fees.lateFee(days) + run();\n  }\n}\nexport function settle(f: Fees, d: number): number {\n  return f.lateFee(d);\n}\nexport function other(x: { lateFee(n: number): number }): number {\n  return x.lateFee(1);\n}\nexport function local(): number {\n  const run = () => 3;\n  return run();\n}\nexport function param(run: () => number): number {\n  return run();\n}\n",
     );
     r.commit('one');
     r.write('src/fees.ts', 'export class Fees {\n  lateFee(days: number): number {\n    return days > 3 ? 10 : 0;\n  }\n}\nexport function run(): number {\n  return 4;\n}\n');
@@ -360,7 +360,7 @@ test('callers (TypeScript): methods through declared types, functions through im
     const late = rule('src/fees.ts', 'Fees.lateFee');
     assert.deepEqual(callersOf(late), ['Invoice.close@src/invoice.ts:4', 'settle@src/invoice.ts:8'], 'a structural type is not Fees');
     const run = rule('src/fees.ts', 'run');
-    assert.deepEqual(callersOf(run), ['Invoice.close@src/invoice.ts:4'], "not other.ts's own run");
+    assert.deepEqual(callersOf(run), ['Invoice.close@src/invoice.ts:4'], "not other.ts's own run, nor a local closure or a parameter of that name");
     assert.equal(run?.callers?.unresolved, undefined, 'a function outside a class has no possible callers');
   } finally {
     fs.rmSync(r.dir, { recursive: true, force: true });
