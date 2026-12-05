@@ -27,3 +27,6 @@ yarn-error.log*
 # Operating System files
 .DS_Store
 Thumbs.db
+
+# Local video demo workspace
+demo/

@@ -4,6 +4,8 @@
 src/**
 webview-ui/**
 dist-test/**
+demo/**
+scripts/**
 dist/cli.js
 dist-test-worker/**
 node_modules/**
