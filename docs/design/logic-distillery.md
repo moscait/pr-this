@@ -5,7 +5,7 @@ are now made here, alongside the code.
 
 ## Status
 
-Phase 1 shipped in PR This 0.8.0 ([PR #26](https://github.com/moscait/pr-this/pull/26)). Phases 2, 3 and 4 shipped in 1.0.0 (#28, #29, #33); 1.1.0 adds field changes, stable rule keys, the suggestion banner and supertypes in the callers search. Phase 5 is designed and comes after 1.0.0. This table is updated as each milestone merges.
+Phase 1 shipped in PR This 0.8.0 ([PR #26](https://github.com/moscait/pr-this/pull/26)). Phases 2, 3 and 4 shipped in 1.0.0 (#28, #29, #33); 1.1.0 adds field changes, stable rule keys, the suggestion banner and supertypes in the callers search. 1.2.0 adds phase 5 (logic across history), Excel workbooks and one callers query per change. This table is updated as each milestone merges.
 
 | Milestone | Phase | Status | PR / notes |
 | --- | --- | --- | --- |
@@ -24,11 +24,12 @@ Phase 1 shipped in PR This 0.8.0 ([PR #26](https://github.com/moscait/pr-this/pu
 | LogicDistillery v0.1.4: TypeScript accepts `.mts` and `.cts` | 3 (LogicDistillery) | Done | [LogicDistillery#23](https://github.com/moscait/LogicDistillery/pull/23), released in [v0.1.4](https://github.com/moscait/logic-distillery-releases/releases/tag/v0.1.4). Distiller still 1.5.0, so cached results stay valid. PR This pins it and drops its `.ts` workaround. |
 | LogicDistillery v0.1.6: `rule_key`, changed fields, `xlsx` module | 1.x (LogicDistillery) | Done | Released in [v0.1.6](https://github.com/moscait/logic-distillery-releases/releases/tag/v0.1.6). Distiller 1.7.0, RuleIR schema 1.7. Overloads matched by `rule_key`; Java and C# field declarations compared. PR This's side is #39. |
 | LogicDistillery v0.1.7: `commit_changes` and the `commit-logic/1` summary | 5 (LogicDistillery) | Done | Released in [v0.1.7](https://github.com/moscait/logic-distillery-releases/releases/tag/v0.1.7). Distiller still 1.7.0, so cached results stay valid. PR This pins it for code languages in 1.1.0, so the modules are downloaded once for 1.1.0 and phase 5; the `xlsx` module is for [spreadsheets.md](spreadsheets.md). |
-| Callers of changed rules (Java, C#, T-SQL) | 4 | Released (1.0.0) | [callers.md](callers.md). Candidates by `git grep` of the rule's name (at most 200 files), distilled through the shared RuleIR cache; one `callers` query per rule. Rule cards and the file and Ask prompts. |
+| Callers of changed rules (Java, C#, T-SQL) | 4 | Released (1.0.0) | [callers.md](callers.md). Candidates by `git grep` of the rule's name (at most 200 files), distilled through the shared RuleIR cache; one `callers` query per rule until 1.2.0, then one per change (v0.1.10). Rule cards and the file and Ask prompts. |
 | Field changes and stable rule keys; callers follow supertypes | 1.1 | Released (1.1.0) | Pins v0.1.7 (#41). Changed Java and C# fields in rule cards and prompts; overloads matched by `rule_key` (#39); supertype files added to the callers search ([callers.md](callers.md#supertypes), #40). |
 | Suggest turning languages on | 1.1 | Released (1.1.0) | [logic-suggest.md](logic-suggest.md): a banner in the Change Lens for languages in a change that are off |
-| Logic across history (with LogicDistillery P4) | 5 | Design | [logic-history.md](logic-history.md): unblocked; LogicDistillery released `rule_key` (v0.1.6) and `commit_changes` (v0.1.7) |
-| Spreadsheet formulas (`xlsx`) | 1.x | Design | [spreadsheets.md](spreadsheets.md): LogicDistillery built every ask into v0.1.6; PR This's side comes after 1.1.0 |
+| LogicDistillery v0.1.9 and v0.1.10: `commit-logic/2` (`previous_rule_key`); `callers` for several names, with unresolved calls | 5, 4 (LogicDistillery) | Done | Released in [v0.1.9](https://github.com/moscait/logic-distillery-releases/releases/tag/v0.1.9) and [v0.1.10](https://github.com/moscait/logic-distillery-releases/releases/tag/v0.1.10). Distiller still 1.7.0. PR This pins v0.1.10 in 1.2.0 (#45, #47). |
+| Logic across history (with LogicDistillery P4) | 5 | Released (1.2.0) | [logic-history.md](logic-history.md): the logic index, **Rule changed…** and **Hide cosmetic-only commits** filters (#43, #44), and rule history (#45) |
+| Spreadsheet formulas (`xlsx`) | 1.x | Released (1.2.0) | [spreadsheets.md](spreadsheets.md): step 1, workbooks in logic changes, the prompts and the suggestion banner (#46) |
 
 ## Summary and goals
 
