@@ -108,9 +108,9 @@ test('determinism index: exact blocks count whole, AI blocks count 1 − ½·g, 
     bySource: { diff: 600, logic: 100, ai: 150, grounded: 50 },
     refs: { total: 4, confirmed: 2, contradicted: [{ text: 'ddddd', fact: 'The change has Invoice.NetTotal.' }] },
   });
-  assert.equal(exactLabel(s), '83% exact');
+  assert.equal(exactLabel(s), '83% deterministic');
   const panel = renderToStaticMarkup(createElement(ExactPanel, { share: s })).replace(/<[^>]+>/g, '|').replace(/\|+/g, '|');
-  assert.match(panel, /83% exact of what this view shows\|Diff\|67%\|LogicDistillery\|11%\|AI, confirmed by facts\|6%\|AI\|17%\|/);
+  assert.match(panel, /83% deterministic of what this view shows\|Diff\|67%\|LogicDistillery\|11%\|AI, confirmed by facts\|6%\|AI\|17%\|/);
   assert.match(panel, /2 of 4 code references in AI text confirmed by the change&#x27;s facts\|, 1 contradicted\|\.\|ddddd\| \|The change has Invoice\.NetTotal\./);
   assert.equal(exactLabel(measure(new El('main') as unknown as ParentNode)), undefined);
 });

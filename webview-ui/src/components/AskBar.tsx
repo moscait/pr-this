@@ -133,17 +133,17 @@ export function AskBar({ state, dispatch }: { state: State; dispatch: Dispatch<A
   );
 }
 
-/** Under an answer: how many of the names it uses the change's facts confirm, and its share of exact content. */
+/** Under an answer: how many of the names it uses the change's facts confirm, and its deterministic share. */
 function AnswerGrounding({ text }: { text: string }) {
   const g = useAnswerGrounding(text);
-  const exact = `${Math.round(g.exact * 100)}% exact`;
+  const exact = `${Math.round(g.exact * 100)}% deterministic`;
   const refs = g.references
     ? `${g.confirmed} of ${g.references} reference${g.references === 1 ? '' : 's'} confirmed by the change's facts`
     : 'no references to check against the change';
   return (
     <div
       className="answer-grounding"
-      title="An AI answer. Names it writes in code style are checked against the change's files and LogicDistillery's facts; confirmed ones are underlined, and count half as exact."
+      title="An AI answer. Names it writes in code style are checked against the change's files and LogicDistillery's facts; confirmed ones are underlined, and count half toward the deterministic share."
     >
       AI · {exact} · {refs}
       {g.contradicted > 0 && <span className="bad"> · {g.contradicted} not matching the facts</span>}

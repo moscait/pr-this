@@ -4,6 +4,11 @@ All notable changes to PR This are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Changed
+
+- The header meter and each Ask answer read "x% deterministic" instead of "x% exact", the name the docs use for the measure.
+- The README explains what counts as a logic change and what is only reformatted.
+
 ### Fixed
 
 - Asking about a whole change now gives the AI the formulas and calculations of the change's Excel workbooks, as file explanations and the overview already did, so an answer about a workbook no longer sees only "binary file".
