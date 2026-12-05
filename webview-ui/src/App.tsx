@@ -12,6 +12,7 @@ import { LinesLevel } from './components/LinesLevel';
 import { AskBar } from './components/AskBar';
 import { Icon } from './components/Icons';
 import { splitPath } from './components/common';
+import { ExactMeter, FactsProvider } from './grounding';
 
 const variants = {
   enter: (dir: number) => ({ opacity: 0, scale: dir > 0 ? 0.92 : 1.08, filter: 'blur(6px)' }),
@@ -106,6 +107,7 @@ export function App() {
   const p = state.provider;
 
   return (
+    <FactsProvider files={s.files}>
     <div className="app">
       <header className="topbar">
         <div className="topbar-title">
@@ -126,6 +128,7 @@ export function App() {
               <span className="provider-model">{p.model}</span>
             </button>
           )}
+          <ExactMeter selector="main.stage" deps={[state.level, state.selectedFile]} />
           <LogicStatusButton state={state} />
           <button className="icon-btn" title="Copy summary as Markdown (for PR descriptions)" disabled={!o} onClick={() => send({ type: 'copyMarkdown' })}>
             <Icon.copy size={14} />
@@ -183,5 +186,6 @@ export function App() {
 
       <AskBar state={state} dispatch={dispatch} />
     </div>
+    </FactsProvider>
   );
 }

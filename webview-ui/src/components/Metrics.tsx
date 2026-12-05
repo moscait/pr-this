@@ -51,7 +51,7 @@ export function MetricsCard({ state, dispatch, variants }: { state: State; dispa
   const delta = t.complexityAfter - t.complexityBefore;
 
   return (
-    <motion.section className="card code-metrics" variants={variants}>
+    <motion.section className="card code-metrics" variants={variants} data-src="metrics">
       <h2 className="card-title">Code metrics</h2>
       {t.files > 0 && (
         <dl className="metric-totals">
@@ -154,7 +154,7 @@ export function FileMetricsPanel({ file }: { file: DiffFile }) {
   if (!file.metricsStatus) return null;
   if (file.metricsStatus !== 'ready' || !file.metrics) {
     return (
-      <div className={`diag-status-note muted small ${file.metricsStatus === 'pending' ? 'pending' : 'stale'}`}>
+      <div className={`diag-status-note muted small ${file.metricsStatus === 'pending' ? 'pending' : 'stale'}`} data-pending={file.metricsStatus === 'pending' ? 'exact' : undefined}>
         {file.metricsStatus === 'pending' ? (file.metricsNote ?? 'Measuring code metrics…') : `Code metrics unavailable: ${file.metricsNote ?? 'unknown error'}`}
       </div>
     );
@@ -165,7 +165,7 @@ export function FileMetricsPanel({ file }: { file: DiffFile }) {
   const shown = showAll ? changes : moved;
   const unchanged = changes.length - moved.length;
   return (
-    <section className="card file-metrics">
+    <section className="card file-metrics" data-src="metrics">
       <h2 className="card-title">Code metrics</h2>
       <p className="metric-line small">
         Complexity <b>{span(r.before?.complexity, r.after?.complexity)}</b> · functions{' '}

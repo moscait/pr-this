@@ -90,7 +90,7 @@ export function StaticAnalysisCard({ state, dispatch, variants }: { state: State
     .sort((a, b) => b.c.error - a.c.error || b.c.warning - a.c.warning || b.c.info - a.c.info);
 
   return (
-    <motion.section className="card static-analysis" variants={variants}>
+    <motion.section className="card static-analysis" variants={variants} data-src="analysis">
       <h2 className="card-title">Static analysis</h2>
       {ready.length > 0 && (
         <p className="sa-summary">
