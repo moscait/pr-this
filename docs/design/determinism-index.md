@@ -169,8 +169,10 @@ The user agreed to each recommendation:
   - Headers, buttons and labels carry no tag and don't count.
 - **`measure`** walks the outermost tagged blocks of the view on screen (`main.stage`) and weighs each by its visible
   characters, whitespace collapsed. An AI block's `g` is its confirmed code spans divided by all its code spans. The
-  header meter recomputes 250 ms after the view changes (MutationObserver), and its tooltip breaks the share down by
-  source.
+  header meter recomputes 250 ms after the view changes (MutationObserver).
+- **The breakdown:** clicking the meter opens a panel with each source's share of the view, each with a bar, and how
+  many of the AI text's code references the facts confirm. Contradicted references are listed with what the change has
+  instead; clicking one scrolls to it. Escape or a click outside closes the panel.
 - **While content is loading** the meter shows no number. Before the AI answers, a view holds only exact content, so
   a number would read "100% exact" and then drop. Loading placeholders carry `data-pending`: the AI shimmer and
   "thinking" placeholders are `ai`, and the pending metrics, analysis and Logic notes are `exact`. While any is on

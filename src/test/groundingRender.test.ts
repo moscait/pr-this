@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Markdown } from '../../webview-ui/src/components/Markdown';
-import { exactLabel, FactsProvider, measure, pendingNote, shareBreakdown } from '../../webview-ui/src/grounding';
+import { ExactPanel, exactLabel, FactsProvider, measure, pendingNote } from '../../webview-ui/src/grounding';
 import type { DiffFile } from '../shared/types';
 
 test('grounding (webview): code spans in AI text are marked confirmed, contradicted or left plain', () => {
@@ -76,7 +76,7 @@ class El {
     if (sel === '[data-src]') return 'data-src' in this.attrs;
     if (sel === '[data-pending]') return 'data-pending' in this.attrs;
     if (sel === 'code') return this.tag === 'code';
-    if (sel === 'code.ref-ok') return this.tag === 'code' && (this.attrs.class ?? '').split(' ').includes('ref-ok');
+    if (sel === 'code.ref-ok' || sel === 'code.ref-bad') return this.tag === 'code' && (this.attrs.class ?? '').split(' ').includes(sel.slice(5));
     throw new Error(`unsupported selector ${sel}`);
   }
   querySelectorAll(sel: string): El[] {
@@ -97,14 +97,21 @@ test('determinism index: exact blocks count whole, AI blocks count 1 − ½·g, 
       new El('code', { class: 'ref ref-ok' }, 'aaaaa'),
       new El('code', { class: 'ref ref-ok' }, 'bbbbb'),
       new El('code', {}, 'ccccc'),
-      new El('code', {}, 'ddddd'),
+      new El('code', { class: 'ref ref-bad', title: 'AI reference not confirmed. The change has Invoice.NetTotal.' }, 'ddddd'),
     ),
     new El('header', {}, 'chrome is not counted'),
   );
   const s = measure(root as unknown as ParentNode);
-  assert.deepEqual(s, { total: 900, ai: 150, bySource: { diff: 600, logic: 100, ai: 150, grounded: 50 } });
+  assert.deepEqual(s, {
+    total: 900,
+    ai: 150,
+    bySource: { diff: 600, logic: 100, ai: 150, grounded: 50 },
+    refs: { total: 4, confirmed: 2, contradicted: [{ text: 'ddddd', fact: 'The change has Invoice.NetTotal.' }] },
+  });
   assert.equal(exactLabel(s), '83% exact');
-  assert.match(shareBreakdown(s), /83% exact of what this view shows[\s\S]*Diff: 67%\nLogicDistillery: 11%\nAI, confirmed by facts: 6%\nAI: 17%/);
+  const panel = renderToStaticMarkup(createElement(ExactPanel, { share: s })).replace(/<[^>]+>/g, '|').replace(/\|+/g, '|');
+  assert.match(panel, /83% exact of what this view shows\|Diff\|67%\|LogicDistillery\|11%\|AI, confirmed by facts\|6%\|AI\|17%\|/);
+  assert.match(panel, /2 of 4 code references in AI text confirmed by the change&#x27;s facts\|, 1 contradicted\|\.\|ddddd\| \|The change has Invoice\.NetTotal\./);
   assert.equal(exactLabel(measure(new El('main') as unknown as ParentNode)), undefined);
 });
 

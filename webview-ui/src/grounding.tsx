@@ -1,7 +1,7 @@
 // Marks the references AI text makes (code spans) as confirmed or contradicted by the change's exact facts.
 // See docs/design/determinism-index.md.
 
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { buildFactIndex, checkReference, type FactIndex } from '../../src/shared/grounding';
 import type { DiffFile } from '../../src/shared/types';
 
@@ -55,6 +55,8 @@ export interface Share {
   bySource: Partial<Record<Source | 'grounded', number>>;
   /** Set while the view still waits for content: `ai` for AI text, `exact` for metrics, analysis or LogicDistillery. */
   pending?: 'ai' | 'exact';
+  /** Code spans in AI text: how many there are, how many the facts confirm, and the ones they contradict. */
+  refs: { total: number; confirmed: number; contradicted: { text: string; fact: string }[] };
 }
 
 const textLength = (el: Element) => (el.textContent ?? '').replace(/\s+/g, ' ').trim().length;
@@ -69,7 +71,7 @@ export function grounding(confirmed: number, references: number): number {
  * weighs its visible characters; an AI block counts `1 − ½·g`, where `g` is the share of its code spans confirmed.
  */
 export function measure(root: ParentNode): Share {
-  const share: Share = { total: 0, ai: 0, bySource: {} };
+  const share: Share = { total: 0, ai: 0, bySource: {}, refs: { total: 0, confirmed: 0, contradicted: [] } };
   const add = (k: Source | 'grounded', n: number) => (share.bySource[k] = (share.bySource[k] ?? 0) + n);
   for (const el of Array.from(root.querySelectorAll('[data-src]'))) {
     if (el.parentElement?.closest('[data-src]')) continue; // counted with its outermost block
@@ -81,7 +83,14 @@ export function measure(root: ParentNode): Share {
       add(src, n);
       continue;
     }
-    const g = grounding(el.querySelectorAll('code.ref-ok').length, el.querySelectorAll('code').length);
+    const codes = el.querySelectorAll('code').length;
+    const confirmed = el.querySelectorAll('code.ref-ok').length;
+    share.refs.total += codes;
+    share.refs.confirmed += confirmed;
+    for (const bad of Array.from(el.querySelectorAll('code.ref-bad'))) {
+      share.refs.contradicted.push({ text: bad.textContent ?? '', fact: (bad.getAttribute('title') ?? '').replace(/^AI reference not confirmed\. /, '') });
+    }
+    const g = grounding(confirmed, codes);
     share.ai += n * (1 - g / 2);
     add('ai', n * (1 - g / 2));
     if (g) add('grounded', (n * g) / 2);
@@ -96,17 +105,6 @@ const pct = (n: number, total: number) => `${Math.round((n / total) * 100)}%`;
 /** "72% exact" for a share; undefined when nothing is shown. */
 export function exactLabel(s: Share): string | undefined {
   return s.total ? `${pct(s.total - s.ai, s.total)} exact` : undefined;
-}
-
-/** The meter's tooltip: each source's share of what is shown. */
-export function shareBreakdown(s: Share): string {
-  const order: (Source | 'grounded')[] = ['diff', 'logic', 'metrics', 'analysis', 'grounded', 'ai'];
-  const rows = order.filter((k) => (s.bySource[k] ?? 0) > 0).map((k) => `${SOURCE_LABELS[k]}: ${pct(s.bySource[k]!, s.total)}`);
-  return [
-    `${exactLabel(s)} of what this view shows, by characters.`,
-    ...rows,
-    'Exact content is computed from the change and is the same every time. AI text can differ between runs and can be wrong; the names it uses that the facts confirm count half as exact.',
-  ].join('\n');
 }
 
 /** The pending meter's tooltip: why there is no number yet. */
@@ -136,26 +134,93 @@ export function ExactMeter({ selector, deps }: { selector: string; deps: unknown
       observer.disconnect();
     };
   }, [selector, ...deps]);
-  if (share?.pending) {
-    return (
-      <span className="exact-meter pending" title={pendingNote(share)}>
-        <span className="exact-bar">
-          <i />
-        </span>
-        {share.pending === 'ai' ? 'waiting for AI' : 'measuring…'}
-      </span>
-    );
-  }
+  const [open, setOpen] = useState(false);
+  const wrap = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    const onClick = (e: MouseEvent) => !wrap.current?.contains(e.target as Node) && setOpen(false);
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('mousedown', onClick);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('mousedown', onClick);
+    };
+  }, [open]);
   const label = share && exactLabel(share);
-  if (!share || !label) return null;
-  const exact = (share.total - share.ai) / share.total;
+  if (!share || (!label && !share.pending)) return null;
+  const exact = share.total ? (share.total - share.ai) / share.total : 0;
+  const pending = share.pending;
+  const show = (i: number) => {
+    const el = document.querySelector(selector)?.querySelectorAll('code.ref-bad')[i];
+    el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    setOpen(false);
+  };
   return (
-    <span className="exact-meter" title={shareBreakdown(share)}>
-      <span className="exact-bar">
-        <i style={{ width: `${Math.round(exact * 100)}%` }} />
-      </span>
-      {label}
+    <span className="exact-wrap" ref={wrap}>
+      <button
+        className={`exact-meter ${pending ? 'pending' : ''}`}
+        title={pending ? pendingNote(share) : 'How much of this view is exact. Click for the breakdown.'}
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        <span className="exact-bar">
+          <i style={pending ? undefined : { width: `${Math.round(exact * 100)}%` }} />
+        </span>
+        {pending === 'ai' ? 'waiting for AI' : pending ? 'measuring…' : label}
+      </button>
+      {open && <ExactPanel share={share} onShowRef={show} />}
     </span>
+  );
+}
+
+/** The meter's breakdown: each source's share of the view, and how the AI text's references check out. */
+export function ExactPanel({ share, onShowRef }: { share: Share; onShowRef?: (i: number) => void }) {
+  const order: (Source | 'grounded')[] = ['diff', 'logic', 'metrics', 'analysis', 'grounded', 'ai'];
+  const rows = order.filter((k) => (share.bySource[k] ?? 0) > 0);
+  const { refs } = share;
+  return (
+    <div className="exact-panel" role="dialog" aria-label="Determinism index">
+      <div className="exact-panel-head">{share.pending ? 'Still loading' : `${exactLabel(share)} of what this view shows`}</div>
+      {share.pending && <p className="muted small">{pendingNote(share)}</p>}
+      {!!share.total && (
+        <table className="exact-rows">
+          <tbody>
+            {rows.map((k) => (
+              <tr key={k} className={k === 'ai' ? 'ai' : k === 'grounded' ? 'grounded' : ''}>
+                <td>{SOURCE_LABELS[k]}</td>
+                <td className="exact-row-bar">
+                  <i style={{ width: pct(share.bySource[k]!, share.total) }} />
+                </td>
+                <td className="num">{pct(share.bySource[k]!, share.total)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {!!refs.total && (
+        <p className="small">
+          {refs.confirmed} of {refs.total} code references in AI text confirmed by the change's facts
+          {refs.contradicted.length ? <span className="bad">, {refs.contradicted.length} contradicted</span> : ''}.
+        </p>
+      )}
+      {!!refs.contradicted.length && (
+        <ul className="exact-bad-refs">
+          {refs.contradicted.map((r, i) => (
+            <li key={i}>
+              <button className="link-btn" onClick={() => onShowRef?.(i)} title="Show it in the view">
+                <code className="ref ref-bad">{r.text}</code>
+              </button>{' '}
+              <span className="muted">{r.fact}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="muted small">
+        Counted by characters. Exact content is computed from the change and is the same every time. AI text can differ between runs and can be wrong; the
+        names it uses that the facts confirm count half as exact.
+      </p>
+    </div>
   );
 }
 
