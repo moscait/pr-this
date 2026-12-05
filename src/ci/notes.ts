@@ -9,10 +9,15 @@ import { verifyBundle, type SignedBundle } from './sign';
 export const NOTES_REF = 'refs/notes/pr-this';
 export const NOTE_FORMAT = 'pr-this-ci-note/1';
 
+/** A bundle as a note stores it: the signed bundle and, outside the signature, when it was filed (for retention). */
+export interface NoteEntry extends SignedBundle {
+  filed?: string;
+}
+
 /** A note's content, gzip-compressed in the note's blob. */
 export interface CiNote {
   format: typeof NOTE_FORMAT;
-  bundles: SignedBundle[];
+  bundles: NoteEntry[];
 }
 
 /** A note larger than this (compressed) is not read. */
@@ -23,7 +28,8 @@ const RUNNER_IDENTITY = { name: 'pr-this-ci', email: 'pr-this-ci@localhost' };
 
 class GitError extends Error {}
 
-function run(cwd: string, args: string[], opts: { input?: Buffer; okCodes?: number[]; env?: NodeJS.ProcessEnv } = {}): Promise<{ code: number; stdout: Buffer }> {
+/** Runs git; exits other than 0 (or `okCodes`) reject with git's message. */
+export function runGit(cwd: string, args: string[], opts: { input?: Buffer; okCodes?: number[]; env?: NodeJS.ProcessEnv } = {}): Promise<{ code: number; stdout: Buffer }> {
   return new Promise((resolve, reject) => {
     const child = spawn('git', ['-c', 'core.quotepath=false', ...args], { cwd, env: { ...process.env, GIT_PAGER: 'cat', GIT_TERMINAL_PROMPT: '0', ...opts.env } });
     const out: Buffer[] = [];
@@ -56,7 +62,8 @@ function identity(b: CiBundle): string {
   return `${t} ${b.logic?.distiller}`;
 }
 
-function parsePayload(s: SignedBundle): CiBundle | undefined {
+/** A signed bundle's payload, unverified. */
+export function parsePayload(s: SignedBundle): CiBundle | undefined {
   try {
     const b = JSON.parse(s.payload) as CiBundle;
     return b?.target ? b : undefined;
@@ -66,11 +73,15 @@ function parsePayload(s: SignedBundle): CiBundle | undefined {
 }
 
 /** The signed bundles in a commit's note, unverified; none when there is no note or it isn't one of ours. */
-export async function readNote(root: string, commit: string, ref = NOTES_REF): Promise<SignedBundle[]> {
-  const listed = await run(root, ['notes', `--ref=${ref}`, 'list', commit], { okCodes: [1] });
+export async function readNote(root: string, commit: string, ref = NOTES_REF): Promise<NoteEntry[]> {
+  const listed = await runGit(root, ['notes', `--ref=${ref}`, 'list', commit], { okCodes: [1] });
   const blob = listed.stdout.toString('utf8').trim();
   if (listed.code !== 0 || !/^[0-9a-f]{40,64}$/.test(blob)) return [];
-  const raw = (await run(root, ['cat-file', 'blob', blob])).stdout;
+  return parseNoteBlob((await runGit(root, ['cat-file', 'blob', blob])).stdout);
+}
+
+/** The entries in a note blob's bytes; none when it isn't one of ours. */
+export function parseNoteBlob(raw: Buffer): NoteEntry[] {
   let note: CiNote;
   try {
     const text = raw[0] === 0x1f && raw[1] === 0x8b ? zlib.gunzipSync(raw, { maxOutputLength: MAX_NOTE_BYTES * 8 }).toString('utf8') : raw.toString('utf8');
@@ -94,50 +105,85 @@ export async function readVerified(root: string, commit: string, trusted: readon
   return { bundles, rejected };
 }
 
-async function identityEnv(root: string): Promise<NodeJS.ProcessEnv> {
-  const email = await run(root, ['config', 'user.email'], { okCodes: [1] });
+export async function identityEnv(root: string): Promise<NodeJS.ProcessEnv> {
+  const email = await runGit(root, ['config', 'user.email'], { okCodes: [1] });
   if (email.stdout.toString('utf8').trim()) return {};
   const { name, email: mail } = RUNNER_IDENTITY;
   return { GIT_AUTHOR_NAME: name, GIT_AUTHOR_EMAIL: mail, GIT_COMMITTER_NAME: name, GIT_COMMITTER_EMAIL: mail };
 }
 
-/**
- * Files a signed bundle in its commit's note, in the local notes ref, replacing a bundle for the same target and
- * LogicDistillery version and keeping the others. The blob is stored as is (`-C`), so git never rewrites it.
- */
-export async function writeNote(root: string, signed: SignedBundle, ref = NOTES_REF): Promise<string> {
-  const bundle = parsePayload(signed);
-  if (!bundle) throw new Error('Not a signed bundle');
-  const commit = noteCommit(bundle);
-  const kept = (await readNote(root, commit, ref)).filter((s) => {
-    const b = parsePayload(s);
-    return b && identity(b) !== identity(bundle);
-  });
-  const note: CiNote = { format: NOTE_FORMAT, bundles: [...kept, signed] };
+/** Writes a note's entries as a gzip-compressed blob; returns the blob's id. */
+export async function writeNoteBlob(root: string, bundles: NoteEntry[]): Promise<string> {
+  const note: CiNote = { format: NOTE_FORMAT, bundles };
   const data = zlib.gzipSync(Buffer.from(JSON.stringify(note), 'utf8'), { level: 9 });
-  const blob = (await run(root, ['hash-object', '-w', '--stdin'], { input: data })).stdout.toString('utf8').trim();
-  await run(root, ['notes', `--ref=${ref}`, 'add', '-f', '-C', blob, commit], { env: await identityEnv(root) });
-  return commit;
+  return (await runGit(root, ['hash-object', '-w', '--stdin'], { input: data })).stdout.toString('utf8').trim();
 }
 
-const REJECTED = /\[rejected\]|non-fast-forward|fetch first|stale info|failed to update ref|cannot lock ref/i;
+/**
+ * Files signed bundles in their commits' notes, in the local notes ref, each replacing a bundle for the same target
+ * and LogicDistillery version and keeping the others, and records when they were filed. The blob is stored as is
+ * (`-C`), so git never rewrites it. Returns the commits written to.
+ */
+export async function writeNotes(root: string, signed: readonly SignedBundle[], ref = NOTES_REF, now = new Date()): Promise<string[]> {
+  const byCommit = new Map<string, { bundle: CiBundle; signed: SignedBundle }[]>();
+  for (const s of signed) {
+    const bundle = parsePayload(s);
+    if (!bundle) throw new Error('Not a signed bundle');
+    const list = byCommit.get(noteCommit(bundle)) ?? [];
+    list.push({ bundle, signed: s });
+    byCommit.set(noteCommit(bundle), list);
+  }
+  const env = await identityEnv(root);
+  const filed = now.toISOString();
+  for (const [commit, added] of byCommit) {
+    let entries = await readNote(root, commit, ref);
+    for (const a of added) {
+      entries = entries.filter((s) => {
+        const b = parsePayload(s);
+        return b && identity(b) !== identity(a.bundle);
+      });
+      entries.push({ ...a.signed, filed });
+    }
+    const blob = await writeNoteBlob(root, entries);
+    await runGit(root, ['notes', `--ref=${ref}`, 'add', '-f', '-C', blob, commit], { env });
+  }
+  return [...byCommit.keys()];
+}
+
+/** Files one signed bundle; see `writeNotes`. Returns the commit it is filed under. */
+export async function writeNote(root: string, signed: SignedBundle, ref = NOTES_REF): Promise<string> {
+  return (await writeNotes(root, [signed], ref))[0];
+}
+
+export const REJECTED = /\[rejected\]|non-fast-forward|fetch first|stale info|failed to update ref|cannot lock ref/i;
+
+/** Fetches `remote`'s notes ref over the local one; false when the remote has none yet (or can't be reached). */
+export async function fetchNotes(root: string, remote: string, ref = NOTES_REF): Promise<boolean> {
+  return (await runGit(root, ['fetch', '--quiet', remote, `+${ref}:${ref}`], { okCodes: [1, 128] })).code === 0;
+}
+
+/** Runners that collided would collide again: waits a random, growing while before try `i + 1`. */
+export const backoff = (i: number) => new Promise((r) => setTimeout(r, Math.random() * 200 * i));
 
 /**
- * Files a signed bundle and pushes the notes ref to `remote`. The local notes ref is first reset to the remote's, so
- * the push is a fast-forward; if another runner pushed in between, it fetches and files the bundle again.
+ * Files signed bundles and pushes the notes ref to `remote`. The local notes ref is first reset to the remote's, so
+ * the push is a fast-forward; if another runner pushed in between, it fetches and files the bundles again.
  */
-export async function publishNote(root: string, signed: SignedBundle, remote: string, ref = NOTES_REF, attempts = 8): Promise<string> {
+export async function publishNotes(root: string, signed: readonly SignedBundle[], remote: string, ref = NOTES_REF, attempts = 8): Promise<string[]> {
   for (let i = 1; ; i++) {
-    // Fails when the remote has no notes yet (or can't be reached, which the push below then reports).
-    await run(root, ['fetch', '--quiet', remote, `+${ref}:${ref}`], { okCodes: [1, 128] });
-    const commit = await writeNote(root, signed, ref);
+    await fetchNotes(root, remote, ref);
+    const commits = await writeNotes(root, signed, ref);
     try {
-      await run(root, ['push', '--quiet', remote, `${ref}:${ref}`]);
-      return commit;
+      await runGit(root, ['push', '--quiet', remote, `${ref}:${ref}`]);
+      return commits;
     } catch (e) {
       if (i >= attempts || !REJECTED.test((e as Error).message)) throw e;
-      // Runners that collided would collide again: wait a random, growing while before the next try.
-      await new Promise((r) => setTimeout(r, Math.random() * 200 * i));
+      await backoff(i);
     }
   }
+}
+
+/** Files one signed bundle and pushes; see `publishNotes`. Returns the commit it is filed under. */
+export async function publishNote(root: string, signed: SignedBundle, remote: string, ref = NOTES_REF, attempts = 8): Promise<string> {
+  return (await publishNotes(root, [signed], remote, ref, attempts))[0];
 }

@@ -4,7 +4,11 @@ import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { backfill, commitsToBackfill } from '../cli/backfill';
 import { DEFAULT_EXCLUDE, loadSettings } from '../cli/config';
+import { readVerified, writeNotes } from '../ci/notes';
+import { generateKeyPair, signBundle } from '../ci/sign';
+import * as crypto from 'crypto';
 import { computeBundle } from '../cli/run';
 import { commitSession } from '../core/git';
 import { WorkerDistiller } from '../logic/client';
@@ -132,4 +136,51 @@ test('CI runner: a bundle holds the same results the Change Lens computes, with 
     range.files.map((f) => f.path),
     ['README.md', 'src/p/Fees.java'],
   );
+});
+
+test('CI backfill: files a bundle for each older commit, and a rerun skips the ones it already has', async () => {
+  const r = repo();
+  r.write('src/p/Fees.java', FEES(5));
+  r.write('src/p/Invoice.java', INVOICE);
+  const c1 = r.commit('one');
+  r.write('src/p/Fees.java', FEES(4));
+  const c2 = r.commit('two');
+  r.write('src/p/Fees.java', FEES(3));
+  const c3 = r.commit('three');
+
+  const listed = await commitsToBackfill(r.dir, { branch: 'main', limit: 2 });
+  assert.deepEqual(listed, { commits: [c3, c2], more: true });
+  assert.deepEqual((await commitsToBackfill(r.dir, { range: `${c1}..main`, limit: 10 })).commits, [c3, c2]);
+  await assert.rejects(commitsToBackfill(r.dir, { branch: 'nope', limit: 10 }));
+
+  const { privatePem, publicKey } = generateKeyPair();
+  const key = crypto.createPrivateKey(privatePem);
+  const filed: number[] = [];
+  const run = (commits: string[], force = false) =>
+    backfill({
+      root: r.dir,
+      commits,
+      runner: {},
+      source: source(),
+      prThisVersion: '9.9.9',
+      sign: (b) => signBundle(b, key),
+      file: async (signed) => {
+        filed.push(signed.length);
+        await writeNotes(r.dir, signed);
+      },
+      force,
+      batch: 2,
+    });
+
+  const first = await run([c3, c2, c1]);
+  assert.deepEqual(first, { computed: [c3, c2, c1], skipped: [], failed: [] });
+  assert.deepEqual(filed, [2, 1], 'filed in batches');
+  const two = (await readVerified(r.dir, c2, [publicKey])).bundles;
+  assert.equal(two.length, 1);
+  assert.equal(two[0].files.find((f) => f.path === 'src/p/Fees.java')!.logic!.rules.find((x) => x.name === 'Fees.lateFee')!.change, 'modified');
+
+  assert.deepEqual(await run([c3, c2, c1]), { computed: [], skipped: [c3, c2, c1], failed: [] }, 'a rerun skips them');
+  assert.deepEqual((await run([c2], true)).computed, [c2], '--force recomputes');
+  assert.equal((await readVerified(r.dir, c2, [publicKey])).bundles.length, 1, 'replacing, not adding');
+  assert.deepEqual((await run(['0'.repeat(40)])).failed.length, 1, 'a failure is reported, not thrown');
 });
