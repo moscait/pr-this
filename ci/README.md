@@ -97,8 +97,19 @@ pr-this-ci run --range BASE..HEAD --push origin        # compute, sign, and push
 pr-this-ci verify --commit REV --key ed25519:...       # verify a commit's note locally (or --fetch origin)
 pr-this-ci backfill --branch main --limit 200 --push origin
 pr-this-ci prune --push origin [--dry-run]
+pr-this-ci watch --watch-config /etc/pr-this-ci/watch.json [--once | --interval 10m]
 pr-this-ci settings                                    # print effective layered settings
 ```
+
+## Scheduled / Mirror Mode (No CI Required)
+
+For a self-hosted box with no CI service—or for a read-only Forgejo pull mirror of an upstream repository—use `pr-this-ci watch`. It maintains bare mirrors (no checkout), fetches new commits on a schedule, signs commit bundles with a local `0600` key file, pushes `refs/notes/pr-this` to your results repository, and prunes expired bundles:
+
+- **Example config:** `ci/self-hosted/watch.example.json`
+- **systemd timer:** `ci/self-hosted/pr-this-ci.service` + `ci/self-hosted/pr-this-ci.timer` (runs `--once` every 10 minutes)
+- **Docker Compose:** `ci/self-hosted/docker-compose.yml` (runs the polling loop inside `ghcr.io/moscait/pr-this-ci:v1`)
+
+Reviewers keep cloning from upstream (or the mirror) and set `"prThis.ci.results"` in `.vscode/settings.json` to the results repository URL.
 
 ## Key Rotation
 

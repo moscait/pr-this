@@ -13,7 +13,7 @@ module hashes recorded, downloads cached).
 | 2. Signed bundles, stored as git notes | Done (unreleased) | `keygen`, `run --sign --note --push`, `verify`; `backfill`, `prune`; see [As built (step 2)](#as-built-step-2) and [Retention and backfill, as built](#retention-and-backfill-as-built) |
 | 3. The extension uses a bundle when one verifies | Done (unreleased) | `prThis.ci.publicKeys`, `prThis.ci.results`, `prThis.ci.fetch`; see [As built (step 3)](#as-built-step-3) |
 | 4. Forgejo/Gitea workflow, then GitHub | Done (unreleased) | `ci/action.yml`, `ci/workflows/`, `ci/Dockerfile`, `package:ci`, and `release.yml`; see [As built (step 4)](#as-built-step-4) |
-| 5. Scheduled mode for a self-hosted box (mirrors) | Not started | No CI needed; see [Without CI](#without-ci-a-scheduled-runner) |
+| 5. Scheduled mode for a self-hosted box (mirrors) | Done (unreleased) | `pr-this-ci watch`, `ci/self-hosted/`; see [As built (step 5)](#as-built-step-5) |
 | 6. AI results computed in CI (opt-in) | Later | Labelled as precomputed; see [AI results](#ai-results-later) |
 
 ## Why
@@ -403,6 +403,22 @@ project):
   `pr-this-ci-*.tgz` in `build`, attaches it to the GitHub Release alongside the `.vsix`, moves the floating major tag
   (`v1`) for the Action, and publishes to npm (`publish-npm`, OIDC Trusted Publishing with `--provenance`) and GHCR
   (`publish-container`, `ghcr.io/moscait/pr-this-ci`) in parallel least-privilege jobs.
+
+## As built (step 5)
+
+- **Watch engine** (`src/cli/watch.ts`, `src/cli/main.ts`): `pr-this-ci watch` runs either from a multi-repository
+  `--watch-config FILE` (or `PR_THIS_CI_WATCH_CONFIG`) or directly against a single `--repo DIR`. For URL-configured
+  repositories it clones bare mirrors (`<workDir>/<name>.git`, no working tree) and fetches updated heads (`--prune`)
+  each pass, pulls existing notes from each repo's `results` target (supporting a separate results repository for
+  read-only mirrors), computes signed commit bundles for new commits via `backfill`, pushes them via `publishNotes`,
+  and optionally runs `pruneRemote` to enforce retention. Errors are isolated per repository so one unreachable repo
+  never blocks others.
+- **One-shot or loop**: `--once` (or omitting `interval`) runs a single pass for `cron` or a `systemd` timer;
+  `--interval <dur>` (e.g. `10m`, `30s`) or `interval` in `watch.json` runs a polling loop that handles `SIGINT` and
+  `SIGTERM` cleanly for containers.
+- **Deployment templates** (`ci/self-hosted/`): `watch.example.json` (showing a read-only mirror pushing to a separate
+  results repo alongside a writable Forgejo repo), hardened `pr-this-ci.service` + `pr-this-ci.timer` systemd units,
+  and `docker-compose.yml` running `ghcr.io/moscait/pr-this-ci:v1`.
 
 ## To check while building
 

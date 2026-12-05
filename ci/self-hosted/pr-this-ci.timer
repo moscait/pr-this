@@ -1,0 +1,14 @@
+# systemd timer for PR This CI scheduled bundle runner (runs every 10 minutes).
+# Install to /etc/systemd/system/pr-this-ci.timer alongside pr-this-ci.service.
+
+[Unit]
+Description=Run PR This CI scheduled bundle runner every 10 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=10min
+RandomizedDelaySec=30s
+Persistent=true
+
+[Install]
+WantedBy=timers.target
