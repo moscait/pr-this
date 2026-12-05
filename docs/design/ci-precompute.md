@@ -9,7 +9,7 @@ module hashes recorded, downloads cached).
 | Step | Status | Notes |
 | --- | --- | --- |
 | Design (this page) | Draft | |
-| 1. Headless runner (`src/cli/`) for exact results | Not started | Reuses `core`, `logic`, `metrics`, `shared` |
+| 1. Headless runner (`src/cli/`) for exact results | Done (unreleased) | `pr-this-ci run` and `settings`; see [As built (step 1)](#as-built-step-1) |
 | 2. Signed bundles, stored as git notes | Not started | ed25519 key held by CI; public keys in the project's settings |
 | 3. The extension uses a bundle when one verifies | Not started | Falls back to computing locally, as today |
 | 4. Forgejo/Gitea workflow, then GitHub | Not started | One Actions-style workflow; see [Hosts](#hosts) |
@@ -50,10 +50,10 @@ host. Keyless signing through the CI's OIDC identity (Sigstore) could come later
 
 The exact pipeline the extension already runs, without VS Code:
 
-- **Per blob:** LogicDistillery's RuleIR and the SQL dialect of each changed file's before and after sides. These are
-  keyed by distiller version, language and blob SHA, the same keys as the extension's cache (`RuleIrCache`), so they
-  can fill it directly. This also helps local work: the before side of an uncommitted edit is usually a blob CI has
-  already distilled.
+- **Per blob (left out for now):** LogicDistillery's RuleIR of each changed file's sides, keyed like the extension's
+  cache, would also help local work: the before side of an uncommitted edit is usually a blob CI has distilled. Step 1
+  measured it at over three times the size of the results, so it is not in bundles. If it's wanted later, it belongs in
+  a store of its own rather than in every commit's note.
 - **Per commit (against its first parent):** the finished results the panel shows: each file's logic changes
   (`FileLogic`), metrics, and callers. With these, the extension doesn't have to load a language module at all for
   that commit.
@@ -71,12 +71,13 @@ The exact pipeline the extension already runs, without VS Code:
 - One JSON document per commit (or per PR range), gzip-compressed, with:
   - a format version, the PR This version, the LogicDistillery version and every module's hash;
   - the commit (or base and head), and the settings that affect results (enabled languages, caller exclusions);
-  - per-blob RuleIR and dialects, and per-file results;
+  - per-file results (logic changes with callers, and metrics). Per-blob RuleIR is left out; see
+    [As built (step 1)](#as-built-step-1);
   - the signature, over everything else.
 - The format is defined once in `src/shared/`, so the runner writes it and the extension reads it from the same types.
-- A bundle whose LogicDistillery version or settings differ from the reviewer's is not used for results. Its RuleIR is
-  still used when the distiller version matches. RuleIR is never reused across distiller versions: LogicDistillery
-  bumps the distiller version for any change in its output, patch releases included.
+- A bundle made with another LogicDistillery version than the reviewer's is not used: LogicDistillery bumps the
+  distiller version for any change in its output, patch releases included. Different settings don't matter: CI's
+  results are shown even for languages the reviewer has turned off (see [In the extension](#in-the-extension)).
 - Within one distiller version the output is deterministic, and LogicDistillery checks that the native build and the
   WebAssembly modules agree before each release. So a bundle CI made is what the extension would have computed. The
   module SHA-256s in the bundle say exactly which build produced it.
@@ -265,6 +266,42 @@ project):
 7. **Scheduled mode is commits-only at first**; PR bundles there need the host's API and come later.
 8. **Keys:** the extension trusts a list of public keys, so rotation never invalidates existing bundles. A self-hosted
    runner's private key is a `0600` file. See [Keys](#keys).
+
+## As built (step 1)
+
+- **`src/cli/`:** `main.ts` (the command line), `config.ts` (the three settings layers, the default branch, the languages
+  a repository contains) and `run.ts` (`computeBundle`). The bundle and settings types, `parseSettings` and
+  `resolveSettings` are in `src/shared/ciBundle.ts`, for the extension to read in step 3.
+- **Commands:** `pr-this-ci run --commit REV` or `--range BASE..HEAD` (the head against its merge base, as a pull
+  request), with `--config` (the runner's own config), `--cache`, `--out` and `--stats`; and `pr-this-ci settings`,
+  which prints the combined settings and where the repository's file was read from.
+- **The same pipeline as the Change Lens:** `SessionLogic` (with callers) and `SessionMetrics` on a `commitSession` or
+  `rangeSession`. A test checks that a bundle's files equal what the extension computes for the same commit, and that
+  a second run gives the same bytes.
+- **Settings:** a repository's `.pr-this-ci.json` is read from its default branch. Malformed fields are dropped with a
+  warning, and `limits` and `defaultBranch` in it are ignored. Languages default to those in the commit's tree; any
+  `.sql` file brings all three dialects. Exclusion lists add up across layers; scalars come from the highest layer
+  that sets them, capped by the runner's limits.
+- **Callers:** `SessionLogic` takes a `maxFiles` for the callers search. CI passes none (the whole repository) unless a
+  layer sets one; `local` uses the extension's 200.
+- **Build:** esbuild writes `dist/cli.js` next to `dist/logicWorker.js`. It is kept out of the VSIX. npm packaging and
+  the container image come with step 4.
+- **No VS Code:** a lint rule forbids importing `vscode` in `src/core`, `src/logic`, `src/metrics`, `src/shared` and
+  `src/cli`.
+
+**Measured (Dec 5, on PR This's own repository, TypeScript and JavaScript, Apple silicon):**
+
+| Run | Files | Time | Peak memory | Bundle |
+| --- | --- | --- | --- | --- |
+| One commit (13 files), modules downloaded | 13 | 1.5 s | 148 MB | 63 KB |
+| v1.0.0..v1.5.0, cold cache | 72 | 3.8 s | 163 MB | 642 KB (100 KB gzipped) |
+| The same, warm cache | 72 | 0.25 s | 122 MB | identical bytes |
+
+- **RuleIR stays out of bundles.** That range's RuleIR is 2.2 MB, more than three times its bundle. Bundles with it
+  would make the notes ref grow fast, for a gain the per-file results already give. The extension's local cache still
+  fills from its own work.
+- **Still to measure:** callers searched across a whole large Java or C# repository (`repository` scope), the heaviest
+  case, before choosing whether CI's default needs a cap.
 
 ## To check while building
 

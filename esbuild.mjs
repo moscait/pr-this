@@ -1,4 +1,5 @@
 import * as esbuild from 'esbuild';
+import * as fs from 'fs';
 
 const args = process.argv.slice(2);
 const production = args.includes('--production');
@@ -37,6 +38,22 @@ const workerCtx = await esbuild.context({
   minify: production,
 });
 
+// pr-this-ci, the runner for CI and scheduled use (docs/design/ci-precompute.md). It uses dist/logicWorker.js too.
+const version = JSON.parse(fs.readFileSync('package.json', 'utf8')).version;
+const cliCtx = await esbuild.context({
+  entryPoints: ['src/cli/main.ts'],
+  bundle: true,
+  format: 'cjs',
+  platform: 'node',
+  target: 'node18',
+  outfile: 'dist/cli.js',
+  banner: { js: '#!/usr/bin/env node' },
+  define: { PR_THIS_VERSION: JSON.stringify(version) },
+  sourcemap: !production,
+  minify: production,
+  logLevel: 'warning',
+});
+
 const ctx = await esbuild.context({
   entryPoints: ['src/extension.ts'],
   bundle: true,
@@ -51,8 +68,8 @@ const ctx = await esbuild.context({
 });
 
 if (watch) {
-  await Promise.all([ctx.watch(), workerCtx.watch()]);
+  await Promise.all([ctx.watch(), workerCtx.watch(), cliCtx.watch()]);
 } else {
-  await Promise.all([ctx.rebuild(), workerCtx.rebuild()]);
-  await Promise.all([ctx.dispose(), workerCtx.dispose()]);
+  await Promise.all([ctx.rebuild(), workerCtx.rebuild(), cliCtx.rebuild()]);
+  await Promise.all([ctx.dispose(), workerCtx.dispose(), cliCtx.dispose()]);
 }

@@ -99,7 +99,11 @@ export interface DistillOptions {
    * Also find who calls each changed rule (Java, C# and T-SQL), searching files outside the change. Only for the Change
    * Lens: never for background work. `exclude` is `prThis.excludeFromAI`.
    */
-  callers?: { exclude: readonly string[] };
+  callers?: {
+    exclude: readonly string[];
+    /** Most files searched per rule; the Change Lens uses `MAX_CANDIDATE_FILES`, CI may search the whole repository. */
+    maxFiles?: number;
+  };
   /** Called whenever a file's `logic`, `logicStatus` or `logicNote` changes. */
   onChange: (f: DiffFile) => void;
   signal?: AbortSignal;
@@ -151,7 +155,7 @@ export class SessionLogic {
       const later = opts.callers ? new Set(files.filter((f) => CALLER_LANGUAGES.has(fileLanguage(f)!))) : new Set<DiffFile>();
       await this.distillFiles(session, files, opts, (f) => !later.has(f) && release(f));
       if (opts.callers && !opts.signal?.aborted && hasCallerWork(files, opts.enabled)) {
-        await findCallers(session, this.source, { enabled: opts.enabled, exclude: opts.callers.exclude, onChange: opts.onChange, signal: opts.signal }).catch(() => undefined);
+        await findCallers(session, this.source, { enabled: opts.enabled, exclude: opts.callers.exclude, maxFiles: opts.callers.maxFiles, onChange: opts.onChange, signal: opts.signal }).catch(() => undefined);
       }
     } finally {
       for (const f of candidates) release(f);
