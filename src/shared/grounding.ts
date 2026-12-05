@@ -2,7 +2,7 @@
 // change: its files and LogicDistillery's rules. Shared by the extension host and the webview (no Node APIs here).
 // See docs/design/determinism-index.md.
 
-import { LOGIC_LANGUAGE_LABELS } from './logic';
+import { isCalculation, LOGIC_LANGUAGE_LABELS } from './logic';
 import type { ChangeSession, DiffFile } from './types';
 
 export type RefStatus = 'confirmed' | 'contradicted' | 'unchecked';
@@ -84,7 +84,7 @@ export function buildFactIndex(session: Pick<ChangeSession, 'files'>): FactIndex
     for (const r of l.rules) {
       const cells = r.afterCells ?? r.beforeCells;
       const where = cells ?? (r.after ? `lines ${r.after.start}–${r.after.end}` : r.before ? `lines ${r.before.start}–${r.before.end} before` : '');
-      const text = `${book ? 'Formula' : 'Rule'} ${r.name} (${r.change}) in ${f.path}${where ? `, ${where}` : ''}, ${from}`;
+      const text = `${book ? (isCalculation(r) ? 'Calculation' : 'Formula') : 'Rule'} ${r.name} (${r.change}) in ${f.path}${where ? `, ${where}` : ''}, ${from}`;
       addName(r.name, text);
       for (const c of [r.beforeCells, r.afterCells]) {
         const cell = c ? parseCell(c) : undefined;

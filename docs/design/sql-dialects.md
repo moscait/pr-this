@@ -12,11 +12,11 @@ how PR This picks a file's dialect and what changes for the user.
 | Pin v0.1.11 (distiller 1.8.0) | Released (1.3.0) | Every file's hash checked against my own download |
 | `.sql` files routed by dialect | Released (1.3.0) | `sqlDialect()` from the pinned `distiller.mjs` |
 | PostgreSQL and MySQL callers | Released (1.3.0) | Same as T-SQL: SQL calls SQL, and C# that runs it |
-| Commit summaries agree with LogicDistillery's CLI for `.sql` files | Waiting on LogicDistillery v0.1.12 | Rule agreed; the CLI fix and the shared fixture cases come with v0.1.12; see [Commit history](#commit-history) |
-| PostgreSQL pseudocode: `SELECT INTO`, `INSERT` | Coming in LogicDistillery v0.1.12 | Raw statement text today; see [Pseudocode quality](#pseudocode-quality) |
+| Commit summaries agree with LogicDistillery's CLI for `.sql` files | Done (unreleased) | The CLI fix is in v0.1.12 (LogicDistillery #43); the shared fixture has three SQL commits; see [Commit history](#commit-history) |
+| PostgreSQL and MySQL pseudocode: data statements | Done (unreleased) | v0.1.12 (LogicDistillery #45); see [Pseudocode quality](#pseudocode-quality) |
 | Python callers (type hints, v0.1.11) | Not started | Judged on real output first; see [Later](#later) |
 
-Released in 1.3.0 on v0.1.11. v0.1.12 (workbook logic, the CLI's history dialect fix, PostgreSQL `SELECT INTO`/`INSERT`) follows in a later release, which changes the distiller version again.
+Released in 1.3.0 on v0.1.11. v0.1.12 (distiller 1.9.0) is pinned for the next release.
 
 ## Settings
 
@@ -56,8 +56,13 @@ opt-in, as every language is today. `.pgsql` and `.psql` files are always Postgr
 LogicDistillery's commit summaries must stay byte-identical to PR This's. LogicDistillery confirmed the rule above on
 Dec 4 (one dialect per file, from the commit's blobs; an undecided file takes the majority of the commit's decided
 `.sql` files, each counted once; T-SQL on a tie or with none decided; the summary's `language` is the dialect used).
-v0.1.11's CLI reads the working-tree file instead, a bug it fixes in v0.1.12. The agreement fixture gains a PostgreSQL
-file, a MySQL file and an undecided migration then, on both sides.
+v0.1.11's CLI read the working-tree file instead; v0.1.12 fixes it. The shared fixture
+(`scripts/commit-logic-fixture.sh`) ends with three SQL commits, dated after the merge so the earlier commits keep
+their ids:
+
+- two PostgreSQL scripts, a MySQL script and an undecided `create table`, read as PostgreSQL by majority;
+- a script changed from PostgreSQL to MySQL, read as MySQL (its after side);
+- a commit with only an undecided script, read as T-SQL.
 
 ## As built
 
@@ -77,6 +82,12 @@ Checked on Dec 4 against the user's bar that every language gives meaningful pse
   `INSERT`'s column list. T-SQL gives `SET @x = col (from t WHERE …)` and `CALL INSERT INTO t(col = value)`. LogicDistillery
   fixes all three in v0.1.12, with fixture tests pinning the output, and checks `RETURNING`, `ON CONFLICT`,
   `INSERT … SELECT` and MySQL's `REPLACE`/`ON DUPLICATE KEY UPDATE` for the same pattern.
+
+**Rechecked on v0.1.12 (Dec 5):** PostgreSQL's `SELECT … INTO` now reads
+`SET v_limit = credit_limit  (from billing.customers WHERE id = p_customer)`, like T-SQL. `INSERT` lists
+`col = value`, `UPDATE` its assignments and `WHERE`, and `RETURNING … INTO v` reads `SET v = id (from the inserted
+row)`. A table read only inside a write or a `SELECT … INTO` no longer gets a call of its own, so it no longer lists
+that routine as a caller.
 
 ## Later
 

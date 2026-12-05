@@ -12,7 +12,7 @@ import { LogicModuleStore } from '../logic/modules';
 import { RuleIrCache, RuleIrSource } from '../logic/ruleIr';
 import { logicEligible, SessionLogic } from '../logic/session';
 import { cosmeticOnly } from '../risk/cosmetic';
-import { isCosmetic, isDataOnly, logicPillText, suggestedLanguages } from '../shared/logic';
+import { isCalculation, isCosmetic, isDataOnly, logicPillText, suggestedLanguages } from '../shared/logic';
 import type { ChangeSession, LogicLanguage } from '../shared/types';
 import { pricing } from './workbook';
 
@@ -59,15 +59,22 @@ test('workbooks: a changed formula is described with its cells, and given to the
   assert.equal(net.change, 'modified');
   assert.equal(net.afterCells, 'Invoice!B8');
   assert.match(net.afterPseudocode ?? '', /ROUND/i);
-  assert.deepEqual(f.logic!.rules.filter((x) => x.change !== 'reformatted').map((x) => x.name), ['Invoice.NetTotal']);
+  // The output's calculation (NetTotal with everything it uses) changes with it; its kind comes from rule_key.
+  assert.deepEqual(
+    f.logic!.rules.filter((x) => x.change !== 'reformatted').map((x) => `${x.key} ${isCalculation(x)}`),
+    ['calculation Invoice.NetTotal_calculation true', 'formula Invoice.NetTotal false'],
+  );
+  const calc = f.logic!.rules.find(isCalculation)!;
+  assert.equal(calc.afterCells, 'Invoice!B8', "a calculation has its output's cells");
   assert.equal(f.logic!.dataChanged, false);
-  assert.equal(logicPillText(f.logic!), '1 formula changed');
+  assert.equal(logicPillText(f.logic!), '1 formula changed · 1 calculation changed');
 
   // The AI gets the formulas in place of the diff git can't show.
   assert.equal(describedWorkbook(f), true);
   const facts = logicFacts(f, 4000)!;
   assert.match(facts, /Excel workbook pricing\.xlsx/);
-  assert.match(facts, /modified {2}Invoice\.NetTotal {2}\(Invoice!B8\)/);
+  assert.match(facts, /modified {2}formula Invoice\.NetTotal {2}\(Invoice!B8\)/);
+  assert.match(facts, /modified {2}calculation Invoice\.NetTotal_calculation {2}\(Invoice!B8\)/);
   const file = fileMessages(s, f, undefined, 20000, 'English');
   assert.match(file[1].content, /untrusted_logic/);
   assert.match(file[1].content, /git has no text diff/);
@@ -96,11 +103,13 @@ test('workbooks: a data-only edit, a new constant value, and a filled-down formu
   const k = (await described(r.dir, rate)).files[0].logic!;
   assert.deepEqual(k.fields.map((x) => `${x.name} ${x.change} ${x.beforeDeclaration} -> ${x.afterDeclaration}`), ['Rates.VipDiscountRate modified VipDiscountRate = 0.05 -> VipDiscountRate = 0.07']);
   // The constant is itself a cell that isn't a formula, so its data changed too.
-  assert.equal(logicPillText(k), '1 constant changed · data changed');
+  // A changed rate gives the constant and the calculation that uses it, but no formula.
+  assert.equal(logicPillText(k), '1 constant changed · 1 calculation changed · data changed');
+  assert.deepEqual(k.rules.filter((x) => x.change !== 'reformatted').map((x) => x.key), ['calculation Invoice.NetTotal_calculation']);
 
   const l = (await described(r.dir, lines)).files[0].logic!;
   const changed = l.rules.filter((x) => x.change !== 'reformatted');
-  assert.deepEqual(changed.map((x) => `${x.name} ${x.afterCells}`), ['Invoice.LineTotal Invoice!D2:D3'], 'one rule for the filled range');
+  assert.deepEqual(changed.filter((x) => !isCalculation(x)).map((x) => `${x.name} ${x.afterCells}`), ['Invoice.LineTotal Invoice!D2:D3'], 'one rule for the filled range');
 });
 
 test('workbooks: the risk shortcut, the commit summary, the suggestion banner and the size limit', async () => {
@@ -120,7 +129,7 @@ test('workbooks: the risk shortcut, the commit summary, the suggestion banner an
   const summary = await buildCommitSummary(src, r.dir, data, { enabled: xlsx, exclude: [] });
   assert.deepEqual([summary.complete, summary.cosmetic, summary.files[0].data_changed], [true, false, true]);
   const fs2 = await buildCommitSummary(src, r.dir, formula, { enabled: xlsx, exclude: [] });
-  assert.deepEqual(fs2.files[0].rules.filter((x) => x.change !== 'reformatted').map((x) => x.qualified_name), ['Invoice.NetTotal']);
+  assert.deepEqual(fs2.files[0].rules.filter((x) => x.change !== 'reformatted').map((x) => x.rule_key), ['calculation Invoice.NetTotal_calculation', 'formula Invoice.NetTotal']);
 
   // Off: the file is marked so the banner can offer Excel.
   const off = await described(r.dir, formula, new Set());

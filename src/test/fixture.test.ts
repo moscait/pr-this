@@ -22,7 +22,7 @@ test('shared test repository: every commit summarized as the contract says', asy
   execFileSync('sh', [path.join(process.cwd(), 'scripts', 'commit-logic-fixture.sh'), dir]);
   const log = execFileSync('git', ['log', '--first-parent', '--reverse', '--format=%H %s'], { cwd: dir, encoding: 'utf8' }).trim().split('\n');
   const src = new RuleIrSource(distiller, new RuleIrCache(fs.mkdtempSync(path.join(os.tmpdir(), 'pr-this-fixture-cache-'))));
-  const enabled = new Set<LogicLanguage>(['java', 'python']);
+  const enabled = new Set<LogicLanguage>(['java', 'python', 'tsql', 'postgresql', 'mysql']);
   const bySubject = new Map<string, LdCommitLogic>();
   const out: Record<string, LdCommitLogic> = {};
   for (const line of log) {
@@ -66,6 +66,12 @@ test('shared test repository: every commit summarized as the contract says', asy
   assert.equal(bySubject.get('rename')!.files[0].old_path, 'src/money.py');
   assert.deepEqual(brief('main'), { ...none, changes: ['function count(_):added'] });
   assert.deepEqual(brief('merge'), { ...none, changes: ['function round_money(_):modified'] }, 'compared with the first parent');
+
+  // SQL dialects: each file's from the commit's own blobs, by the rule agreed with LogicDistillery.
+  const languages = (subject: string) => bySubject.get(subject)!.files.map((f) => `${f.path} ${f.language}`);
+  assert.deepEqual(languages('sql decided'), ['db/001_init.sql postgresql', 'db/orders.sql postgresql', 'db/orders_copy.sql postgresql', 'db/shop.sql mysql']);
+  assert.deepEqual(languages('sql changed dialect'), ['db/orders.sql mysql'], 'the after side decides');
+  assert.deepEqual(languages('sql undecided'), ['db/002.sql tsql'], 'nothing decided: T-SQL');
 
   // Rule history over the same repository.
   const summary = (root: string, sha: string) => buildCommitLogic(src, root, sha, { enabled, exclude: [] });

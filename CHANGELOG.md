@@ -2,6 +2,16 @@
 
 All notable changes to PR This are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Excel workbooks show **calculations**: each output formula read together with every formula, validation and constant it uses, as one piece of pseudocode, for example the whole path from unit price and quantity to the rounded net total. A changed rate now shows the constant and the calculation it changes. Calculations carry their own tag in the Logic changes card, are counted on their own in the file pill, and are named as such to the AI.
+
+### Changed
+
+- LogicDistillery is pinned at v0.1.12 (distiller 1.9.0), so files are described again once. Workbook formulas read more plainly (lookups, conditional sums, ranges named by their headers), and PostgreSQL and MySQL data statements read like T-SQL's (`SELECT … INTO`, `INSERT`, `UPDATE`, `RETURNING`).
+
 ## [1.4.0] - 2026-12-05
 
 ### Added

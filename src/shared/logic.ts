@@ -82,6 +82,21 @@ export function isDataOnly(l: FileLogic): boolean {
   return l.language === 'xlsx' && noWorkbookLogic(l) && !!l.dataChanged;
 }
 
+/**
+ * A rule's kind: the first word of LogicDistillery's `rule_key` ("calculation Invoice.NetTotal_calculation"), which is
+ * part of its contract. Names are never parsed for it: a `_calculation` suffix only keeps names unique.
+ */
+export function ruleKind(r: Pick<ChangedRule, 'key'>): string | undefined {
+  const i = r.key?.indexOf(' ') ?? -1;
+  return i > 0 ? r.key!.slice(0, i) : undefined;
+}
+
+/**
+ * A workbook calculation: one output formula (a formula no other formula uses) read together with every formula,
+ * validation and constant it uses. It changes when any of them does.
+ */
+export const isCalculation = (r: Pick<ChangedRule, 'key'>) => ruleKind(r) === 'calculation';
+
 /** Short text for a file's logic pill, e.g. "2 rules changed · 1 reformatted" or "Cosmetic". */
 export function logicPillText(l: FileLogic): string {
   if (l.language === 'xlsx') {
@@ -89,13 +104,16 @@ export function logicPillText(l: FileLogic): string {
     if (isCosmetic(l)) return 'Formatting only';
   }
   if (isCosmetic(l)) return 'Cosmetic';
-  const changed = l.rules.filter((r) => r.change !== 'reformatted').length;
-  const fields = l.fields.filter((r) => r.change !== 'reformatted').length;
-  const reformatted = l.rules.length + l.fields.length - changed - fields;
   const book = l.language === 'xlsx';
+  const live = l.rules.filter((r) => r.change !== 'reformatted');
+  const calculations = book ? live.filter(isCalculation).length : 0;
+  const changed = live.length - calculations;
+  const fields = l.fields.filter((r) => r.change !== 'reformatted').length;
+  const reformatted = l.rules.length + l.fields.length - live.length - fields;
   const parts = [
     changed ? `${plural(changed, book ? 'formula' : 'rule')} changed` : '',
     fields ? `${plural(fields, book ? 'constant' : 'field')} changed` : '',
+    calculations ? `${plural(calculations, 'calculation')} changed` : '',
     book && l.dataChanged ? 'data changed' : '',
     reformatted ? `${reformatted} reformatted` : '',
   ].filter(Boolean);

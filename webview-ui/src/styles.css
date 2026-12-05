@@ -598,6 +598,7 @@ button.crumb:hover { background: var(--card-hover); color: var(--fg); }
 .fn-kind { font-family: inherit; font-size: 10px; padding: 0 5px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); }
 .fn-kind.added { color: var(--c-add); border-color: color-mix(in srgb, var(--c-add) 45%, transparent); }
 .fn-kind.removed { color: var(--c-del); border-color: color-mix(in srgb, var(--c-del) 45%, transparent); }
+.fn-kind.calc { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); cursor: help; }
 .fn-kind.over { color: var(--c-risk); border-color: color-mix(in srgb, var(--c-risk) 45%, transparent); }
 .mono { font-family: var(--mono); }
 
