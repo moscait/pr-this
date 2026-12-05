@@ -1,6 +1,10 @@
 import { Fragment, type ReactNode } from 'react';
+import { Ref } from '../grounding';
 
-/** Tiny, safe markdown renderer (no HTML injection): paragraphs, lists, headings, code, emphasis. */
+/**
+ * Tiny, safe markdown renderer (no HTML injection): paragraphs, lists, headings, code, emphasis. Used for AI text only,
+ * so its code spans are checked against the change's facts (`Ref`).
+ */
 export function Markdown({ text, className }: { text: string; className?: string }) {
   return <div className={`md ${className ?? ''}`}>{blocks(text)}</div>;
 }
@@ -70,7 +74,7 @@ export function inline(s: string): ReactNode {
   while ((m = re.exec(s))) {
     if (m.index > last) parts.push(s.slice(last, m.index));
     const t = m[0];
-    if (t.startsWith('`')) parts.push(<code key={k++}>{t.slice(1, -1)}</code>);
+    if (t.startsWith('`')) parts.push(<Ref key={k++} text={t.slice(1, -1)} />);
     else if (t.startsWith('**') || t.startsWith('__')) parts.push(<strong key={k++}>{t.slice(2, -2)}</strong>);
     else parts.push(<em key={k++}>{t.slice(1, -1)}</em>);
     last = m.index + t.length;

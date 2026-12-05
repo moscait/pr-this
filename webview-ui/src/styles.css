@@ -499,6 +499,9 @@ button.crumb:hover { background: var(--card-hover); color: var(--fg); }
 .md ul, .md ol { margin: 0.3em 0 0.7em; padding-left: 1.4em; }
 .md li { margin: 0.2em 0; }
 .md h3, .md h4, .md h5, .md h6 { margin: 0.9em 0 0.4em; font-size: 1em; }
+.ref { cursor: help; text-decoration-line: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+.ref-ok { text-decoration-style: dotted; text-decoration-color: color-mix(in srgb, var(--fg) 55%, transparent); }
+.ref-bad { text-decoration-style: wavy; text-decoration-color: var(--c-warn); }
 .md-code { background: var(--vscode-textCodeBlock-background, var(--card)); padding: 10px 12px; border-radius: 6px; overflow: auto; font-size: var(--mono-size); }
 .md-code code { background: none; padding: 0; }
 

@@ -2,6 +2,12 @@
 
 All notable changes to PR This are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- AI text marks the names it uses that the change's exact facts confirm. A file path, a rule, field or constant from LogicDistillery, a caller, a sheet or a workbook cell, written in code style in an explanation or an Ask answer, gets a dotted underline, and its tooltip shows the fact it matches (for example "Formula Invoice.NetTotal (modified) in pricing.xlsx, Invoice!B8, from LogicDistillery"). A clear near miss, such as a file the change has in another folder or `Rates.NetTotal` when the change has `Invoice.NetTotal`, gets a warning underline that says what the change has instead. Computed in the panel; nothing is sent anywhere.
+
 ## [1.3.0] - 2026-12-05
 
 ### Added
