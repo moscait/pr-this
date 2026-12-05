@@ -35,6 +35,13 @@ export default tseslint.config(
     },
   },
   {
+    // Code the CI runner shares with the extension must run without VS Code (docs/design/ci-precompute.md).
+    files: ['src/core/**/*.ts', 'src/logic/**/*.ts', 'src/metrics/**/*.ts', 'src/shared/**/*.ts', 'src/cli/**/*.ts'],
+    rules: {
+      'no-restricted-imports': ['error', { paths: [{ name: 'vscode', message: 'Shared with the CI runner, which runs without VS Code.' }] }],
+    },
+  },
+  {
     ignores: ['dist/**', 'dist-test/**', 'node_modules/**', 'esbuild.mjs', 'eslint.config.mjs', 'webview-ui/vite.config.mts'],
   },
 );
