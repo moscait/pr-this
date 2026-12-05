@@ -176,6 +176,8 @@ export interface RuleCaller {
   line: number;
   /** The interface or base type the call goes through, when it could reach several implementations. */
   via?: string;
+  /** For a call that may reach the rule: why its target couldn't be determined. */
+  reason?: string;
 }
 
 /**
@@ -185,6 +187,8 @@ export interface RuleCaller {
 export interface RuleCallers {
   side: 'before' | 'after';
   callers: RuleCaller[];
+  /** Calls with the rule's method name whose target LogicDistillery couldn't determine, so they may reach it. */
+  unresolved?: RuleCaller[];
   /** Files searched: the files that mention the rule's name, up to the limit. */
   searched: number;
   /** Files that mention the name; more than `searched` when the limit cut the search. */

@@ -67,7 +67,7 @@ async function handle(req: WorkerRequest): Promise<unknown> {
     case 'callers': {
       const d = await distiller(req.language);
       const documents = req.documents.map((x) => relocate(JSON.parse(x.ir), x.path));
-      return unwrap(d.query({ op: 'callers', documents, name: req.name })).result;
+      return unwrap(d.query({ op: 'callers', documents, names: req.names })).result;
     }
     case 'commitChanges': {
       const d = await distiller(req.language);

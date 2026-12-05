@@ -475,7 +475,7 @@ export class LensPanel {
   /** Whether `rel` holds a caller found for one of this session's changed rules, on `side`. */
   private isCallerPath(rel: string, side: 'old' | 'new'): boolean {
     const want = side === 'old' ? 'before' : 'after';
-    return this.session.files.some((f) => f.logic?.rules.some((r) => r.callers?.side === want && r.callers.callers.some((c) => c.path === rel)));
+    return this.session.files.some((f) => f.logic?.rules.some((r) => r.callers?.side === want && [...r.callers.callers, ...(r.callers.unresolved ?? [])].some((c) => c.path === rel)));
   }
 
   private isSafeRepoPath(rel: string): boolean {

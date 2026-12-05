@@ -63,7 +63,17 @@ export interface LdCallEdge {
   caller: LdRuleRef;
   line?: number;
   call: string;
-  resolution: { status: string; via?: string; target?: LdRuleRef; targets?: LdRuleRef[] };
+  /** `reason`: why an unresolved call's target is unknown. */
+  resolution: { status: string; via?: string; reason?: string; target?: LdRuleRef; targets?: LdRuleRef[] };
+}
+
+/** One rule's entry in the `callers` query's `names` form (v0.1.10), in request order. */
+export interface LdCallersOf {
+  name: string;
+  /** Calls that resolve to the rule. */
+  callers: LdCallEdge[];
+  /** Calls with the rule's method name whose target couldn't be determined: they may reach it. */
+  unresolved: LdCallEdge[];
 }
 
 type LdChange = 'added' | 'removed' | 'modified' | 'reformatted';
@@ -111,7 +121,7 @@ export type WorkerRequest =
   /** Compare two RuleIR documents (JSON text; absent for a side the file did not exist on). */
   | { id: number; op: 'changedRules'; language: LogicLanguage; before?: string; after?: string; hunks: LdHunk[] }
   /** Calls that resolve to the rule `name`, across `documents` (RuleIR as JSON text, each with the path it is at now). */
-  | { id: number; op: 'callers'; language: LogicLanguage; documents: { path: string; ir: string }[]; name: string }
+  | { id: number; op: 'callers'; language: LogicLanguage; documents: { path: string; ir: string }[]; names: string[] }
   /** A commit's logic summary from every changed file at once; answers with the summary only. Any loaded module can. */
   | { id: number; op: 'commitChanges'; language: LogicLanguage; files: LdCommitFile[]; undescribed: string[] };
 
