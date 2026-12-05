@@ -52,7 +52,7 @@ The exact pipeline the extension already runs, without VS Code:
 
 - **Per blob (left out for now):** LogicDistillery's RuleIR of each changed file's sides, keyed like the extension's
   cache, would also help local work: the before side of an uncommitted edit is usually a blob CI has distilled. Step 1
-  measured it at over three times the size of the results, so it is not in bundles. If it's wanted later, it belongs in
+  measured it at over three times the size of the results, so it is not in bundles (decision 9). If it's wanted later, it belongs in
   a store of its own rather than in every commit's note.
 - **Per commit (against its first parent):** the finished results the panel shows: each file's logic changes
   (`FileLogic`), metrics, and callers. With these, the extension doesn't have to load a language module at all for
@@ -266,6 +266,8 @@ project):
 7. **Scheduled mode is commits-only at first**; PR bundles there need the host's API and come later.
 8. **Keys:** the extension trusts a list of public keys, so rotation never invalidates existing bundles. A self-hosted
    runner's private key is a `0600` file. See [Keys](#keys).
+9. **LogicDistillery's raw parsed output (RuleIR) stays out of bundles** (Dec 5, after step 1's measurements): it is
+   over three times the size of the results. If it's wanted later for local edits, it gets a store of its own.
 
 ## As built (step 1)
 
