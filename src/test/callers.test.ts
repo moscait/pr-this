@@ -327,3 +327,42 @@ test('typeNames and filesDeclaring: supertypes by simple name; only declarations
     fs.rmSync(r.dir, { recursive: true, force: true });
   }
 });
+
+test("callers: a rule gets only the calls that resolve to it, not those of another rule with the same name", async () => {
+  const r = repo();
+  try {
+    r.write('src/p/Fees.java', 'package p;\npublic class Fees {\n  public int lateFee(int days) {\n    return days > 5 ? 10 : 0;\n  }\n}\n');
+    r.write('src/p/Penalty.java', 'package p;\npublic class Penalty {\n  public int lateFee(int days) {\n    return days * 2;\n  }\n}\n');
+    r.write('src/p/Invoice.java', 'package p;\npublic class Invoice {\n  private Fees fees;\n  private Penalty penalty;\n  int close(int d) {\n    return fees.lateFee(d);\n  }\n  int punish(int d) {\n    return penalty.lateFee(d);\n  }\n}\n');
+    r.commit('one');
+    r.write('src/p/Fees.java', 'package p;\npublic class Fees {\n  public int lateFee(int days) {\n    return days > 3 ? 10 : 0;\n  }\n}\n');
+    const sha = r.commit('two');
+    const { rule } = await withCallers(await commitSession(r.dir, sha, []), ['java']);
+    assert.deepEqual(callersOf(rule('src/p/Fees.java', 'Fees.lateFee')), ['Invoice.close@src/p/Invoice.java:5']);
+  } finally {
+    fs.rmSync(r.dir, { recursive: true, force: true });
+  }
+});
+
+test('callers (TypeScript): methods through declared types, functions through imports, each to its own module', async () => {
+  const r = repo();
+  try {
+    r.write('src/fees.ts', 'export class Fees {\n  lateFee(days: number): number {\n    return days > 5 ? 10 : 0;\n  }\n}\nexport function run(): number {\n  return 1;\n}\n');
+    r.write('src/other.ts', 'export function run(): number {\n  return 2;\n}\nexport function useOther(): number {\n  return run();\n}\n');
+    r.write(
+      'src/invoice.ts',
+      "import { Fees, run } from './fees';\nexport class Invoice {\n  private fees: Fees = new Fees();\n  close(days: number): number {\n    return this.fees.lateFee(days) + run();\n  }\n}\nexport function settle(f: Fees, d: number): number {\n  return f.lateFee(d);\n}\nexport function other(x: { lateFee(n: number): number }): number {\n  return x.lateFee(1);\n}",
+    );
+    r.commit('one');
+    r.write('src/fees.ts', 'export class Fees {\n  lateFee(days: number): number {\n    return days > 3 ? 10 : 0;\n  }\n}\nexport function run(): number {\n  return 4;\n}\n');
+    const sha = r.commit('two');
+    const { rule } = await withCallers(await commitSession(r.dir, sha, []), ['typescript']);
+    const late = rule('src/fees.ts', 'Fees.lateFee');
+    assert.deepEqual(callersOf(late), ['Invoice.close@src/invoice.ts:4', 'settle@src/invoice.ts:8'], 'a structural type is not Fees');
+    const run = rule('src/fees.ts', 'run');
+    assert.deepEqual(callersOf(run), ['Invoice.close@src/invoice.ts:4'], "not other.ts's own run");
+    assert.equal(run?.callers?.unresolved, undefined, 'a function outside a class has no possible callers');
+  } finally {
+    fs.rmSync(r.dir, { recursive: true, force: true });
+  }
+});

@@ -14,11 +14,12 @@ import type { LdCallEdge, LdCallersOf } from './protocol';
 import type { RuleIrSource } from './ruleIr';
 
 /** Languages whose calls LogicDistillery resolves across files today. */
-export const CALLER_LANGUAGES: ReadonlySet<LogicLanguage> = new Set(['java', 'csharp', 'tsql', 'postgresql', 'mysql']);
+export const CALLER_LANGUAGES: ReadonlySet<LogicLanguage> = new Set(['java', 'csharp', 'typescript', 'tsql', 'postgresql', 'mysql']);
 
 /** Languages whose code can call a rule in each language: C# runs SQL procedures and functions, and SQL calls SQL. */
 const FAMILY: Partial<Record<LogicLanguage, LogicLanguage[]>> = {
   java: ['java'],
+  typescript: ['typescript'],
   csharp: ['csharp', 'tsql', 'postgresql', 'mysql'],
   tsql: ['tsql', 'csharp'],
   postgresql: ['postgresql', 'csharp'],
@@ -27,6 +28,7 @@ const FAMILY: Partial<Record<LogicLanguage, LogicLanguage[]>> = {
 
 const PATTERNS: Partial<Record<LogicLanguage, string[]>> = {
   java: ['*.java'],
+  typescript: ['*.ts', '*.tsx', '*.mts', '*.cts'],
   csharp: ['*.cs'],
   tsql: ['*.sql'],
   postgresql: ['*.sql', '*.pgsql', '*.psql'],
@@ -249,8 +251,8 @@ export async function findCallers(session: ChangeSession, source: RuleIrSource, 
         const own = new Set(paths);
         const inOwn = (e: LdCallEdge) => own.has(e.caller.file_path);
         const rulePath = side === 'before' ? (j.file.oldPath ?? j.file.path) : j.file.path;
-        const callers = answer ? toCallers(answer.callers.filter(inOwn), j.rule.name, rulePath) : [];
-        const unresolved = answer ? toCallers(answer.unresolved.filter(inOwn), j.rule.name, rulePath) : [];
+        const callers = answer ? toCallers(answer.callers.filter((e) => inOwn(e) && reaches(e, rulePath)), j.rule.name, rulePath) : [];
+        const unresolved = answer && !bindsByImport(j) ? toCallers(answer.unresolved.filter(inOwn), j.rule.name, rulePath) : [];
         const related = paths.length - searched.length;
         j.rule.callers = {
           side,
@@ -305,6 +307,24 @@ async function loadDocs(
     }
   }
   return out;
+}
+
+/**
+ * A TypeScript function outside a class is reached only through its module or an import, which LogicDistillery
+ * resolves. A call it can't resolve is to a local function or parameter of that name, or a method on an object, so it
+ * is never a possible caller.
+ */
+const bindsByImport = (j: Job) => j.language === 'typescript' && !j.rule.name.includes('.');
+
+/**
+ * Whether a resolved call reaches the rule in `rulePath`. A query by name returns the calls of every rule with that name
+ * (its last segment) in any file, so two modules' own `run` functions would share their callers; each call's resolved
+ * target names its file. A call with no target file is kept.
+ */
+export function reaches(e: LdCallEdge, rulePath: string): boolean {
+  const targets = e.resolution.target ? [e.resolution.target] : (e.resolution.targets ?? []);
+  const files = targets.map((t) => t.file_path).filter((p): p is string => !!p);
+  return !files.length || files.includes(rulePath);
 }
 
 /** One entry per calling rule and line, leaving out the rule calling itself. Also used for the unresolved calls. */

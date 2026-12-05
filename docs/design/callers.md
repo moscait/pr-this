@@ -13,6 +13,7 @@ of the [LogicDistillery integration](logic-distillery.md#phased-plan).
 | Rule cards show callers (Lines) | Released (1.0.0) | `CallersRow` in `Logic.tsx`; links open the caller at that side of the change |
 | File and Ask prompts include callers | Released (1.0.0) | In `logicFacts`, so the overview's stand-in rules carry them too |
 | Supertypes followed, so inherited calls resolve | Released (1.1.0) | `filesDeclaring`, `typeNames` in `src/logic/callers.ts`; see [Supertypes](#supertypes) |
+| TypeScript callers; each rule keeps only the calls resolved to its own file | Done (unreleased) | LogicDistillery v0.1.13 resolves TypeScript calls through declared types; see [TypeScript, and rules sharing a name](#typescript-and-rules-sharing-a-name) |
 | LogicDistillery: `callers` for several names at once, and unresolved calls | Released (1.2.0) | LogicDistillery v0.1.10; see [Asks of LogicDistillery](#asks-of-logicdistillery) |
 
 ## Summary
@@ -188,8 +189,29 @@ Both shipped in LogicDistillery v0.1.10 and are used from PR This's v0.1.10 pin:
   since they can't reach the rule. The card shows them dimmed as **May also be called by**, with the reason on hover, and
   the prompts as "may also be called by (receiver type unknown)". Such an entry has no line of its own, so it points at
   the calling rule's first line.
-- Not done yet: turning callers on for Python, JavaScript and TypeScript, where most calls are unresolved today. That
-  would show possible callers only, and needs its own wording.
+- Not done yet: turning callers on for Python and JavaScript, where most calls are unresolved today. That would show
+  possible callers only, and needs its own wording.
+
+## TypeScript, and rules sharing a name
+
+- **Rules sharing a name.** `callers` matches a name by its last segment, in every file. So two modules that each have
+  their own `run` function shared each other's callers. Java and C# methods are named with their class, so this mostly
+  affected unqualified names. Each call's resolved target names its file (`resolution.target.file_path`, or any of
+  `resolution.targets` for candidates), and a rule now keeps only the calls that reach its own file (`reaches`). A call
+  with no target file is kept. LogicDistillery v0.1.14 adds a `file_path` to the query (LD PR #50), which would do the
+  same filtering on its side.
+- **TypeScript** (LogicDistillery v0.1.13): method calls resolve through declared types (fields, parameters), and
+  function calls through the module and its imports. A structural type such as `x: { lateFee(n: number): number }` is
+  correctly not a caller of `Fees.lateFee`. Files searched: `*.ts`, `*.tsx`, `*.mts`, `*.cts`; declaration files hold no
+  code and are skipped.
+- **No possible callers for a TypeScript function outside a class.** Its calls bind through imports, which
+  LogicDistillery resolves. A call it can't resolve is to a local function or parameter of the same name, or a method on
+  an object, so it can't reach the rule; on this repository such lists were all noise (`git(...)` closures in tests,
+  `p.resolve()` on promises). Methods keep **May also be called by**, since a receiver of unknown type may be the class.
+- **Known gap:** a local function that shadows an imported one (`const run = () => 3; return run();`) is resolved to the
+  import, so it shows as a caller. Reported to LogicDistillery.
+- **Checked** on this repository's own commits (for example 524deff, 20+ new functions across `src/ci` and `src/cli`):
+  every listed caller was right.
 
 ## Decisions (Dec 2, 2026)
 

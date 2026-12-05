@@ -4,9 +4,17 @@ All notable changes to PR This are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+
+- **Callers for TypeScript**: under each changed method or function, the rules that call it. Method calls are followed through declared types, and function calls through imports.
+
 ### Changed
 
 - LogicDistillery is pinned at v0.1.13 (distiller 1.10.0), so files are described again once. Rule names keep the space in multi-word SQL types, for example `procedure shop_check(INT UNSIGNED)`.
+
+### Fixed
+
+- A rule's callers no longer include calls to another rule of the same name in a different file, such as two modules' own `run` functions.
 
 ## [1.5.1] - 2026-12-05
 
