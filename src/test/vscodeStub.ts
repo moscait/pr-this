@@ -127,7 +127,10 @@ export const window = {
   showInformationMessage: (...args: any[]) => answer('info', args),
   showWarningMessage: (...args: any[]) => answer('warning', args),
   showErrorMessage: (...args: any[]) => answer('error', args),
+  withProgress: <T>(_opts: unknown, task: (progress: { report: () => void }) => Promise<T>) => task({ report: () => undefined }),
 };
+
+export const ProgressLocation = { SourceControl: 1, Window: 10, Notification: 15 } as const;
 
 export const executed: { command: string; args: unknown[] }[] = [];
 
@@ -144,7 +147,7 @@ export const Uri = {
   joinPath: (base: { fsPath: string }, ...parts: string[]) => ({ fsPath: [base.fsPath, ...parts].join('/') }),
 };
 
-const stub = { EventEmitter, TreeItem, TreeItemCollapsibleState, ThemeColor, ThemeIcon, MarkdownString, ConfigurationTarget, workspace, window, commands, Uri };
+const stub = { EventEmitter, TreeItem, TreeItemCollapsibleState, ThemeColor, ThemeIcon, MarkdownString, ConfigurationTarget, ProgressLocation, workspace, window, commands, Uri };
 
 const M = Module as unknown as { _load: (request: string, ...rest: unknown[]) => unknown };
 const load = M._load;

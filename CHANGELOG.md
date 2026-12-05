@@ -2,7 +2,7 @@
 
 All notable changes to PR This are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.3.0] - 2026-12-05
 
 ### Added
 
@@ -11,6 +11,11 @@ All notable changes to PR This are listed here. The format follows [Keep a Chang
 ### Changed
 
 - LogicDistillery is pinned at v0.1.11 (distiller 1.8.0), so files are described again once.
+
+### Fixed
+
+- AI provider setup checks the API key before saving it. A key the provider rejects (401 or 403) is no longer saved and no model list is offered with it: PR This says the key was rejected and asks for another one, or keeps your current settings if you cancel. An unreachable local server (Ollama, LM Studio) says so, with **Try Again** or **Enter Model Name**, instead of an empty model list.
+- Ollama: only models that can chat are listed and auto-detected. Embedding and classifier models (Ollama's `completion` capability is missing) were sometimes auto-picked, and every explanation then failed with "does not support chat". That error now also says to choose a model that can chat.
 
 ## [1.2.0] - 2026-12-04
 

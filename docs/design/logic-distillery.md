@@ -30,7 +30,7 @@ Phase 1 shipped in PR This 0.8.0 ([PR #26](https://github.com/moscait/pr-this/pu
 | LogicDistillery v0.1.9 and v0.1.10: `commit-logic/2` (`previous_rule_key`); `callers` for several names, with unresolved calls | 5, 4 (LogicDistillery) | Done | Released in [v0.1.9](https://github.com/moscait/logic-distillery-releases/releases/tag/v0.1.9) and [v0.1.10](https://github.com/moscait/logic-distillery-releases/releases/tag/v0.1.10). Distiller still 1.7.0. PR This pins v0.1.10 in 1.2.0 (#45, #47). |
 | Logic across history (with LogicDistillery P4) | 5 | Released (1.2.0) | [logic-history.md](logic-history.md): the logic index, **Rule changed…** and **Hide cosmetic-only commits** filters (#43, #44), and rule history (#45) |
 | Spreadsheet formulas (`xlsx`) | 1.x | Released (1.2.0) | [spreadsheets.md](spreadsheets.md): step 1, workbooks in logic changes, the prompts and the suggestion banner (#46) |
-| SQL dialects: PostgreSQL and MySQL (v0.1.11) | 1.x | Done (unreleased) | [sql-dialects.md](sql-dialects.md): `.sql` files routed by `sqlDialect()`; released with v0.1.12 |
+| SQL dialects: PostgreSQL and MySQL (v0.1.11) | 1.x | Released (1.3.0) | [sql-dialects.md](sql-dialects.md): `.sql` files routed by `sqlDialect()` |
 
 ## Summary and goals
 

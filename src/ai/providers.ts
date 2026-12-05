@@ -294,9 +294,11 @@ async function request(url: string, init: RequestInit, cfg: ProviderConfig): Pro
       /* not json */
     }
     const auth = res.status === 401 || res.status === 403;
+    // A model that can't chat (an embedding or classifier model): say what to do about it.
+    const noChat = /does not support chat/i.test(String(body));
     throw new ProviderError(
-      `${PROVIDERS[cfg.id].label} returned ${res.status}${auth ? ' (check your API key)' : ''}: ${String(body).slice(0, 400)}`,
-      auth || res.status === 404,
+      `${PROVIDERS[cfg.id].label} returned ${res.status}${auth ? ' (check your API key)' : ''}: ${String(body).slice(0, 400)}${noChat ? '. Choose a model that can chat under Configure AI provider.' : ''}`,
+      auth || res.status === 404 || noChat,
       res.status,
     );
   }
@@ -539,13 +541,29 @@ function ollamaBase(url: string): string {
   return trimSlash(url).replace(/\/v1$/, '').replace(/\/api$/, '');
 }
 
+/** Whether an Ollama model can chat, from `/api/show`'s capabilities (Ollama 0.6 and later); true when unknown. */
+async function ollamaCanChat(base: string, model: string, cfg: ProviderConfig, signal?: AbortSignal): Promise<boolean> {
+  try {
+    const res = await request(`${ollamaBase(base)}/api/show`, { method: 'POST', signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model }) }, cfg);
+    const caps = ((await res.json()) as { capabilities?: unknown }).capabilities;
+    return !Array.isArray(caps) || caps.includes('completion');
+  } catch (e) {
+    if ((e as Error).name === 'AbortError') throw e;
+    return true;
+  }
+}
+
 export async function listModels(cfg: ProviderConfig, signal?: AbortSignal): Promise<string[]> {
   const base = trimSlash(cfg.baseUrl);
   switch (cfg.id) {
     case 'ollama': {
       const res = await request(`${ollamaBase(base)}/api/tags`, { signal }, cfg);
       const j = (await res.json()) as { models?: { name: string }[] };
-      return (j.models ?? []).map((m) => m.name);
+      const names = (j.models ?? []).map((m) => m.name);
+      // Only models that can chat: Ollama lists embedding and classifier models too, which fail with "does not support
+      // chat". A model whose capabilities can't be read (an older Ollama) is kept.
+      const chats = await Promise.all(names.map((n) => ollamaCanChat(base, n, cfg, signal)));
+      return names.filter((_, i) => chats[i]);
     }
     case 'anthropic': {
       const res = await request(
