@@ -54,6 +54,8 @@ export interface RunnerConfig extends CiSettings {
   limits?: CiLimits;
   /** The branch the repository's settings file is read from. Absent: `origin/HEAD`, then `main`, then `master`. */
   defaultBranch?: string;
+  /** The private key file bundles are signed with (a `0600` file on a self-hosted runner). */
+  signingKey?: string;
 }
 
 /** Settings after the layers are combined: what a run actually used, recorded in its bundle. */
@@ -193,6 +195,10 @@ export function parseSettings(raw: unknown, source: string): { settings: RunnerC
   if (o.defaultBranch !== undefined) {
     if (typeof o.defaultBranch === 'string' && /^[\w./-]+$/.test(o.defaultBranch)) settings.defaultBranch = o.defaultBranch;
     else warn('defaultBranch');
+  }
+  if (o.signingKey !== undefined) {
+    if (typeof o.signingKey === 'string' && o.signingKey) settings.signingKey = o.signingKey;
+    else warn('signingKey');
   }
   return { settings, warnings };
 }
