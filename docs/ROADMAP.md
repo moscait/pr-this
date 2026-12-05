@@ -1,0 +1,76 @@
+# Roadmap
+
+What's done and what's left, at a glance. Each item links to the design doc that has the details and is the record;
+this page only collects their status. Update it in the same PR as the design doc.
+
+Last updated: 2026-12-05, after the 1.6.0 release.
+
+## Logic changes (LogicDistillery)
+
+See [logic-distillery.md](design/logic-distillery.md).
+
+- [x] Rule cards with before/after pseudocode, logic pills, cosmetic-only files (0.8.0)
+- [x] File and Ask prompts use the changed rules as facts (0.8.0)
+- [x] Overview grounding and cosmetic-only weighting (1.0.0)
+- [x] Code metrics from LogicDistillery, including Python and T-SQL (1.0.0)
+- [x] Field changes and stable rule keys (1.1.0)
+- [x] Suggest turning on languages a change uses ([logic-suggest.md](design/logic-suggest.md), 1.1.0)
+- [x] Logic across history: logic index, **Rule changed…** filter, rule history ([logic-history.md](design/logic-history.md), 1.2.0)
+- [x] Excel workbooks ([spreadsheets.md](design/spreadsheets.md), 1.2.0)
+- [x] PostgreSQL and MySQL ([sql-dialects.md](design/sql-dialects.md), 1.3.0)
+- [x] Workbook calculations; PostgreSQL and MySQL data statements (LogicDistillery v0.1.12, 1.5.0)
+- [x] LogicDistillery v0.1.13: TypeScript calls resolved through types (1.6.0)
+- [ ] Pin LogicDistillery v0.1.14 when it ships: a local name shadowing an import is no longer taken for the import, and
+      `callers` takes a `file_path`
+- [ ] Excel: code that reads or writes a cell, linked to its formula
+      ([spreadsheets.md, step 2](design/spreadsheets.md#step-2-code-that-reads-or-writes-cells))
+- [ ] Excel templates (`.xltx`, `.xltm`): asked LogicDistillery, no answer yet
+
+## Callers
+
+See [callers.md](design/callers.md).
+
+- [x] Java, C# and T-SQL, in rule cards and prompts (1.0.0)
+- [x] Supertypes followed, so inherited calls resolve (1.1.0)
+- [x] Several names per query; **May also be called by** for unresolved calls (1.2.0)
+- [x] PostgreSQL and MySQL (1.3.0)
+- [x] TypeScript; each rule keeps only the calls resolved to its own file (1.6.0)
+- [ ] Python, through type hints, once real output from a typed project is worth listing
+      ([sql-dialects.md, Later](design/sql-dialects.md#later))
+- [ ] JavaScript, once LogicDistillery resolves most of its calls
+- [ ] SQL run from application code (Java, Python, TypeScript) as callers of procedures and tables
+
+## Trusting the AI (determinism index)
+
+See [determinism-index.md](design/determinism-index.md).
+
+- [x] References in AI text marked confirmed or contradicted (1.4.0)
+- [x] "x% deterministic" meter per view and per Ask answer, with a breakdown (1.4.0; renamed from "exact" in 1.5.1)
+- [ ] One number for the whole change
+
+## Risk filter
+
+See [risk-filter.md](design/risk-filter.md).
+
+- [x] Risk index, background scan, filter, Changes view icons (1.0.0)
+- [x] Cosmetic-only commits rated low without AI (1.0.0)
+
+## PR This CI (precomputed results)
+
+See [ci-precompute.md](design/ci-precompute.md). The `pr-this-ci` tool isn't part of the extension package yet.
+
+- [x] Design, with decisions on retention, callers, hosts and settings
+- [x] Step 1: headless runner (`pr-this-ci run`, `settings`)
+- [x] Step 2: signed bundles stored as git notes (`keygen`, `run --sign --note --push`, `verify`)
+- [x] Step 2: retention and reruns (`prune`, `backfill`)
+- [ ] Step 3: the extension uses a bundle when one verifies, and computes locally otherwise
+- [ ] Step 4: a Forgejo/Gitea workflow, then GitHub; publish `pr-this-ci`
+- [ ] Step 5: scheduled mode for a self-hosted box, with no CI (mirrors)
+- [ ] Step 6: AI results computed in CI, opt-in (later)
+
+## Other IDEs
+
+Deferred; the order isn't decided. See [netbeans-plugin.md](design/netbeans-plugin.md).
+
+- [ ] JetBrains
+- [ ] NetBeans
