@@ -1,0 +1,92 @@
+# Forgejo Actions / Gitea Actions workflow for PR This CI.
+# Copy to `.forgejo/workflows/pr-this.yml` (or `.gitea/workflows/pr-this.yml`).
+#
+# Setup:
+# 1. Generate a signing key pair once: `npx pr-this-ci keygen --out pr-this-ci.pem`
+# 2. Save the private key PEM as a repository secret named `PR_THIS_CI_SIGNING_KEY`.
+# 3. Put the printed `ed25519:...` public key into `.vscode/settings.json` under `prThis.ci.publicKeys`.
+#
+# To push notes to a separate results repository instead of `origin`, set `PUSH_REMOTE` below (and match
+# `prThis.ci.results` in `.vscode/settings.json`).
+
+name: PR This CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    types: [opened, synchronize, reopened]
+  schedule:
+    # Weekly retention cleanup (Sunday 03:00 UTC)
+    - cron: '0 3 * * 0'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Operation to run'
+        type: choice
+        default: backfill
+        options:
+          - backfill
+          - prune
+          - commit
+      range:
+        description: 'Commit range for backfill (BASE..HEAD; leave empty to use branch)'
+        type: string
+        default: ''
+      branch:
+        description: 'Branch for backfill (defaults to the repository default branch)'
+        type: string
+        default: ''
+      since:
+        description: 'Only backfill commits since this date (e.g. "90 days ago")'
+        type: string
+        default: ''
+      limit:
+        description: 'Maximum commits to backfill'
+        type: string
+        default: '200'
+      force:
+        description: 'Recompute bundles that already exist for this distiller version'
+        type: boolean
+        default: false
+      dry_run:
+        description: 'Dry run (for prune)'
+        type: boolean
+        default: false
+
+jobs:
+  pr-this:
+    name: Compute & sign PR This bundles
+    runs-on: ubuntu-latest
+    # Never expose the signing secret to pull requests from forks.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/pr-this-ci-cache
+          key: pr-this-ci-${{ runner.os }}-v1
+          restore-keys: |
+            pr-this-ci-${{ runner.os }}-
+
+      - name: Run PR This CI
+        uses: moscait/pr-this/ci@v1
+        with:
+          mode: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'auto' }}
+          signing-key: ${{ secrets.PR_THIS_CI_SIGNING_KEY }}
+          push: origin
+          range: ${{ inputs.range }}
+          branch: ${{ inputs.branch }}
+          since: ${{ inputs.since }}
+          limit: ${{ inputs.limit }}
+          force: ${{ inputs.force }}
+          dry-run: ${{ inputs.dry_run }}
+          cache-dir: ${{ runner.temp }}/pr-this-ci-cache

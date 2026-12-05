@@ -1,8 +1,10 @@
 # Only dist/ (extension + webview bundle), media/, README, CHANGELOG, SECURITY, LICENSE and package.json ship.
 .vscode/**
 .github/**
+ci/**
 src/**
 webview-ui/**
+dist-ci/**
 dist-test/**
 demo/**
 scripts/**

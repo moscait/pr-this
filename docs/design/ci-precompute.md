@@ -12,7 +12,7 @@ module hashes recorded, downloads cached).
 | 1. Headless runner (`src/cli/`) for exact results | Done (unreleased) | `pr-this-ci run` and `settings`; see [As built (step 1)](#as-built-step-1) |
 | 2. Signed bundles, stored as git notes | Done (unreleased) | `keygen`, `run --sign --note --push`, `verify`; `backfill`, `prune`; see [As built (step 2)](#as-built-step-2) and [Retention and backfill, as built](#retention-and-backfill-as-built) |
 | 3. The extension uses a bundle when one verifies | Done (unreleased) | `prThis.ci.publicKeys`, `prThis.ci.results`, `prThis.ci.fetch`; see [As built (step 3)](#as-built-step-3) |
-| 4. Forgejo/Gitea workflow, then GitHub | Not started | One Actions-style workflow; see [Hosts](#hosts) |
+| 4. Forgejo/Gitea workflow, then GitHub | Done (unreleased) | `ci/action.yml`, `ci/workflows/`, `ci/Dockerfile`, `package:ci`, and `release.yml`; see [As built (step 4)](#as-built-step-4) |
 | 5. Scheduled mode for a self-hosted box (mirrors) | Not started | No CI needed; see [Without CI](#without-ci-a-scheduled-runner) |
 | 6. AI results computed in CI (opt-in) | Later | Labelled as precomputed; see [AI results](#ai-results-later) |
 
@@ -384,6 +384,25 @@ project):
   ("Computed in CI for this commit" / "this range"), in card tags (`LogicDistillery · CI`, `CI`), and in caller rows
   ("searched the whole repository in CI" or "limit reached" when capped). The determinism meter treats them identically
   to locally computed exact results.
+
+## As built (step 4)
+
+- **Portable Action** (`ci/action.yml`): one composite Actions-format action (`moscait/pr-this/ci@v1`) for Forgejo
+  Actions, Gitea Actions, and GitHub Actions. Passes all inputs through `env:` (no raw `${{ ... }}` interpolation in
+  shell code), handles `auto`, `commit`, `range`, `backfill`, and `prune`, and uses `pr-this-ci` on `PATH` when present
+  (for container runs) or `npx --yes pr-this-ci@<version>` otherwise.
+- **Workflow templates** (`ci/workflows/forgejo-gitea.yml`, `ci/workflows/github.yml`, `ci/README.md`): full checkout
+  (`fetch-depth: 0`), commit bundles on `push`, range bundles on same-repo `pull_request` (fork PRs skipped so
+  `PR_THIS_CI_SIGNING_KEY` is never exposed), weekly `schedule` prune, `workflow_dispatch` inputs for manual backfill
+  and prune, and module cache reuse.
+- **Packaging & container** (`scripts/stage-ci-package.mjs`, `npm run package:ci`, `ci/Dockerfile`): stages a
+  zero-dependency `pr-this-ci` npm package (`dist-ci/`) sharing the extension's version, license, and metadata, plus a
+  minimal `node:24-alpine` + `git` container image running as `node` with `PR_THIS_CI_CACHE=/cache` and no bundled
+  LogicDistillery modules. Both `ci/**` and `dist-ci/**` are kept out of the VSIX via `.vscodeignore`.
+- **Release workflow** (`.github/workflows/release.yml`, `RELEASING.md`): pushing `vX.Y.Z` stages and packs
+  `pr-this-ci-*.tgz` in `build`, attaches it to the GitHub Release alongside the `.vsix`, moves the floating major tag
+  (`v1`) for the Action, and publishes to npm (`publish-npm`, OIDC Trusted Publishing with `--provenance`) and GHCR
+  (`publish-container`, `ghcr.io/moscait/pr-this-ci`) in parallel least-privilege jobs.
 
 ## To check while building
 

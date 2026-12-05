@@ -735,7 +735,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p webview-ui/tsconfig.json --noEmit",
     "lint": "eslint src webview-ui/src",
     "test": "node esbuild.mjs --tests && node --test 'dist-test/**/*.js'",
-    "package": "vsce package"
+    "package": "vsce package",
+    "package:ci": "npm run build:ext && node scripts/stage-ci-package.mjs"
   },
   "devDependencies": {
     "@emnapi/core": "^2.0.0-beta.3",

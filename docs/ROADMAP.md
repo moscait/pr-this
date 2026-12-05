@@ -3,7 +3,7 @@
 What's done and what's left, at a glance. Each item links to the design doc that has the details and is the record;
 this page only collects their status. Update it in the same PR as the design doc.
 
-Last updated: 2026-12-05, after PR This CI step 3.
+Last updated: 2026-12-05, after PR This CI step 4.
 
 ## Logic changes (LogicDistillery)
 
@@ -64,7 +64,7 @@ See [ci-precompute.md](design/ci-precompute.md). The `pr-this-ci` tool isn't par
 - [x] Step 2: signed bundles stored as git notes (`keygen`, `run --sign --note --push`, `verify`)
 - [x] Step 2: retention and reruns (`prune`, `backfill`)
 - [x] Step 3: the extension uses a bundle when one verifies, and computes locally otherwise
-- [ ] Step 4: a Forgejo/Gitea workflow, then GitHub; publish `pr-this-ci`
+- [x] Step 4: a Forgejo/Gitea workflow, then GitHub; publish `pr-this-ci`
 - [ ] Step 5: scheduled mode for a self-hosted box, with no CI (mirrors)
 - [ ] Step 6: AI results computed in CI, opt-in (later)
 
