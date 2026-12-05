@@ -3,7 +3,8 @@
 // See docs/design/determinism-index.md.
 
 import { isCalculation, LOGIC_LANGUAGE_LABELS } from './logic';
-import type { ChangeSession, DiffFile } from './types';
+import { functionChanges } from './metrics';
+import type { ChangeSession, DiffFile, FileDetail, Overview } from './types';
 
 export type RefStatus = 'confirmed' | 'contradicted' | 'unchecked';
 
@@ -191,4 +192,191 @@ export function checkReference(raw: string, ix: FactIndex): RefCheck {
       fact: `Not in this change's facts. The change has ${same.map((x) => x.name).join(', ')}.`,
     };
   return { status: 'unchecked' };
+}
+
+// ---------------------------------------------------------------------------
+// Determinism index (shared types + whole-change data-based count)
+
+/** Where a block of content comes from. Everything except `ai` is deterministic. */
+export type Source = 'ai' | 'diff' | 'analysis' | 'metrics' | 'logic';
+
+export interface Share {
+  /** Characters counted across all sources. */
+  total: number;
+  /** Characters counted as AI-written: `Σ w · (1 − ½ · g)` over AI blocks. */
+  ai: number;
+  /** Characters by source; `grounded` is the share of AI blocks that grounding counts as deterministic. */
+  bySource: Partial<Record<Source | 'grounded', number>>;
+  /** Set while content is still loading: `ai` for AI text, `exact` for metrics, analysis or LogicDistillery. */
+  pending?: 'ai' | 'exact';
+  /** Code spans in AI text: how many there are, how many the facts confirm, and the ones they contradict. */
+  refs: { total: number; confirmed: number; contradicted: { text: string; fact: string }[] };
+}
+
+export interface WholeChangeCoverage {
+  hasOverview: boolean;
+  explainedFiles: number;
+  totalFiles: number;
+  askAnswers: number;
+}
+
+export interface WholeChangeShare extends Share {
+  coverage: WholeChangeCoverage;
+}
+
+export interface WholeChangeInput {
+  session: Pick<ChangeSession, 'files'>;
+  overview?: Overview;
+  overviewPending?: boolean;
+  fileDetails?: Readonly<Record<string, FileDetail | undefined>>;
+  filesPending?: boolean;
+  askAnswers?: readonly string[];
+  askPending?: boolean;
+  factIndex?: FactIndex;
+}
+
+/** The share of an AI block's references the facts confirm (0 when it makes none). */
+export function grounding(confirmed: number, references: number): number {
+  return references ? confirmed / references : 0;
+}
+
+const chars = (s: string | undefined) => (s ? s.replace(/\s+/g, ' ').trim().length : 0);
+
+/** Extracts inline code spans from markdown, skipping fenced code blocks. */
+export function extractCodeSpans(text: string): string[] {
+  return [...text.replace(/```[\s\S]*?```/g, '').matchAll(/`([^`]+)`/g)].map((m) => m[1]);
+}
+
+/**
+ * Computes one determinism index for the whole change from its data (no DOM required):
+ * - Exact: added/removed diff lines, static analysis diagnostics, code metrics, and LogicDistillery facts/callers.
+ * - AI: overview, every ready file explanation, and every finished Ask answer, each grounded with the ½ cap.
+ */
+export function measureChange(input: WholeChangeInput): WholeChangeShare {
+  const { session, overview, fileDetails = {}, askAnswers = [] } = input;
+  const ix = input.factIndex ?? buildFactIndex(session);
+  const share: WholeChangeShare = {
+    total: 0,
+    ai: 0,
+    bySource: {},
+    refs: { total: 0, confirmed: 0, contradicted: [] },
+    coverage: {
+      hasOverview: !!overview,
+      explainedFiles: Object.values(fileDetails).filter(Boolean).length,
+      totalFiles: session.files.filter((f) => !f.excluded || (f.logicStatus === 'ready' && f.logic?.language === 'xlsx')).length,
+      askAnswers: askAnswers.filter((a) => chars(a) > 0).length,
+    },
+  };
+
+  const add = (k: Source | 'grounded', n: number) => {
+    if (!n) return;
+    share.bySource[k] = (share.bySource[k] ?? 0) + n;
+  };
+  const addExact = (k: Exclude<Source, 'ai'>, n: number) => {
+    if (!n) return;
+    share.total += n;
+    add(k, n);
+  };
+  const addAiBlock = (text: string | undefined) => {
+    const n = chars(text);
+    if (!n || !text) return;
+    const spans = extractCodeSpans(text);
+    let confirmed = 0;
+    for (const span of spans) {
+      const check = checkReference(span, ix);
+      if (check.status === 'confirmed') confirmed++;
+      else if (check.status === 'contradicted' && check.fact) {
+        share.refs.contradicted.push({ text: span, fact: check.fact });
+      }
+    }
+    share.refs.total += spans.length;
+    share.refs.confirmed += confirmed;
+    const g = grounding(confirmed, spans.length);
+    const aiChars = n * (1 - g / 2);
+    share.total += n;
+    share.ai += aiChars;
+    add('ai', aiChars);
+    if (g) add('grounded', (n * g) / 2);
+  };
+
+  let exactPending = false;
+  for (const f of session.files) {
+    if (f.logicStatus === 'pending' || f.metricsStatus === 'pending' || f.diagnosticsStatus === 'pending') {
+      exactPending = true;
+    }
+
+    // Diff: changed lines only (add/del), matching the per-view DOM measurement.
+    let diffChars = 0;
+    for (const h of f.hunks) {
+      for (const l of h.lines) {
+        if (l.kind === 'add' || l.kind === 'del') diffChars += chars(l.text);
+      }
+    }
+    addExact('diff', diffChars);
+
+    // Static analysis diagnostics on modified lines.
+    if (f.diagnosticsStatus === 'ready' && f.diagnostics?.length) {
+      let diagChars = 0;
+      for (const d of f.diagnostics) {
+        diagChars += chars(d.message) + chars(d.source) + (d.code !== undefined ? chars(String(d.code)) : 0);
+      }
+      addExact('analysis', diagChars);
+    }
+
+    // Code metrics.
+    if (f.metricsStatus === 'ready' && f.metrics) {
+      let metricChars = chars(`Complexity ${f.metrics.before?.complexity ?? 0} ${f.metrics.after?.complexity ?? 0} lines ${f.metrics.after?.code ?? f.metrics.before?.code ?? 0}`);
+      for (const fn of functionChanges(f.metrics)) {
+        if (fn.kind === 'unchanged') continue;
+        metricChars += chars(fn.name) + 12; // complexity/nesting/params/lines numbers
+      }
+      addExact('metrics', metricChars);
+    }
+
+    // LogicDistillery rules, pseudocode, callers, and fields/constants.
+    if (f.logicStatus === 'ready' && f.logic) {
+      let logicChars = 0;
+      for (const r of f.logic.rules) {
+        logicChars += chars(r.name) + chars(r.change) + chars(r.beforeCells) + chars(r.afterCells);
+        logicChars += chars(r.beforePseudocode) + chars(r.afterPseudocode);
+        for (const c of [...(r.callers?.callers ?? []), ...(r.callers?.unresolved ?? [])]) {
+          logicChars += chars(c.name) + chars(c.path) + chars(c.via) + chars(c.reason);
+        }
+      }
+      for (const fld of f.logic.fields) {
+        logicChars += chars(fld.name) + chars(fld.change) + chars(fld.beforeDeclaration) + chars(fld.afterDeclaration);
+      }
+      addExact('logic', logicChars);
+    }
+  }
+
+  // AI: Overview
+  if (overview) {
+    addAiBlock(overview.headline);
+    addAiBlock(overview.intent);
+    addAiBlock(overview.summary);
+    for (const r of overview.risk.reasons) addAiBlock(r);
+    for (const k of overview.keyChanges) addAiBlock(k);
+    for (const rf of overview.reviewFocus) addAiBlock(`${rf.title} ${rf.detail}`);
+    for (const c of overview.components) addAiBlock(`${c.name} ${c.description}`);
+    for (const fl of overview.flows) addAiBlock(fl.label);
+    for (const fi of overview.files) addAiBlock(fi.summary);
+  }
+
+  // AI: File explanations that have been generated
+  for (const detail of Object.values(fileDetails)) {
+    if (!detail) continue;
+    addAiBlock(detail.narrative);
+    for (const h of detail.hunks) {
+      addAiBlock([h.title, h.explanation, h.concern].filter(Boolean).join(' '));
+    }
+  }
+
+  // AI: Completed Ask answers
+  for (const ans of askAnswers) addAiBlock(ans);
+
+  if (input.overviewPending || input.filesPending || input.askPending) share.pending = 'ai';
+  else if (exactPending) share.pending = 'exact';
+
+  return share;
 }

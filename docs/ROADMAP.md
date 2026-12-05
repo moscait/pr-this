@@ -3,7 +3,7 @@
 What's done and what's left, at a glance. Each item links to the design doc that has the details and is the record;
 this page only collects their status. Update it in the same PR as the design doc.
 
-Last updated: 2026-12-05, after PR This CI step 5.
+Last updated: 2026-12-05, after PR This CI step 5 and whole-change determinism index.
 
 ## Logic changes (LogicDistillery)
 
@@ -46,7 +46,7 @@ See [determinism-index.md](design/determinism-index.md).
 
 - [x] References in AI text marked confirmed or contradicted (1.4.0)
 - [x] "x% deterministic" meter per view and per Ask answer, with a breakdown (1.4.0; renamed from "exact" in 1.5.1)
-- [ ] One number for the whole change
+- [x] One number for the whole change
 
 ## Risk filter
 

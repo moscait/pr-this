@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildFactIndex, checkReference, parseCell } from '../shared/grounding';
-import type { DiffFile, FileLogic } from '../shared/types';
+import { buildFactIndex, checkReference, measureChange, parseCell } from '../shared/grounding';
+import type { DiffFile, FileDetail, FileLogic, Overview } from '../shared/types';
 
 const file = (path: string, logic?: FileLogic, extra: Partial<DiffFile> = {}): DiffFile => ({
   path,
@@ -113,4 +113,97 @@ test('grounding: cell references parse with sheets, quotes and absolute markers'
   });
   assert.equal(parseCell('B'), undefined);
   assert.equal(parseCell('Invoice.NetTotal'), undefined);
+});
+
+test('whole-change determinism index: counts changed diff lines, exact facts, overview, file details and Ask answers', () => {
+  const f: DiffFile = {
+    path: 'src/p/Fees.java',
+    status: 'modified',
+    additions: 1,
+    deletions: 1,
+    binary: false,
+    hunks: [
+      {
+        index: 1,
+        header: '@@ -1,3 +1,3 @@',
+        oldStart: 1,
+        oldLines: 3,
+        newStart: 1,
+        newLines: 3,
+        lines: [
+          { kind: 'ctx', text: 'context line that must not inflate diff exact chars' },
+          { kind: 'del', text: 'return days > 5 ? 10 : 0;' },
+          { kind: 'add', text: 'return days > 7 ? 10 : 0;' },
+        ],
+      },
+    ],
+    diagnosticsStatus: 'ready',
+    diagnostics: [{ line: 2, message: 'Magic number 7', severity: 'warning', source: 'checkstyle' }],
+    metricsStatus: 'ready',
+    metrics: {
+      language: 'java',
+      before: { lines: 10, code: 8, comments: 0, complexity: 2, syntaxErrors: false, functions: [{ name: 'Fees.lateFee', line: 1, lines: 5, complexity: 2, nesting: 1, params: 1 }] },
+      after: { lines: 10, code: 8, comments: 0, complexity: 3, syntaxErrors: false, functions: [{ name: 'Fees.lateFee', line: 1, lines: 5, complexity: 3, nesting: 1, params: 1 }] },
+    },
+    logicStatus: 'ready',
+    logic: {
+      language: 'java',
+      distiller: '1.10.0',
+      rules: [
+        {
+          name: 'Fees.lateFee',
+          change: 'modified',
+          beforePseudocode: 'if days > 5 return 10',
+          afterPseudocode: 'if days > 7 return 10',
+        },
+      ],
+      fields: [],
+      outsideRules: [],
+    },
+  };
+
+  const overview: Overview = {
+    headline: 'Raise grace period in `Fees.lateFee`',
+    intent: 'Allow 7 days before late fees apply.',
+    summary: 'Updated `src/p/Fees.java` (`Fees.lateFee`) and kept callers intact.',
+    changeType: 'feature',
+    risk: { level: 'low', reasons: ['Threshold change in `Fees.lateFee`'] },
+    keyChanges: ['Changed threshold from 5 to 7 in `Fees.lateFee`'],
+    reviewFocus: [{ title: 'Check threshold', detail: 'Verify `src/q/Fees.java` vs `src/p/Fees.java`', severity: 'info' }],
+    components: [{ id: 'fees', name: 'Fees', kind: 'service', status: 'modified', description: 'Late fee rules', files: ['src/p/Fees.java'] }],
+    flows: [],
+    files: [{ path: 'src/p/Fees.java', summary: 'Updates `Fees.lateFee` threshold' }],
+  };
+
+  const detail: FileDetail = {
+    path: 'src/p/Fees.java',
+    narrative: 'Changes `Fees.lateFee` grace period to 7 days.',
+    hunks: [{ index: 1, title: 'Threshold update', explanation: 'Uses 7 instead of 5 in `Fees.lateFee`.', severity: 'info' }],
+  };
+
+  const s = measureChange({
+    session: { files: [f] },
+    overview,
+    fileDetails: { 'src/p/Fees.java': detail },
+    askAnswers: ['`Fees.lateFee` now checks `days > 7`.'],
+  });
+
+  // Diff excludes context line: only del (25) + add (25) = 50 chars.
+  assert.equal(s.bySource.diff, 50);
+  assert.ok((s.bySource.analysis ?? 0) > 0);
+  assert.ok((s.bySource.metrics ?? 0) > 0);
+  assert.ok((s.bySource.logic ?? 0) > 0);
+  assert.ok((s.bySource.grounded ?? 0) > 0);
+  assert.ok((s.bySource.ai ?? 0) > 0);
+  assert.ok(s.refs.confirmed >= 8);
+  assert.equal(s.refs.contradicted.length, 1);
+  assert.equal(s.refs.contradicted[0].text, 'src/q/Fees.java');
+  assert.deepEqual(s.coverage, { hasOverview: true, explainedFiles: 1, totalFiles: 1, askAnswers: 1 });
+  assert.equal(s.pending, undefined);
+
+  // Pending precedence: AI pending wins over exact pending.
+  const exactWait = measureChange({ session: { files: [{ ...f, logicStatus: 'pending' }] }, overview });
+  assert.equal(exactWait.pending, 'exact');
+  const aiWait = measureChange({ session: { files: [{ ...f, logicStatus: 'pending' }] }, overviewPending: true });
+  assert.equal(aiWait.pending, 'ai');
 });
