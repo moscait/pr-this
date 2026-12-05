@@ -1,6 +1,8 @@
 # PR This CI: results computed ahead — Design (proposal)
 
-Started Dec 5, 2026. Nothing is built yet; [open questions](#open-questions) are listed at the end.
+Started Dec 5, 2026. Nothing is built yet; [open questions](#open-questions) are listed at the end. LogicDistillery
+reviewed the parts that touch it on Dec 5 and agreed (modules called directly, RuleIR keyed by distiller version,
+module hashes recorded, downloads cached).
 
 ## Status
 
@@ -69,7 +71,11 @@ The exact pipeline the extension already runs, without VS Code:
   - the signature, over everything else.
 - The format is defined once in `src/shared/`, so the runner writes it and the extension reads it from the same types.
 - A bundle whose LogicDistillery version or settings differ from the reviewer's is not used for results. Its RuleIR is
-  still used when the distiller version matches.
+  still used when the distiller version matches. RuleIR is never reused across distiller versions: LogicDistillery
+  bumps the distiller version for any change in its output, patch releases included.
+- Within one distiller version the output is deterministic, and LogicDistillery checks that the native build and the
+  WebAssembly modules agree before each release. So a bundle CI made is what the extension would have computed. The
+  module SHA-256s in the bundle say exactly which build produced it.
 
 ## Where bundles live
 
@@ -108,7 +114,11 @@ or API token, and the extension fetches it with the git access it already has
   A GitHub Marketplace listing needs the action at a repository's root, so listing it would mean a small
   `pr-this-ci` repository holding only `action.yml`.
 - **LogicDistillery modules** are never bundled, in the runner or the image. The runner downloads the pinned modules,
-  checks their hashes, and keeps them in the CI cache between runs.
+  checks their hashes, and keeps them in the CI cache, keyed by version and hashes, so each cache downloads a version
+  once. Any GitHub API call (such as listing releases) uses the CI token, because unauthenticated limits are low.
+- **Modules, not LogicDistillery's CLI.** The runner calls the modules directly, like the extension, so both share
+  one code path. LogicDistillery's CLI builds its commit summaries from the same core code, so using it would only add
+  a second thing to pin. The commit-logic agreement fixture keeps PR This and the CLI in step.
 - **Extension:** nothing new to install. A project turns the feature on with the public key setting.
 
 ## CI setup
