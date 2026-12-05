@@ -11,6 +11,14 @@ All notable changes to PR This are listed here. The format follows [Keep a Chang
 - **PR This CI packaging & workflows**: added `npm run package:ci` (`pr-this-ci` zero-dependency npm package), `ci/Dockerfile`, portable composite Action (`ci/action.yml`), and ready-to-copy workflow templates for Forgejo/Gitea (`ci/workflows/forgejo-gitea.yml`) and GitHub Actions (`ci/workflows/github.yml`), wired into `.github/workflows/release.yml` for npm Trusted Publishing, GHCR container images, and floating Action major tags.
 - **PR This CI scheduled / mirror mode (`pr-this-ci watch`)**: self-hosted scheduled runner that maintains bare mirrors of configured repositories (including read-only pull mirrors), computes signed commit bundles for new commits, pushes notes to a separate results repository, and prunes expired bundles—either once per run (`--once`, for cron / systemd timers) or in a polling loop (`--interval`, for containers), with templates in `ci/self-hosted/`.
 
+### Changed
+
+- LogicDistillery is pinned at v0.1.14. The distiller version is unchanged (1.10.0), so nothing is described again.
+
+### Fixed
+
+- TypeScript callers no longer include a call to a local function or parameter that has the same name as the imported function.
+
 ## [1.6.0] - 2026-12-05
 
 ### Added

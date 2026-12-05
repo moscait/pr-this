@@ -3,7 +3,8 @@
 What's done and what's left, at a glance. Each item links to the design doc that has the details and is the record;
 this page only collects their status. Update it in the same PR as the design doc.
 
-Last updated: 2026-12-05, after PR This CI step 5 and whole-change determinism index.
+Last updated: 2026-12-05, after PR This CI steps 4 and 5, the whole-change determinism index and the LogicDistillery
+v0.1.14 pin.
 
 ## Logic changes (LogicDistillery)
 
@@ -20,8 +21,7 @@ See [logic-distillery.md](design/logic-distillery.md).
 - [x] PostgreSQL and MySQL ([sql-dialects.md](design/sql-dialects.md), 1.3.0)
 - [x] Workbook calculations; PostgreSQL and MySQL data statements (LogicDistillery v0.1.12, 1.5.0)
 - [x] LogicDistillery v0.1.13: TypeScript calls resolved through types (1.6.0)
-- [ ] Pin LogicDistillery v0.1.14 when it ships: a local name shadowing an import is no longer taken for the import, and
-      `callers` takes a `file_path`
+- [x] LogicDistillery v0.1.14: a local name or parameter shadowing an import is no longer taken for the import (unreleased)
 - [ ] Excel: code that reads or writes a cell, linked to its formula
       ([spreadsheets.md, step 2](design/spreadsheets.md#step-2-code-that-reads-or-writes-cells))
 - [ ] Excel templates (`.xltx`, `.xltm`): asked LogicDistillery, no answer yet

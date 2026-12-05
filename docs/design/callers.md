@@ -211,8 +211,12 @@ Both shipped in LogicDistillery v0.1.10 and are used from PR This's v0.1.10 pin:
   a path alias (`@/util/helper`): LogicDistillery doesn't read tsconfig `paths`, so the call is unresolved with a reason
   saying "is a path alias", and it is kept under **May also be called by**. Methods keep the whole list, since a
   receiver of unknown type may be the class.
-- **Known gap until v0.1.14:** a local function or parameter that shadows an imported one (`const run = () => 3;
-  return run();`) is resolved to the import, so it shows as a caller. Fixed in LogicDistillery PR #50.
+- **Shadowing** (fixed in LogicDistillery v0.1.14): a local function or parameter named like an imported one
+  (`const run = () => 3; return run();`) used to be resolved to the import. v0.1.14 leaves it unresolved, with a reason
+  that isn't an open one, so it is neither a caller nor a possible caller. The TypeScript callers test covers both.
+- **`file_path` on the query** (v0.1.14): `callers` can now be limited to one file's rules. PR This still asks once per
+  language family for all of a change's rules and filters by each call's target file (`reaches`), which gives the same
+  answer without a query per file.
 - **Checked** on this repository's own commits (for example 524deff, 20+ new functions across `src/ci` and `src/cli`):
   every listed caller was right.
 
