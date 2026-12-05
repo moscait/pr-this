@@ -102,13 +102,17 @@ export function reducer(s: State, a: Action): State {
     }
     case 'file:metrics': {
       if (!s.session) return s;
-      const files = s.session.files.map((f) => (f.path === a.path ? { ...f, metrics: a.metrics, metricsStatus: a.status, metricsNote: a.note } : f));
+      const files = s.session.files.map((f) => (f.path === a.path ? { ...f, metrics: a.metrics, metricsStatus: a.status, metricsNote: a.note, metricsSource: a.source } : f));
       return { ...s, session: { ...s.session, files } };
     }
     case 'file:logic': {
       if (!s.session) return s;
-      const files = s.session.files.map((f) => (f.path === a.path ? { ...f, logic: a.logic, logicLanguage: a.language, logicStatus: a.status, logicNote: a.note } : f));
+      const files = s.session.files.map((f) => (f.path === a.path ? { ...f, logic: a.logic, logicLanguage: a.language, logicStatus: a.status, logicNote: a.note, logicSource: a.source } : f));
       return { ...s, session: { ...s.session, files } };
+    }
+    case 'session:ci': {
+      if (!s.session) return s;
+      return { ...s, session: { ...s.session, ci: a.ci } };
     }
     case 'zoom': {
       if (a.level === s.level && !a.file && a.component === undefined) return s;

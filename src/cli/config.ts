@@ -26,9 +26,22 @@ const tryGit = (root: string, args: string[]) => git(root, args).then(
   () => undefined,
 );
 
-/** The branch the repository's settings come from: the runner's choice, else `origin/HEAD`, `main`, `master`. */
+/** The branch the repository's settings come from: the runner's choice, else `origin/HEAD`, `main`, `master` (or `HEAD` in a bare mirror). */
 export async function defaultBranch(root: string, configured?: string): Promise<string | undefined> {
-  const candidates = configured ? [configured, `origin/${configured}`] : [await tryGit(root, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD']), 'origin/main', 'main', 'origin/master', 'master'];
+  const bareHead =
+    !configured && (await tryGit(root, ['rev-parse', '--is-bare-repository'])) === 'true'
+      ? await tryGit(root, ['symbolic-ref', '--short', 'HEAD'])
+      : undefined;
+  const candidates = configured
+    ? [configured, `origin/${configured}`]
+    : [
+        await tryGit(root, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD']),
+        'origin/main',
+        'main',
+        'origin/master',
+        'master',
+        bareHead,
+      ];
   for (const c of candidates) {
     if (c && (await tryGit(root, ['rev-parse', '--verify', '--quiet', `${c}^{commit}`]))) return c;
   }

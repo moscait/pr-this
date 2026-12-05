@@ -1,0 +1,24 @@
+# systemd oneshot service for scheduled PR This CI (use with pr-this-ci.timer).
+# Install to /etc/systemd/system/pr-this-ci.service, create a dedicated `pr-this-ci` user,
+# keep /etc/pr-this-ci/signing.pem mode 0600 owned by pr-this-ci, then run:
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now pr-this-ci.timer
+
+[Unit]
+Description=PR This CI scheduled bundle runner
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=pr-this-ci
+Group=pr-this-ci
+Environment=PR_THIS_CI_CACHE=/var/cache/pr-this-ci
+ExecStart=/usr/bin/env pr-this-ci watch --watch-config /etc/pr-this-ci/watch.json --once
+StateDirectory=pr-this-ci
+CacheDirectory=pr-this-ci
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/pr-this-ci /var/cache/pr-this-ci

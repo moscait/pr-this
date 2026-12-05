@@ -7,6 +7,7 @@ import { BackgroundQueue, prewarmSessionFiles } from './ai/prewarm';
 import { StaticAnalysis } from './staticAnalysis';
 import { removeOldMetricsStorage } from './codeMetrics';
 import { createLogicDistillery, enabledLanguages, migrateLanguageSettings } from './codeLogic';
+import { ciBundles } from './ciConfig';
 import { ChangesView, describeFilter } from './changesView';
 import { CommitMessages, isCommitMessageStyle, pickCommitMessageStyle, type CommitMessageStyle } from './commitMessage';
 import { cleanContext, type PrThisApi } from './api';
@@ -643,6 +644,7 @@ export function activate(ctx: vscode.ExtensionContext): PrThisApi {
       await logicIndex.clear();
       logicScanner.reset();
       await analyzer.clearCache();
+      ciBundles.resetFetchCache();
       commitMessages.reset();
       vscode.window.showInformationMessage('PR This: explanation cache cleared.');
     }),
@@ -659,6 +661,10 @@ export function activate(ctx: vscode.ExtensionContext): PrThisApi {
       if (['prThis.logicDistillery', 'prThis.metrics', 'prThis.logic'].some((k) => e.affectsConfiguration(k))) {
         LensPanel.remeasure();
         LensPanel.redistill();
+      }
+      if (e.affectsConfiguration('prThis.ci')) {
+        ciBundles.resetFetchCache();
+        LensPanel.reloadCi();
       }
     }),
     vscode.window.onDidChangeActiveTextEditor(async () => {

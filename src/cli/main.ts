@@ -16,6 +16,7 @@ import type { CiBundle } from '../shared/ciBundle';
 import { backfill, commitsToBackfill } from './backfill';
 import { defaultBranch, loadSettings, readRunnerConfig } from './config';
 import { computeBundle, type RunTarget } from './run';
+import { parseDurationMs, readWatchConfig, watchLoop, type WatchConfig } from './watch';
 
 declare const PR_THIS_VERSION: string;
 
@@ -27,6 +28,7 @@ Commands:
   settings   Print the settings a run would use, after combining the layers
   backfill   Compute and file bundles for older commits, skipping those that already have one
   prune      Drop the bundles retention no longer keeps, and rewrite the notes ref without its history
+  watch      Fetch configured repositories (or mirrors), bundle new commits, and push notes on a schedule
   keygen     Make a signing key pair
 
 Target (run, verify, settings):
@@ -60,6 +62,13 @@ prune (also takes --config):
 verify:
   --key KEY           A trusted public key (ed25519:…); repeat for several. Also: PR_THIS_CI_PUBLIC_KEYS, comma-separated
   --fetch REMOTE      Fetch the notes from REMOTE first
+
+watch (scheduled / mirror mode, no CI needed):
+  --watch-config FILE Watch config JSON listing repos, results remotes, signing keys, and schedule (also:
+                      PR_THIS_CI_WATCH_CONFIG). Without it, watches --repo DIR and pushes to --push REMOTE
+  --interval DUR      Poll on this interval (e.g. 5m, 30s, 1h); overrides watch config's interval
+  --once              Run one pass and exit (for cron or a systemd timer), ignoring watch config's interval
+  --no-prune          Skip retention pruning during watch passes
 
 keygen:
   --out FILE          Where to write the private key (created readable only by you; never overwritten)
@@ -119,6 +128,10 @@ async function main(argv: string[]): Promise<number> {
       limit: { type: 'string' },
       force: { type: 'boolean' },
       'dry-run': { type: 'boolean' },
+      'watch-config': { type: 'string' },
+      interval: { type: 'string' },
+      once: { type: 'boolean' },
+      'no-prune': { type: 'boolean' },
       version: { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
     },
@@ -132,7 +145,7 @@ async function main(argv: string[]): Promise<number> {
     process.stdout.write(USAGE);
     return values.help ? 0 : 2;
   }
-  if (!['run', 'settings', 'verify', 'keygen', 'backfill', 'prune'].includes(command)) throw new UsageError(`Unknown command: ${command}`);
+  if (!['run', 'settings', 'verify', 'keygen', 'backfill', 'prune', 'watch'].includes(command)) throw new UsageError(`Unknown command: ${command}`);
   const warn = (w: string) => process.stderr.write(`pr-this-ci: ${w}\n`);
 
   if (command === 'keygen') {
@@ -141,6 +154,89 @@ async function main(argv: string[]): Promise<number> {
     process.stdout.write(`${publicKey}\n`);
     warn(`private key written to ${values.out}; keep it secret. Trust the public key above in prThis.ci.publicKeys.`);
     return 0;
+  }
+
+  const cacheDir = path.resolve(values.cache ?? process.env.PR_THIS_CI_CACHE ?? path.join(os.homedir(), '.cache', 'pr-this-ci'));
+  const withDistiller = async <T>(f: (source: RuleIrSource) => Promise<T>): Promise<T> => {
+    const distiller = new WorkerDistiller(path.join(__dirname, 'logicWorker.js'), new LogicModuleStore(path.join(cacheDir, 'modules')));
+    try {
+      return await f(new RuleIrSource(distiller, new RuleIrCache(path.join(cacheDir, 'ruleir'))));
+    } finally {
+      distiller.dispose();
+    }
+  };
+
+  if (command === 'watch') {
+    const ref = values['notes-ref'] ?? NOTES_REF;
+    if (!/^refs\/notes\/[\w./-]+$/.test(ref)) throw new UsageError('--notes-ref must be a ref under refs/notes/.');
+    let intervalMs: number | undefined;
+    if (values.interval !== undefined) {
+      intervalMs = parseDurationMs(values.interval);
+      if (!intervalMs) throw new UsageError(`Invalid --interval "${values.interval}" (use e.g. 5m, 30s, 1h).`);
+    }
+    const watchConfigFile = values['watch-config'] ?? process.env.PR_THIS_CI_WATCH_CONFIG;
+    let watchConfig: WatchConfig;
+    if (watchConfigFile) {
+      const loaded = readWatchConfig(watchConfigFile);
+      for (const w of loaded.warnings) warn(w);
+      watchConfig = loaded.config;
+    } else {
+      const root = await findRepoRoot(path.resolve(values.repo ?? '.'));
+      if (!root) throw new UsageError('watch needs --watch-config FILE (or run inside a git repository with --repo).');
+      const runner = values.config ? readRunnerConfig(values.config) : { settings: {}, warnings: [] };
+      for (const w of runner.warnings) warn(w);
+      const limit = values.limit === undefined ? 200 : Number(values.limit);
+      if (!Number.isInteger(limit) || limit < 1) throw new UsageError('--limit takes a whole number above 0.');
+      const configKey = runner.settings.signingKey && values.config ? path.resolve(path.dirname(values.config), runner.settings.signingKey) : undefined;
+      watchConfig = {
+        notesRef: ref,
+        limit,
+        since: values.since,
+        prune: !values['no-prune'],
+        signingKey: values.sign ?? configKey,
+        repos: [
+          {
+            name: path.basename(root),
+            path: root,
+            results: values.push ?? 'origin',
+            branches: values.branch ? [values.branch] : undefined,
+            runner: runner.settings,
+          },
+        ],
+      };
+    }
+    if (values['no-prune']) {
+      watchConfig = { ...watchConfig, prune: false, repos: watchConfig.repos.map((r) => ({ ...r, prune: false })) };
+    }
+    const workDir = watchConfig.workDir ?? path.join(cacheDir, 'repos');
+    const effectiveInterval = values.once ? undefined : (intervalMs ?? watchConfig.intervalMs);
+    const ctl = new AbortController();
+    const stop = () => {
+      warn('stopping watch loop…');
+      ctl.abort();
+    };
+    process.on('SIGINT', stop);
+    process.on('SIGTERM', stop);
+    try {
+      const { last } = await withDistiller((source) =>
+        watchLoop({
+          config: watchConfig,
+          workDir,
+          source,
+          prThisVersion: PR_THIS_VERSION,
+          signOverride: values.sign,
+          intervalMs: effectiveInterval,
+          once: !!values.once,
+          signal: ctl.signal,
+          onLog: warn,
+          onWarning: warn,
+        }),
+      );
+      return last.ok || ctl.signal.aborted ? 0 : 1;
+    } finally {
+      process.off('SIGINT', stop);
+      process.off('SIGTERM', stop);
+    }
   }
 
   const root = await findRepoRoot(path.resolve(values.repo ?? '.'));
@@ -156,15 +252,6 @@ async function main(argv: string[]): Promise<number> {
     const signing = readSigningKey(values.sign ?? configKey);
     if (signing.warning) warn(signing.warning);
     return signing;
-  };
-  const withDistiller = async <T>(f: (source: RuleIrSource) => Promise<T>): Promise<T> => {
-    const cache = path.resolve(values.cache ?? process.env.PR_THIS_CI_CACHE ?? path.join(os.homedir(), '.cache', 'pr-this-ci'));
-    const distiller = new WorkerDistiller(path.join(__dirname, 'logicWorker.js'), new LogicModuleStore(path.join(cache, 'modules')));
-    try {
-      return await f(new RuleIrSource(distiller, new RuleIrCache(path.join(cache, 'ruleir'))));
-    } finally {
-      distiller.dispose();
-    }
   };
 
   if (command === 'prune') {

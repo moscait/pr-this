@@ -11,9 +11,9 @@ module hashes recorded, downloads cached).
 | Design (this page) | Draft | |
 | 1. Headless runner (`src/cli/`) for exact results | Done (unreleased) | `pr-this-ci run` and `settings`; see [As built (step 1)](#as-built-step-1) |
 | 2. Signed bundles, stored as git notes | Done (unreleased) | `keygen`, `run --sign --note --push`, `verify`; `backfill`, `prune`; see [As built (step 2)](#as-built-step-2) and [Retention and backfill, as built](#retention-and-backfill-as-built) |
-| 3. The extension uses a bundle when one verifies | Not started | Falls back to computing locally, as today |
-| 4. Forgejo/Gitea workflow, then GitHub | Not started | One Actions-style workflow; see [Hosts](#hosts) |
-| 5. Scheduled mode for a self-hosted box (mirrors) | Not started | No CI needed; see [Without CI](#without-ci-a-scheduled-runner) |
+| 3. The extension uses a bundle when one verifies | Done (unreleased) | `prThis.ci.publicKeys`, `prThis.ci.results`, `prThis.ci.fetch`; see [As built (step 3)](#as-built-step-3) |
+| 4. Forgejo/Gitea workflow, then GitHub | Done (unreleased) | `ci/action.yml`, `ci/workflows/`, `ci/Dockerfile`, `package:ci`, and `release.yml`; see [As built (step 4)](#as-built-step-4) |
+| 5. Scheduled mode for a self-hosted box (mirrors) | Done (unreleased) | `pr-this-ci watch`, `ci/self-hosted/`; see [As built (step 5)](#as-built-step-5) |
 | 6. AI results computed in CI (opt-in) | Later | Labelled as precomputed; see [AI results](#ai-results-later) |
 
 ## Why
@@ -362,6 +362,63 @@ project):
   long backfill that stops keeps what it has done. A commit that fails is reported, and the backfill goes on and exits 1.
 - **Measured** on this repository: backfilling 20 commits of `main` took about 6 s, including downloading the
   LogicDistillery modules into an empty cache. Rerunning it skipped all 20 in under a second.
+
+## As built (step 3)
+
+- **Settings** (`package.json`, `src/ciConfig.ts`): `prThis.ci.publicKeys` (list of trusted `ed25519:<base64>` keys;
+  setting one or more turns CI bundle reading on), `prThis.ci.results` (remote name or separate results repository URL,
+  default `origin`) and `prThis.ci.fetch` (`auto` or `off`). All three have `resource` scope so a repository's
+  `.vscode/settings.json` can configure them in a trusted workspace.
+- **Reader** (`src/ci/load.ts`, no VS Code imports): `CiBundleLoader` throttles `git fetch` of `refs/notes/pr-this`
+  to once every 5 minutes per repository+remote (rejecting flag-like remote names), verifies signatures against
+  `publicKeys`, matches the session's target (`commit` sha+parent or `range` mergeBase+head) and the pinned
+  `DISTILLER_VERSION`, validates every file's logic and metrics payload as untrusted data, and applies verified
+  `ready` / `unavailable` entries onto `session.files` while still respecting the reviewer's secret and exclusion rules.
+- **Fallback and coexistence** (`src/panel.ts`, `src/logic/session.ts`, `src/logic/callers.ts`, `src/metrics/session.ts`):
+  when a Change Lens opens, `prepareExact` runs the CI check first and awaits it before AI prompts settle. Verified CI
+  results are shown at once—even for languages the reviewer has turned off—without downloading or loading modules.
+  Local `SessionLogic`, `findCallers` and `SessionMetrics` skip CI-sourced files (`logicSource === 'ci'` /
+  `metricsSource === 'ci'`) and compute locally only for remaining files in languages the reviewer turned on. Changing
+  `prThis.ci.*` settings resets the fetch throttle and reloads open panels.
+- **UI markings** (`webview-ui/src/components/Logic.tsx`, `Metrics.tsx`): CI-sourced results are marked in tooltips
+  ("Computed in CI for this commit" / "this range"), in card tags (`LogicDistillery · CI`, `CI`), and in caller rows
+  ("searched the whole repository in CI" or "limit reached" when capped). The determinism meter treats them identically
+  to locally computed exact results.
+
+## As built (step 4)
+
+- **Portable Action** (`ci/action.yml`): one composite Actions-format action (`moscait/pr-this/ci@v1`) for Forgejo
+  Actions, Gitea Actions, and GitHub Actions. Passes all inputs through `env:` (no raw `${{ ... }}` interpolation in
+  shell code), handles `auto`, `commit`, `range`, `backfill`, and `prune`, and uses `pr-this-ci` on `PATH` when present
+  (for container runs) or `npx --yes pr-this-ci@<version>` otherwise.
+- **Workflow templates** (`ci/workflows/forgejo-gitea.yml`, `ci/workflows/github.yml`, `ci/README.md`): full checkout
+  (`fetch-depth: 0`), commit bundles on `push`, range bundles on same-repo `pull_request` (fork PRs skipped so
+  `PR_THIS_CI_SIGNING_KEY` is never exposed), weekly `schedule` prune, `workflow_dispatch` inputs for manual backfill
+  and prune, and module cache reuse.
+- **Packaging & container** (`scripts/stage-ci-package.mjs`, `npm run package:ci`, `ci/Dockerfile`): stages a
+  zero-dependency `pr-this-ci` npm package (`dist-ci/`) sharing the extension's version, license, and metadata, plus a
+  minimal `node:24-alpine` + `git` container image running as `node` with `PR_THIS_CI_CACHE=/cache` and no bundled
+  LogicDistillery modules. Both `ci/**` and `dist-ci/**` are kept out of the VSIX via `.vscodeignore`.
+- **Release workflow** (`.github/workflows/release.yml`, `RELEASING.md`): pushing `vX.Y.Z` stages and packs
+  `pr-this-ci-*.tgz` in `build`, attaches it to the GitHub Release alongside the `.vsix`, moves the floating major tag
+  (`v1`) for the Action, and publishes to npm (`publish-npm`, OIDC Trusted Publishing with `--provenance`) and GHCR
+  (`publish-container`, `ghcr.io/moscait/pr-this-ci`) in parallel least-privilege jobs.
+
+## As built (step 5)
+
+- **Watch engine** (`src/cli/watch.ts`, `src/cli/main.ts`): `pr-this-ci watch` runs either from a multi-repository
+  `--watch-config FILE` (or `PR_THIS_CI_WATCH_CONFIG`) or directly against a single `--repo DIR`. For URL-configured
+  repositories it clones bare mirrors (`<workDir>/<name>.git`, no working tree) and fetches updated heads (`--prune`)
+  each pass, pulls existing notes from each repo's `results` target (supporting a separate results repository for
+  read-only mirrors), computes signed commit bundles for new commits via `backfill`, pushes them via `publishNotes`,
+  and optionally runs `pruneRemote` to enforce retention. Errors are isolated per repository so one unreachable repo
+  never blocks others.
+- **One-shot or loop**: `--once` (or omitting `interval`) runs a single pass for `cron` or a `systemd` timer;
+  `--interval <dur>` (e.g. `10m`, `30s`) or `interval` in `watch.json` runs a polling loop that handles `SIGINT` and
+  `SIGTERM` cleanly for containers.
+- **Deployment templates** (`ci/self-hosted/`): `watch.example.json` (showing a read-only mirror pushing to a separate
+  results repo alongside a writable Forgejo repo), hardened `pr-this-ci.service` + `pr-this-ci.timer` systemd units,
+  and `docker-compose.yml` running `ghcr.io/moscait/pr-this-ci:v1`.
 
 ## To check while building
 

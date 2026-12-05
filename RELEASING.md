@@ -1,24 +1,17 @@
 # Releasing PR This
 
-Pushing a tag `vX.Y.Z` runs [.github/workflows/release.yml](.github/workflows/release.yml) in two jobs:
+Pushing a tag `vX.Y.Z` runs [.github/workflows/release.yml](.github/workflows/release.yml) in four jobs:
 
-- **build** (read-only): checks that the tag matches `package.json` and has a `CHANGELOG.md` section, then type-checks, lints, tests and packages the extension. It hands the `.vsix` to the next job as an artifact kept for one day (Actions storage is shared by every repository in the organization).
-- **publish**: the only job allowed to publish. It runs no project code and no dependency install scripts; it installs `vsce` from the lockfile with scripts off, publishes the tested `.vsix` to the VS Code Marketplace, and attaches it to a GitHub release.
+- **build** (read-only): checks that the tag matches `package.json` and has a `CHANGELOG.md` section, then type-checks, lints, tests, packages the `.vsix`, and stages & packs `pr-this-ci` (`dist-ci/` and `pr-this-ci-X.Y.Z.tgz`). Hands both artifacts to the publish jobs for one day.
+- **publish**: publishes the `.vsix` to the VS Code Marketplace (OIDC Trusted Publishing), attaches both the `.vsix` and `pr-this-ci-*.tgz` to the GitHub release, and moves the floating major tag (e.g. `v1`) for `uses: moscait/pr-this/ci@v1`.
+- **publish-npm**: publishes `pr-this-ci` to npm with `--provenance` via npm Trusted Publishing (OIDC, no stored token). Runs in parallel so Marketplace and GitHub Releases succeed even before npm Trusted Publishing is configured on npmjs.com.
+- **publish-container**: builds and pushes `ghcr.io/moscait/pr-this-ci` (`X.Y.Z`, `vX.Y`, `vX`, `latest`) from the staged `dist-ci/` artifact and `ci/Dockerfile`.
 
 ## How publishing is authorized
 
-Publishing uses **Marketplace Trusted Publishing**: no token or secret is stored anywhere. GitHub issues the publish job an OIDC identity token (only that job has `id-token: write`), and `vsce publish --oidc` exchanges it for a Marketplace credential that lasts 15 minutes. The Marketplace only does this for runs that match the publisher's policy.
-
-The policy lives at <https://marketplace.visualstudio.com/manage> → publisher **`moscait`** → **Trusted Publishing** (sign in with the personal Microsoft account that owns the publisher). It names:
-
-- **Owner:** `moscait`
-- **Repository:** `pr-this`
-- **Workflow file:** `release.yml`
-- **Environment:** none. If you add one to the policy, add the same `environment:` to the job in the workflow, or publishing is refused.
-
-Renaming the repository, moving it to another owner, or renaming the workflow file breaks publishing until the policy is updated to match.
-
-No Azure DevOps organization or personal access token is needed. Global PATs, the older way to publish, stop working on January 27, 2027.
+- **VS Code Marketplace:** uses **Marketplace Trusted Publishing** (OIDC, no stored token). The policy lives at <https://marketplace.visualstudio.com/manage> → publisher **`moscait`** → **Trusted Publishing**, naming owner `moscait`, repository `pr-this`, workflow `release.yml`, and no environment.
+- **npm (`pr-this-ci`):** uses **npm Trusted Publishing** (OIDC, `id-token: write`, no stored token). Configure `moscait/pr-this` + `.github/workflows/release.yml` under the `pr-this-ci` package's Trusted Publishers settings on npmjs.com (after publishing the initial version once if the package name doesn't exist yet).
+- **GHCR (`ghcr.io/moscait/pr-this-ci`):** uses the workflow's built-in `GITHUB_TOKEN` with `packages: write`.
 
 ## Each release
 

@@ -1,0 +1,161 @@
+name: PR This CI
+description: Precompute signed PR This LogicDistillery bundles and file them as git notes (Forgejo, Gitea, and GitHub Actions).
+author: Mosca IT LLC
+
+inputs:
+  mode:
+    description: 'What to run: auto, commit, range, backfill, or prune'
+    required: false
+    default: auto
+  signing-key:
+    description: 'Ed25519 private key PEM (store in a CI secret; not required for prune)'
+    required: false
+    default: ''
+  push:
+    description: 'Git remote name or separate results repository URL to push refs/notes/pr-this to'
+    required: false
+    default: origin
+  commit:
+    description: 'Commit revision for mode=commit (default: HEAD)'
+    required: false
+    default: ''
+  range:
+    description: 'BASE..HEAD range for mode=range or mode=backfill'
+    required: false
+    default: ''
+  branch:
+    description: 'Branch name for mode=backfill'
+    required: false
+    default: ''
+  since:
+    description: 'Date filter for mode=backfill (e.g. "90 days ago" or 2026-06-01)'
+    required: false
+    default: ''
+  limit:
+    description: 'Maximum commits for mode=backfill (default: 200)'
+    required: false
+    default: ''
+  force:
+    description: 'Recompute commits that already have a bundle during backfill (true/false)'
+    required: false
+    default: 'false'
+  dry-run:
+    description: 'Report what prune would drop without rewriting notes (true/false)'
+    required: false
+    default: 'false'
+  config:
+    description: 'Optional path to a runner config JSON file'
+    required: false
+    default: ''
+  notes-ref:
+    description: 'Git notes ref (default: refs/notes/pr-this)'
+    required: false
+    default: ''
+  cache-dir:
+    description: 'Directory for cached LogicDistillery modules and RuleIR'
+    required: false
+    default: ''
+  version:
+    description: 'pr-this-ci npm version/tag to run when pr-this-ci is not already on PATH'
+    required: false
+    default: '1'
+
+runs:
+  using: composite
+  steps:
+    - name: Run pr-this-ci
+      shell: bash
+      env:
+        PR_THIS_CI_SIGNING_KEY: ${{ inputs.signing-key }}
+        PR_THIS_CI_CACHE: ${{ inputs.cache-dir || format('{0}/pr-this-ci-cache', runner.temp) }}
+        INPUT_MODE: ${{ inputs.mode }}
+        INPUT_PUSH: ${{ inputs.push }}
+        INPUT_COMMIT: ${{ inputs.commit }}
+        INPUT_RANGE: ${{ inputs.range }}
+        INPUT_BRANCH: ${{ inputs.branch }}
+        INPUT_SINCE: ${{ inputs.since }}
+        INPUT_LIMIT: ${{ inputs.limit }}
+        INPUT_FORCE: ${{ inputs.force }}
+        INPUT_DRY_RUN: ${{ inputs.dry-run }}
+        INPUT_CONFIG: ${{ inputs.config }}
+        INPUT_NOTES_REF: ${{ inputs.notes-ref }}
+        INPUT_VERSION: ${{ inputs.version }}
+        EVENT_NAME: ${{ github.event_name }}
+        EVENT_SHA: ${{ github.sha }}
+        PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      run: |
+        set -euo pipefail
+
+        if command -v pr-this-ci >/dev/null 2>&1; then
+          CLI=(pr-this-ci)
+        else
+          CLI=(npx --yes "pr-this-ci@${INPUT_VERSION}")
+        fi
+
+        MODE="$INPUT_MODE"
+        if [ "$MODE" = "auto" ]; then
+          case "$EVENT_NAME" in
+            pull_request|pull_request_target) MODE="range" ;;
+            schedule) MODE="prune" ;;
+            *) MODE="commit" ;;
+          esac
+        fi
+
+        COMMON=()
+        if [ -n "$INPUT_CONFIG" ]; then COMMON+=(--config "$INPUT_CONFIG"); fi
+        if [ -n "$INPUT_NOTES_REF" ]; then COMMON+=(--notes-ref "$INPUT_NOTES_REF"); fi
+
+        case "$MODE" in
+          commit)
+            if [ -z "$PR_THIS_CI_SIGNING_KEY" ]; then
+              echo "pr-this-ci: skipping commit bundle (no signing-key provided)"
+              exit 0
+            fi
+            REV="${INPUT_COMMIT:-${EVENT_SHA:-HEAD}}"
+            ARGS=(run --commit "$REV" --stats)
+            if [ -n "$INPUT_PUSH" ]; then ARGS+=(--push "$INPUT_PUSH"); else ARGS+=(--note); fi
+            "${CLI[@]}" "${ARGS[@]}" "${COMMON[@]}"
+            ;;
+          range)
+            if [ -z "$PR_THIS_CI_SIGNING_KEY" ]; then
+              echo "pr-this-ci: skipping range bundle (no signing-key provided)"
+              exit 0
+            fi
+            RANGE="$INPUT_RANGE"
+            if [ -z "$RANGE" ] && [ -n "$PR_BASE_SHA" ] && [ -n "$PR_HEAD_SHA" ]; then
+              RANGE="${PR_BASE_SHA}..${PR_HEAD_SHA}"
+            fi
+            if [ -z "$RANGE" ]; then
+              echo "pr-this-ci: mode=range requires 'range' input or pull_request event SHAs" >&2
+              exit 2
+            fi
+            ARGS=(run --range "$RANGE" --stats)
+            if [ -n "$INPUT_PUSH" ]; then ARGS+=(--push "$INPUT_PUSH"); else ARGS+=(--note); fi
+            "${CLI[@]}" "${ARGS[@]}" "${COMMON[@]}"
+            ;;
+          backfill)
+            if [ -z "$PR_THIS_CI_SIGNING_KEY" ]; then
+              echo "pr-this-ci: mode=backfill requires signing-key" >&2
+              exit 2
+            fi
+            ARGS=(backfill)
+            if [ -n "$INPUT_RANGE" ]; then ARGS+=(--range "$INPUT_RANGE"); fi
+            if [ -n "$INPUT_BRANCH" ]; then ARGS+=(--branch "$INPUT_BRANCH"); fi
+            if [ -n "$INPUT_SINCE" ]; then ARGS+=(--since "$INPUT_SINCE"); fi
+            if [ -n "$INPUT_LIMIT" ]; then ARGS+=(--limit "$INPUT_LIMIT"); fi
+            if [ "$INPUT_FORCE" = "true" ]; then ARGS+=(--force); fi
+            if [ -n "$INPUT_PUSH" ]; then ARGS+=(--push "$INPUT_PUSH"); fi
+            "${CLI[@]}" "${ARGS[@]}" "${COMMON[@]}"
+            ;;
+          prune)
+            ARGS=(prune)
+            if [ -n "$INPUT_PUSH" ]; then ARGS+=(--push "$INPUT_PUSH"); fi
+            if [ "$INPUT_DRY_RUN" = "true" ]; then ARGS+=(--dry-run); fi
+            "${CLI[@]}" "${ARGS[@]}" "${COMMON[@]}"
+            ;;
+          *)
+            echo "pr-this-ci: unknown mode '$MODE' (expected auto, commit, range, backfill, or prune)" >&2
+            exit 2
+            ;;
+        esac

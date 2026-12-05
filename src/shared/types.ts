@@ -59,6 +59,18 @@ export interface DiffDiagnostic {
   code?: string | number;
 }
 
+/** Where a file's logic or metrics came from: computed on this machine, or verified from a signed PR This CI bundle. */
+export type ResultSource = 'local' | 'ci';
+
+/** Summary of the verified PR This CI bundle applied to a session. */
+export interface CiOrigin {
+  callerScope: 'repository' | 'local';
+  callerMaxFiles?: number | null;
+  languages: LogicLanguage[];
+  prThis: string;
+  distiller: string;
+}
+
 export interface DiffFile {
   path: string;
   oldPath?: string;
@@ -74,18 +86,22 @@ export interface DiffFile {
   /** Static code analysis diagnostics detected on modified lines in this file. */
   diagnostics?: DiffDiagnostic[];
   diagnosticsStatus?: DiagnosticsStatus;
-  /** Code metrics for the file before and after the change; only for languages the user turned metrics on for. */
+  /** Code metrics for the file before and after the change; only for languages the user turned metrics on for (or from CI). */
   metrics?: FileMetricsResult;
   metricsStatus?: MetricsStatus;
   /** Why metrics are unavailable, shown to the user. */
   metricsNote?: string;
-  /** Business rules the change touches, from LogicDistillery; only for languages the user turned logic facts on for. */
+  /** Set when metrics came from a verified CI bundle rather than local computation. */
+  metricsSource?: ResultSource;
+  /** Business rules the change touches, from LogicDistillery; only for languages the user turned logic facts on for (or from CI). */
   logic?: FileLogic;
   /** The language LogicDistillery reads the file in, when its extension doesn't settle it: a `.sql` file's dialect. */
   logicLanguage?: LogicLanguage;
   logicStatus?: LogicStatus;
   /** Why logic facts are unavailable, shown to the user. */
   logicNote?: string;
+  /** Set when logic facts came from a verified CI bundle rather than local computation. */
+  logicSource?: ResultSource;
   /** Listed in the UI but not sent to the AI (lock files, generated code, secrets, …). */
   excluded?: boolean;
   /** Why the file is not sent to the AI, shown to the user and in the prompt. */
@@ -265,6 +281,8 @@ export interface ChangeSession {
   leftRef: string;
   /** Git ref of the "after" side; undefined means the working tree. */
   rightRef?: string;
+  /** Set when a verified PR This CI bundle supplied exact results for this session. */
+  ci?: CiOrigin;
 }
 
 export type ComponentStatus = 'added' | 'modified' | 'removed' | 'context';
@@ -350,8 +368,9 @@ export type HostMessage =
   | { type: 'file:error'; path: string; message: string }
   | { type: 'file:image'; path: string; image: ImageDiff }
   | { type: 'file:diagnostics'; path: string; diagnostics: DiffDiagnostic[]; status?: DiagnosticsStatus }
-  | { type: 'file:metrics'; path: string; metrics?: FileMetricsResult; status: MetricsStatus; note?: string }
-  | { type: 'file:logic'; path: string; logic?: FileLogic; language?: LogicLanguage; status?: LogicStatus; note?: string }
+  | { type: 'file:metrics'; path: string; metrics?: FileMetricsResult; status: MetricsStatus; note?: string; source?: ResultSource }
+  | { type: 'file:logic'; path: string; logic?: FileLogic; language?: LogicLanguage; status?: LogicStatus; note?: string; source?: ResultSource }
+  | { type: 'session:ci'; ci?: CiOrigin }
   /** Languages the user turned LogicDistillery on for (`prThis.logicDistillery.languages`), and what to suggest. */
   | { type: 'logic:config'; languages: LogicLanguage[]; suggest: LogicSuggest }
   | { type: 'ask:chunk'; id: string; text: string }
