@@ -132,7 +132,9 @@ Worked example, from the Ask answer about `pricing.xlsx`:
 
 The user agreed to each recommendation:
 
-1. **Name:** the UI shows **"x% exact"**, and the docs call the measure the *determinism index*.
+1. **Name:** the UI shows **"x% exact"**, and the docs call the measure the *determinism index*. Changed after 1.5.0:
+   the UI shows **"x% deterministic"**, matching the measure's name; "verified" was considered and left out, since the
+   number includes half of AI text whose names the facts confirm, which isn't verified content.
 2. **Weight:** characters.
 3. **Grounding cap:** ½.
 4. **Order:** reference marks in AI text first, then the meter.

@@ -102,16 +102,16 @@ export function measure(root: ParentNode): Share {
 
 const pct = (n: number, total: number) => `${Math.round((n / total) * 100)}%`;
 
-/** "72% exact" for a share; undefined when nothing is shown. */
+/** "72% deterministic" for a share; undefined when nothing is shown. */
 export function exactLabel(s: Share): string | undefined {
-  return s.total ? `${pct(s.total - s.ai, s.total)} exact` : undefined;
+  return s.total ? `${pct(s.total - s.ai, s.total)} deterministic` : undefined;
 }
 
 /** The pending meter's tooltip: why there is no number yet. */
 export function pendingNote(s: Share): string {
   return [
     s.pending === 'ai' ? 'AI text for this view is still on its way.' : 'Metrics, analysis or LogicDistillery results for this view are still on their way.',
-    'The share of exact content is shown once everything has arrived, so it never reads high just because the AI has not answered yet.',
+    'The share of deterministic content is shown once everything has arrived, so it never reads high just because the AI has not answered yet.',
   ].join('\n');
 }
 
@@ -160,7 +160,7 @@ export function ExactMeter({ selector, deps }: { selector: string; deps: unknown
     <span className="exact-wrap" ref={wrap}>
       <button
         className={`exact-meter ${pending ? 'pending' : ''}`}
-        title={pending ? pendingNote(share) : 'How much of this view is exact. Click for the breakdown.'}
+        title={pending ? pendingNote(share) : 'How much of this view is deterministic. Click for the breakdown.'}
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
@@ -217,8 +217,8 @@ export function ExactPanel({ share, onShowRef }: { share: Share; onShowRef?: (i:
         </ul>
       )}
       <p className="muted small">
-        Counted by characters. Exact content is computed from the change and is the same every time. AI text can differ between runs and can be wrong; the
-        names it uses that the facts confirm count half as exact.
+        Counted by characters. Deterministic content is computed from the change and is the same every time. AI text can differ between runs and can be wrong;
+        the names it uses that the facts confirm count half toward the deterministic share.
       </p>
     </div>
   );
