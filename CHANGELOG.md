@@ -4,6 +4,8 @@ All notable changes to PR This are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-05
+
 ### Added
 
 - **Excel cell-to-formula links**: workbook formula cards now list the Python (`openpyxl`/`xlwings`), Java (Apache POI), C# (ClosedXML/EPPlus), TypeScript, and JavaScript (`xlsx`/`exceljs`) rules that read or write their cells, and code rule cards that access workbook cells link directly to each target workbook formula and its lifted expression (in the Change Lens, AI prompts, determinism grounding, and CI bundles).
@@ -234,7 +236,8 @@ All notable changes to PR This are listed here. The format follows [Keep a Chang
 
 - First release: explain uncommitted changes, a commit, or a branch comparison at four zoom levels (intent, architecture, files, lines), with review Q&A and Markdown export, using Ollama, LM Studio, OpenAI-compatible servers, OpenAI, Anthropic, or Gemini.
 
-[Unreleased]: https://github.com/moscait/pr-this/compare/v1.7.0...HEAD
+[Unreleased]: https://github.com/moscait/pr-this/compare/v1.8.0...HEAD
+[1.8.0]: https://github.com/moscait/pr-this/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/moscait/pr-this/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/moscait/pr-this/compare/v1.5.1...v1.6.0
 [1.5.1]: https://github.com/moscait/pr-this/compare/v1.5.0...v1.5.1

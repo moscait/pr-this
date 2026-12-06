@@ -12,7 +12,7 @@ to Excel workbooks.
 | `xlsx` module, with all five asks | LogicDistillery | Released (v0.1.6) | LogicDistillery #26; released in v0.1.6 (distiller 1.7.0) |
 | Workbooks in logic changes, the AI prompts and the suggestion banner | PR This | Released (1.2.0) | Step 1 below; see [As built](#as-built-dec-4-2026) |
 | Calculations: each output formula read with everything it uses (v0.1.12) | Both | Released (1.5.0) | See [Calculations](#calculations-v0112) |
-| Code that reads or writes a cell, linked to its formula | PR This | Done (unreleased) | Step 2 below; see [As built (step 2)](#as-built-step-2) |
+| Code that reads or writes a cell, linked to its formula | PR This | Released (1.8.0) | Step 2 below; see [As built (step 2)](#as-built-step-2) |
 
 ## Calculations (v0.1.12)
 
