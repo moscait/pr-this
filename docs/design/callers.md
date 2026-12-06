@@ -15,6 +15,7 @@ of the [LogicDistillery integration](logic-distillery.md#phased-plan).
 | Supertypes followed, so inherited calls resolve | Released (1.1.0) | `filesDeclaring`, `typeNames` in `src/logic/callers.ts`; see [Supertypes](#supertypes) |
 | TypeScript callers; each rule keeps only the calls resolved to its own file | Released (1.6.0) | LogicDistillery v0.1.13 resolves TypeScript calls through declared types; see [TypeScript, and rules sharing a name](#typescript-and-rules-sharing-a-name) |
 | SQL run from application code (Java, Python, TypeScript) as callers of procedures and table triggers | Done (unreleased) | Added `java`, `python`, `typescript` to SQL families, case-insensitive SQL candidate grep, and trigger table-name matching; see [SQL from application code](#sql-from-application-code) |
+| Python callers through type hints, constructors, inheritance, and imports | Done (unreleased) | Added `python` to `CALLER_LANGUAGES`, `FAMILY`, `DECLARES` (`class`), and `bindsByImport`; see [Python](#python) |
 | LogicDistillery: `callers` for several names at once, and unresolved calls | Released (1.2.0) | LogicDistillery v0.1.10; see [Asks of LogicDistillery](#asks-of-logicdistillery) |
 
 ## Summary
@@ -231,6 +232,13 @@ Both shipped in LogicDistillery v0.1.10 and are used from PR This's v0.1.10 pin:
   SQL's case-insensitive identifiers and `@Table(name = "orders")` / `INSERT INTO orders` / `UPDATE orders`). Table
   write edges (`resolution.status === 'table'`) record `via` (e.g. `INSERT orders`, `UPDATE dbo.Orders`) and filter by
   `resolution.file_path` / `resolution.triggers` in `reaches`.
+
+## Python
+
+- **Methods:** resolved through parameter type hints (`p: BasePricer`), constructor calls (`BasePricer()`), and
+  inheritance (`DECLARES.python = 'class'` brings in subclass files that don't mention the method name). Calls on
+  untyped receivers (`def f(p): p.compute(x)`) are listed under **May also be called by**.
+- **Top-level functions:** resolved through `from ... import ...` and aliased module imports (`import pkg.pricing as pr; pr.helper(...)`), filtered to the rule's own file by `reaches`. Like TypeScript, top-level Python functions bind through imports (`bindsByImport`), so an untyped object method call (`obj.helper()`) is not listed as a possible caller.
 
 ## Decisions (Dec 2, 2026)
 

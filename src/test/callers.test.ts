@@ -252,21 +252,21 @@ test('callers (T-SQL): a procedure is called by another procedure and by C# that
 test('callers are not looked for without the option, for reformatted rules, or for languages that cannot resolve calls', async () => {
   const r = repo();
   try {
-    r.write('calc.py', 'def total(x):\n    return x\n\ndef use():\n    return total(1)\n');
+    r.write('calc.js', 'export function total(x) {\n  return x;\n}\nexport function use() {\n  return total(1);\n}\n');
     r.write('src/p/Fees.java', FEES);
     r.write('src/p/Invoice.java', INVOICE);
     r.commit('one');
-    r.write('calc.py', 'def total(x):\n    return x + 1\n\ndef use():\n    return total(1)\n');
+    r.write('calc.js', 'export function total(x) {\n  return x + 1;\n}\nexport function use() {\n  return total(1);\n}\n');
     r.write('src/p/Fees.java', FEES.replace('days > 5', 'days > 4'));
     const sha = r.commit('two');
     const plain = await commitSession(r.dir, sha, []);
     const logic = new SessionLogic(new RuleIrSource(distiller, new RuleIrCache(fs.mkdtempSync(path.join(os.tmpdir(), 'pr-this-callers-cache-')))));
-    await logic.distill(plain, { enabled: new Set(['java', 'python']), onChange: () => undefined });
+    await logic.distill(plain, { enabled: new Set(['java', 'javascript']), onChange: () => undefined });
     assert.equal(plain.files.find((f) => f.path === 'src/p/Fees.java')!.logic!.rules.find((x) => x.name === 'Fees.lateFee')!.callers, undefined);
 
     const session = await commitSession(r.dir, sha, []);
-    const { rule } = await withCallers(session, ['java', 'python']);
-    assert.equal(rule('calc.py', 'total')?.callers, undefined, 'Python calls are not resolved yet');
+    const { rule } = await withCallers(session, ['java', 'javascript']);
+    assert.equal(rule('calc.js', 'total')?.callers, undefined, 'JavaScript calls are not enabled yet');
     assert.ok(rule('src/p/Fees.java', 'Fees.lateFee')?.callers);
   } finally {
     fs.rmSync(r.dir, { recursive: true, force: true });
@@ -504,6 +504,100 @@ END;
     const facts = logicFacts(s.files.find((f) => f.path === 'db/orders.sql')!, 6000)!;
     assert.match(facts, /OrderDao\.save \(src\/OrderDao\.java:10, via INSERT orders\)/);
     assert.match(facts, /files that mention Orders/);
+  } finally {
+    fs.rmSync(r.dir, { recursive: true, force: true });
+  }
+});
+
+test('callers (Python): methods through type hints, constructors, and inherited classes; imported functions scoped to module', async () => {
+  const r = repo();
+  try {
+    r.write(
+      'pkg/pricing.py',
+      `class BasePricer:
+    def compute(self, x: int) -> int:
+        return x * 2
+
+def helper(x: int) -> int:
+    return x + 1
+`,
+    );
+    // Declares a subclass without mentioning `compute`, exercising Python supertype following (`DECLARES.python`).
+    r.write(
+      'pkg/vip.py',
+      `from pkg.pricing import BasePricer
+
+class VipPricer(BasePricer):
+    def tier(self) -> str:
+        return "vip"
+`,
+    );
+    r.write(
+      'pkg/other.py',
+      `def helper(x: int) -> int:
+    return x * 10
+
+def use_own() -> int:
+    return helper(2)
+`,
+    );
+    r.write(
+      'pkg/app.py',
+      `from pkg.pricing import BasePricer, helper
+import pkg.pricing as pr
+from pkg.vip import VipPricer
+
+def run_typed(p: BasePricer, x: int) -> int:
+    return p.compute(x)
+
+class SuperVip(VipPricer):
+    def run_inherited(self, x: int) -> int:
+        return self.compute(x)
+
+def run_ctor(x: int) -> int:
+    p = pr.BasePricer()
+    return p.compute(x)
+
+def run_untyped(p, x):
+    return p.compute(x)
+
+def run_imported(x: int) -> int:
+    return helper(x) + pr.helper(x)
+
+def run_untyped_method(obj):
+    return obj.helper(1)
+`,
+    );
+    r.commit('one');
+    r.write(
+      'pkg/pricing.py',
+      `class BasePricer:
+    def compute(self, x: int) -> int:
+        return x * 3
+
+def helper(x: int) -> int:
+    return x + 2
+`,
+    );
+    const sha = r.commit('two');
+    const { rule } = await withCallers(await commitSession(r.dir, sha, []), ['python']);
+
+    const compute = rule('pkg/pricing.py', 'BasePricer.compute');
+    assert.deepEqual(
+      [...(callersOf(compute) ?? [])].sort(),
+      ['SuperVip.run_inherited@pkg/app.py:9', 'run_ctor@pkg/app.py:12', 'run_typed@pkg/app.py:5'],
+      'typed parameters, inherited subclasses, and constructors resolve',
+    );
+    assert.equal(compute?.callers?.related, 1, 'pkg/vip.py added via supertype following');
+    assert.deepEqual(
+      compute?.callers?.unresolved?.map((c) => c.name),
+      ['run_untyped'],
+      'untyped receiver listed under May also be called by',
+    );
+
+    const helper = rule('pkg/pricing.py', 'helper');
+    assert.deepEqual(callersOf(helper), ['run_imported@pkg/app.py:19'], "imports and module aliases resolve; not other.py's own helper");
+    assert.equal(helper?.callers?.unresolved, undefined, 'method call on untyped object is not a possible caller of a top-level function');
   } finally {
     fs.rmSync(r.dir, { recursive: true, force: true });
   }

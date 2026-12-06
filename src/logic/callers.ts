@@ -15,11 +15,12 @@ import type { RuleIrSource } from './ruleIr';
 import { findSheetLinks, hasSheetLinkWork } from './sheetLinks';
 
 /** Languages whose calls LogicDistillery resolves across files today. */
-export const CALLER_LANGUAGES: ReadonlySet<LogicLanguage> = new Set(['java', 'csharp', 'typescript', 'tsql', 'postgresql', 'mysql']);
+export const CALLER_LANGUAGES: ReadonlySet<LogicLanguage> = new Set(['java', 'csharp', 'python', 'typescript', 'tsql', 'postgresql', 'mysql']);
 
 /** Languages whose code can call a rule in each language: SQL procedures/triggers can be called from SQL and application code. */
 const FAMILY: Partial<Record<LogicLanguage, LogicLanguage[]>> = {
   java: ['java'],
+  python: ['python'],
   typescript: ['typescript'],
   csharp: ['csharp', 'tsql', 'postgresql', 'mysql'],
   tsql: ['tsql', 'csharp', 'java', 'python', 'typescript'],
@@ -51,6 +52,7 @@ const SUPERTYPE_ROUNDS = 4;
 const DECLARES: Partial<Record<LogicLanguage, string>> = {
   java: 'class|interface|enum|record',
   csharp: 'class|interface|struct|record',
+  python: 'class',
 };
 const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const MAX_FILE_BYTES = 1024 * 1024;
@@ -349,12 +351,12 @@ async function loadDocs(
 }
 
 /**
- * A TypeScript function outside a class is reached only through its module or an import, which LogicDistillery
- * resolves, namespace imports and re-exports included. A call it can't resolve is to a local function or parameter of
- * that name, or a method on an object, so it is never a possible caller, unless it was imported through a path alias
- * (`@/util/helper`): LogicDistillery doesn't read tsconfig `paths`, so such a call may reach the rule.
+ * A top-level TypeScript or Python function outside a class is reached only through its module or an import, which
+ * LogicDistillery resolves (namespace imports and re-exports included). A call it can't resolve is to a local function
+ * or parameter of that name, or a method on an untyped object (`obj.helper()`), so it is never a possible caller,
+ * unless it was imported through a TypeScript path alias (`@/util/helper`).
  */
-const bindsByImport = (j: Job) => j.language === 'typescript' && !j.rule.name.includes('.');
+const bindsByImport = (j: Job) => (j.language === 'typescript' || j.language === 'python') && !j.rule.name.includes('.');
 const viaPathAlias = (e: LdCallEdge) => /is a path alias/.test(e.resolution.reason ?? '');
 
 /**
