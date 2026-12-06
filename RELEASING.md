@@ -10,7 +10,7 @@ Pushing a tag `vX.Y.Z` runs [.github/workflows/release.yml](.github/workflows/re
 ## How publishing is authorized
 
 - **VS Code Marketplace:** uses **Marketplace Trusted Publishing** (OIDC, no stored token). The policy lives at <https://marketplace.visualstudio.com/manage> → publisher **`moscait`** → **Trusted Publishing**, naming owner `moscait`, repository `pr-this`, workflow `release.yml`, and no environment.
-- **npm (`pr-this-ci`):** uses **npm Trusted Publishing** (OIDC, `id-token: write`, no stored token). Configure `moscait/pr-this` + `.github/workflows/release.yml` under the `pr-this-ci` package's Trusted Publishers settings on npmjs.com (after publishing the initial version once if the package name doesn't exist yet).
+- **npm (`pr-this-ci`):** uses **npm Trusted Publishing** (OIDC, `id-token: write`, no stored token). The policy lives at <https://www.npmjs.com/package/pr-this-ci/access> → **Trusted Publisher** → **GitHub Actions**, naming organization/user `moscait`, repository `pr-this`, workflow filename `release.yml`, and no environment. The `publish-npm` job omits `registry-url` and `NODE_AUTH_TOKEN` so npm 11.5+ uses OIDC directly. (For a brand-new npm package name, publish once manually via `npm run package:ci && npm publish ./dist-ci --access public` first so the package exists on npmjs.com before configuring Trusted Publishing.)
 - **GHCR (`ghcr.io/moscait/pr-this-ci`):** uses the workflow's built-in `GITHUB_TOKEN` with `packages: write`.
 
 ## Each release
