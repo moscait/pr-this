@@ -14,9 +14,9 @@ of the [LogicDistillery integration](logic-distillery.md#phased-plan).
 | File and Ask prompts include callers | Released (1.0.0) | In `logicFacts`, so the overview's stand-in rules carry them too |
 | Supertypes followed, so inherited calls resolve | Released (1.1.0) | `filesDeclaring`, `typeNames` in `src/logic/callers.ts`; see [Supertypes](#supertypes) |
 | TypeScript callers; each rule keeps only the calls resolved to its own file | Released (1.6.0) | LogicDistillery v0.1.13 resolves TypeScript calls through declared types; see [TypeScript, and rules sharing a name](#typescript-and-rules-sharing-a-name) |
-| SQL run from application code (Java, Python, TypeScript) as callers of procedures and table triggers | Done (unreleased) | Added `java`, `python`, `typescript` to SQL families, case-insensitive SQL candidate grep, and trigger table-name matching; see [SQL from application code](#sql-from-application-code) |
-| Python callers through type hints, constructors, inheritance, and imports | Done (unreleased) | Added `python` to `CALLER_LANGUAGES`, `FAMILY`, `DECLARES` (`class`), and `bindsByImport`; see [Python](#python) |
-| JavaScript callers through ESM/CommonJS imports, constructors, and inheritance | Done (unreleased) | Added `javascript` to `CALLER_LANGUAGES`, `FAMILY`, `PATTERNS`, `DECLARES` (`class`), and `bindsByImport`; see [JavaScript](#javascript) |
+| SQL run from application code (Java, Python, TypeScript) as callers of procedures and table triggers | Released (1.8.0) | Added `java`, `python`, `typescript` to SQL families, case-insensitive SQL candidate grep, and trigger table-name matching; see [SQL from application code](#sql-from-application-code) |
+| Python callers through type hints, constructors, inheritance, and imports | Released (1.8.0) | Added `python` to `CALLER_LANGUAGES`, `FAMILY`, `DECLARES` (`class`), and `bindsByImport`; see [Python](#python) |
+| JavaScript callers through ESM/CommonJS imports, constructors, and inheritance | Released (1.8.0) | Added `javascript` to `CALLER_LANGUAGES`, `FAMILY`, `PATTERNS`, `DECLARES` (`class`), and `bindsByImport`; see [JavaScript](#javascript) |
 | LogicDistillery: `callers` for several names at once, and unresolved calls | Released (1.2.0) | LogicDistillery v0.1.10; see [Asks of LogicDistillery](#asks-of-logicdistillery) |
 
 ## Summary

@@ -1,6 +1,6 @@
 # PR This CI: results computed ahead — Design (proposal)
 
-Started Dec 5, 2026. Steps 1–5 shipped in 1.7.0. The user settled the open questions on Dec 5; see [Decisions](#decisions-dec-5-2026). LogicDistillery
+Started Dec 5, 2026. Steps 1–5 shipped in 1.7.0 and step 6 in 1.8.0. The user settled the open questions on Dec 5; see [Decisions](#decisions-dec-5-2026). LogicDistillery
 reviewed the parts that touch it on Dec 5 and agreed (modules called directly, RuleIR keyed by distiller version,
 module hashes recorded, downloads cached).
 
@@ -14,7 +14,7 @@ module hashes recorded, downloads cached).
 | 3. The extension uses a bundle when one verifies | Released (1.7.0) | `prThis.ci.publicKeys`, `prThis.ci.results`, `prThis.ci.fetch`; see [As built (step 3)](#as-built-step-3) |
 | 4. Forgejo/Gitea workflow, then GitHub | Released (1.7.0) | `ci/action.yml`, `ci/workflows/`, `ci/Dockerfile`, `package:ci`, and `release.yml`; see [As built (step 4)](#as-built-step-4) |
 | 5. Scheduled mode for a self-hosted box (mirrors) | Released (1.7.0) | `pr-this-ci watch`, `ci/self-hosted/`; see [As built (step 5)](#as-built-step-5) |
-| 6. AI results computed in CI (opt-in) | Done (unreleased) | Labelled as precomputed; see [As built (step 6)](#as-built-step-6) |
+| 6. AI results computed in CI (opt-in) | Released (1.8.0) | Labelled as precomputed; see [As built (step 6)](#as-built-step-6) |
 
 ## Why
 

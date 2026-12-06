@@ -3,7 +3,7 @@
 What's done and what's left, at a glance. Each item links to the design doc that has the details and is the record;
 this page only collects their status. Update it in the same PR as the design doc.
 
-Last updated: 2026-12-05, after PR This CI step 6 (opt-in AI results in CI).
+Last updated: 2026-12-05, for the 1.8.0 release.
 
 ## Logic changes (LogicDistillery)
 
@@ -22,7 +22,7 @@ See [logic-distillery.md](design/logic-distillery.md).
 - [x] LogicDistillery v0.1.13: TypeScript calls resolved through types (1.6.0)
 - [x] LogicDistillery v0.1.14: a local name or parameter shadowing an import is no longer taken for the import (1.7.0)
 - [x] Excel: code that reads or writes a cell, linked to its formula
-      ([spreadsheets.md, step 2](design/spreadsheets.md#step-2-code-that-reads-or-writes-cells), unreleased)
+      ([spreadsheets.md, step 2](design/spreadsheets.md#step-2-code-that-reads-or-writes-cells), 1.8.0)
 - [ ] Excel templates (`.xltx`, `.xltm`): asked LogicDistillery, no answer yet
 
 ## Callers
@@ -35,9 +35,9 @@ See [callers.md](design/callers.md).
 - [x] PostgreSQL and MySQL (1.3.0)
 - [x] TypeScript; each rule keeps only the calls resolved to its own file (1.6.0)
 - [x] Python, through type hints, once real output from a typed project is worth listing
-      ([sql-dialects.md, Later](design/sql-dialects.md#later), unreleased)
-- [x] JavaScript, once LogicDistillery resolves most of its calls (unreleased)
-- [x] SQL run from application code (Java, Python, TypeScript) as callers of procedures and tables (unreleased)
+      ([sql-dialects.md, Later](design/sql-dialects.md#later), 1.8.0)
+- [x] JavaScript, once LogicDistillery resolves most of its calls (1.8.0)
+- [x] SQL run from application code (Java, Python, TypeScript) as callers of procedures and tables (1.8.0)
 
 ## Trusting the AI (determinism index)
 
@@ -56,7 +56,7 @@ See [risk-filter.md](design/risk-filter.md).
 
 ## PR This CI (precomputed results)
 
-See [ci-precompute.md](design/ci-precompute.md). Steps 1–5 ship in 1.7.0 (extension bundle reader + standalone `pr-this-ci` package, Action, and container).
+See [ci-precompute.md](design/ci-precompute.md). Steps 1–5 shipped in 1.7.0 and step 6 (opt-in AI results) in 1.8.0.
 
 - [x] Design, with decisions on retention, callers, hosts and settings
 - [x] Step 1: headless runner (`pr-this-ci run`, `settings`) (1.7.0)
@@ -65,7 +65,7 @@ See [ci-precompute.md](design/ci-precompute.md). Steps 1–5 ship in 1.7.0 (exte
 - [x] Step 3: the extension uses a bundle when one verifies, and computes locally otherwise (1.7.0)
 - [x] Step 4: a Forgejo/Gitea workflow, then GitHub; publish `pr-this-ci` (1.7.0)
 - [x] Step 5: scheduled mode for a self-hosted box, with no CI (mirrors) (1.7.0)
-- [x] Step 6: AI results computed in CI, opt-in (unreleased)
+- [x] Step 6: AI results computed in CI, opt-in (1.8.0)
 
 ## Other IDEs
 

@@ -14,7 +14,7 @@ how PR This picks a file's dialect and what changes for the user.
 | PostgreSQL and MySQL callers | Released (1.3.0) | Same as T-SQL: SQL calls SQL, and C# that runs it |
 | Commit summaries agree with LogicDistillery's CLI for `.sql` files | Released (1.5.0) | The CLI fix is in v0.1.12 (LogicDistillery #43); the shared fixture has three SQL commits; see [Commit history](#commit-history) |
 | PostgreSQL and MySQL pseudocode: data statements | Released (1.5.0) | v0.1.12 (LogicDistillery #45); see [Pseudocode quality](#pseudocode-quality) |
-| Python callers (type hints, v0.1.11) | Done (unreleased) | See [callers.md](callers.md#python) |
+| Python callers (type hints, v0.1.11) | Released (1.8.0) | See [callers.md](callers.md#python) |
 
 Released in 1.3.0 on v0.1.11. v0.1.12 (distiller 1.9.0) is pinned in 1.5.0.
 
@@ -91,7 +91,7 @@ that routine as a caller.
 
 ## Later
 
-- **Python callers.** Now enabled (unreleased); resolves typed parameters, constructors, inherited classes, and module
+- **Python callers.** Released in 1.8.0; resolves typed parameters, constructors, inherited classes, and module
   imports, with untyped method calls under **May also be called by**. See [callers.md](callers.md#python).
-- **SQL inside application code** (Java, Python, TypeScript) and **ORM writes** reaching their tables: now wired into
-  SQL caller searches (unreleased); see [callers.md](callers.md#sql-from-application-code).
+- **SQL inside application code** (Java, Python, TypeScript) and **ORM writes** reaching their tables: released in 1.8.0
+  for SQL caller searches; see [callers.md](callers.md#sql-from-application-code).
