@@ -9,6 +9,7 @@ All notable changes to PR This are listed here. The format follows [Keep a Chang
 - **Excel cell-to-formula links**: workbook formula cards now list the Python (`openpyxl`/`xlwings`), Java (Apache POI), C# (ClosedXML/EPPlus), TypeScript, and JavaScript (`xlsx`/`exceljs`) rules that read or write their cells, and code rule cards that access workbook cells link directly to each target workbook formula and its lifted expression (in the Change Lens, AI prompts, determinism grounding, and CI bundles).
 - **SQL callers from Java, Python, and TypeScript**: T-SQL, PostgreSQL, and MySQL procedures, functions, and table triggers now list callers from enabled Java (JDBC + JPA `@Table` ORM writes), Python (DB-API), and TypeScript SQL calls alongside C# and SQL, with case-insensitive SQL candidate search and `via INSERT/UPDATE/DELETE <table>` annotations for table triggers.
 - **Callers for Python**: changed Python methods and functions now list callers resolved through type hints, constructors, class inheritance (following supertypes across files), and module imports, with untyped method receivers listed under **May also be called by**.
+- **Callers for JavaScript**: changed JavaScript functions and methods now list callers resolved through ESM named/namespace imports, CommonJS `require`, constructors (`new`), and class inheritance across files, with untyped method receivers listed under **May also be called by**.
 
 ## [1.7.0] - 2026-12-05
 
