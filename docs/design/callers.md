@@ -16,6 +16,7 @@ of the [LogicDistillery integration](logic-distillery.md#phased-plan).
 | TypeScript callers; each rule keeps only the calls resolved to its own file | Released (1.6.0) | LogicDistillery v0.1.13 resolves TypeScript calls through declared types; see [TypeScript, and rules sharing a name](#typescript-and-rules-sharing-a-name) |
 | SQL run from application code (Java, Python, TypeScript) as callers of procedures and table triggers | Done (unreleased) | Added `java`, `python`, `typescript` to SQL families, case-insensitive SQL candidate grep, and trigger table-name matching; see [SQL from application code](#sql-from-application-code) |
 | Python callers through type hints, constructors, inheritance, and imports | Done (unreleased) | Added `python` to `CALLER_LANGUAGES`, `FAMILY`, `DECLARES` (`class`), and `bindsByImport`; see [Python](#python) |
+| JavaScript callers through ESM/CommonJS imports, constructors, and inheritance | Done (unreleased) | Added `javascript` to `CALLER_LANGUAGES`, `FAMILY`, `PATTERNS`, `DECLARES` (`class`), and `bindsByImport`; see [JavaScript](#javascript) |
 | LogicDistillery: `callers` for several names at once, and unresolved calls | Released (1.2.0) | LogicDistillery v0.1.10; see [Asks of LogicDistillery](#asks-of-logicdistillery) |
 
 ## Summary
@@ -239,6 +240,14 @@ Both shipped in LogicDistillery v0.1.10 and are used from PR This's v0.1.10 pin:
   inheritance (`DECLARES.python = 'class'` brings in subclass files that don't mention the method name). Calls on
   untyped receivers (`def f(p): p.compute(x)`) are listed under **May also be called by**.
 - **Top-level functions:** resolved through `from ... import ...` and aliased module imports (`import pkg.pricing as pr; pr.helper(...)`), filtered to the rule's own file by `reaches`. Like TypeScript, top-level Python functions bind through imports (`bindsByImport`), so an untyped object method call (`obj.helper()`) is not listed as a possible caller.
+
+## JavaScript
+
+- **Functions:** resolved through ESM named imports, namespace imports (`import * as calc`), and CommonJS
+  `require(...)`, scoped to the rule's own file by `reaches`. Like TypeScript and Python, top-level functions bind
+  through imports (`bindsByImport`), keeping out shadowed parameters and unrelated method calls.
+- **Methods:** resolved through constructor calls (`new Calc()`) and class inheritance (`DECLARES.javascript = 'class'`
+  pulls in intermediate base classes that don't mention the method name). Calls on untyped parameters (`function f(c) { c.add(); }`) are listed under **May also be called by**.
 
 ## Decisions (Dec 2, 2026)
 

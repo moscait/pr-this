@@ -249,25 +249,24 @@ test('callers (T-SQL): a procedure is called by another procedure and by C# that
   }
 });
 
-test('callers are not looked for without the option, for reformatted rules, or for languages that cannot resolve calls', async () => {
+test('callers are not looked for without the option or for reformatted rules', async () => {
   const r = repo();
   try {
-    r.write('calc.js', 'export function total(x) {\n  return x;\n}\nexport function use() {\n  return total(1);\n}\n');
     r.write('src/p/Fees.java', FEES);
     r.write('src/p/Invoice.java', INVOICE);
     r.commit('one');
-    r.write('calc.js', 'export function total(x) {\n  return x + 1;\n}\nexport function use() {\n  return total(1);\n}\n');
-    r.write('src/p/Fees.java', FEES.replace('days > 5', 'days > 4'));
+    // Modify lateFee logic, only reformat waive (add a comment).
+    r.write('src/p/Fees.java', FEES.replace('days > 5', 'days > 4').replace('return days <= 1;', '/* ok */ return days <= 1;'));
     const sha = r.commit('two');
     const plain = await commitSession(r.dir, sha, []);
     const logic = new SessionLogic(new RuleIrSource(distiller, new RuleIrCache(fs.mkdtempSync(path.join(os.tmpdir(), 'pr-this-callers-cache-')))));
-    await logic.distill(plain, { enabled: new Set(['java', 'javascript']), onChange: () => undefined });
+    await logic.distill(plain, { enabled: new Set(['java']), onChange: () => undefined });
     assert.equal(plain.files.find((f) => f.path === 'src/p/Fees.java')!.logic!.rules.find((x) => x.name === 'Fees.lateFee')!.callers, undefined);
 
     const session = await commitSession(r.dir, sha, []);
-    const { rule } = await withCallers(session, ['java', 'javascript']);
-    assert.equal(rule('calc.js', 'total')?.callers, undefined, 'JavaScript calls are not enabled yet');
+    const { rule } = await withCallers(session, ['java']);
     assert.ok(rule('src/p/Fees.java', 'Fees.lateFee')?.callers);
+    assert.equal(rule('src/p/Fees.java', 'Fees.waive')?.callers, undefined, 'reformatted rule gets no callers lookup');
   } finally {
     fs.rmSync(r.dir, { recursive: true, force: true });
   }
@@ -598,6 +597,110 @@ def helper(x: int) -> int:
     const helper = rule('pkg/pricing.py', 'helper');
     assert.deepEqual(callersOf(helper), ['run_imported@pkg/app.py:19'], "imports and module aliases resolve; not other.py's own helper");
     assert.equal(helper?.callers?.unresolved, undefined, 'method call on untyped object is not a possible caller of a top-level function');
+  } finally {
+    fs.rmSync(r.dir, { recursive: true, force: true });
+  }
+});
+
+test('callers (JavaScript): ESM, CommonJS, constructors, and inherited classes; shadowed names excluded', async () => {
+  const r = repo();
+  try {
+    r.write(
+      'lib/calc.js',
+      `export class Calc {
+  compute(a, b) {
+    return a + b;
+  }
+}
+export function mul(a, b) {
+  return a * b;
+}
+`,
+    );
+    // Declares a subclass without mentioning `compute`, exercising JS supertype following (`DECLARES.javascript`).
+    r.write(
+      'lib/mid.js',
+      `import { Calc } from './calc.js';
+export class MidCalc extends Calc {
+  extra() {
+    return 1;
+  }
+}
+`,
+    );
+    r.write(
+      'lib/other.js',
+      `export function mul(a, b) {
+  return a + b;
+}
+export function own() {
+  return mul(1, 2);
+}
+`,
+    );
+    r.write(
+      'src/app.js',
+      `import { Calc, mul } from '../lib/calc.js';
+import * as calc from '../lib/calc.js';
+import { MidCalc } from '../lib/mid.js';
+const cjs = require('../lib/calc');
+
+export function runNew() {
+  const c = new Calc();
+  return c.compute(1, 2) + mul(2, 3) + calc.mul(3, 4);
+}
+export function runUntyped(c) {
+  return c.compute(1, 2);
+}
+export function runCjs() {
+  return cjs.mul(5, 6);
+}
+export function runShadow(mul) {
+  return mul(1, 2);
+}
+export class SubCalc extends MidCalc {
+  total(a, b) {
+    return this.compute(a, b) + this.extra();
+  }
+}
+`,
+    );
+    r.commit('one');
+    r.write(
+      'lib/calc.js',
+      `export class Calc {
+  compute(a, b) {
+    return a + b + 1;
+  }
+}
+export function mul(a, b) {
+  return a * b * 2;
+}
+`,
+    );
+    const sha = r.commit('two');
+    const { rule } = await withCallers(await commitSession(r.dir, sha, []), ['javascript']);
+
+    const compute = rule('lib/calc.js', 'Calc.compute');
+    assert.deepEqual(
+      [...(callersOf(compute) ?? [])].sort(),
+      ['SubCalc.total@src/app.js:20', 'runNew@src/app.js:6'],
+      'new Calc() and inherited SubCalc.total resolve across files',
+    );
+    assert.equal(compute?.callers?.related, 1, 'lib/mid.js added via supertype following');
+    assert.deepEqual(
+      compute?.callers?.unresolved?.map((c) => c.name),
+      ['runUntyped'],
+      'untyped receiver listed under May also be called by',
+    );
+
+    const mul = rule('lib/calc.js', 'mul');
+    assert.deepEqual(
+      [...(callersOf(mul) ?? [])].sort(),
+      ['runCjs@src/app.js:13', 'runNew@src/app.js:6'],
+      "ESM named, namespace, and CommonJS require calls resolve; not other.js's own mul or shadowed parameter",
+    );
+    assert.equal(mul?.callers?.unresolved, undefined);
   } finally {
     fs.rmSync(r.dir, { recursive: true, force: true });
   }
