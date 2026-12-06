@@ -76,7 +76,7 @@ test('CI workflows, action, Dockerfile, and .vscodeignore obey security and pack
   const release = fs.readFileSync(path.join(root, '.github', 'workflows', 'release.yml'), 'utf8');
   assert.match(
     release,
-    /npm publish \.\/release-ci\/pr-this-ci-\*\.tgz\b/,
-    'release.yml must prefix the tarball path with ./ so npm does not treat it as a GitHub repo shorthand',
+    /npm stage publish \.\/release-ci\/pr-this-ci-\*\.tgz\b/,
+    'release.yml must stage pr-this-ci with a ./ tarball prefix so npm does not treat it as a GitHub repo shorthand',
   );
 });

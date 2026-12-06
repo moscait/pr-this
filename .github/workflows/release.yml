@@ -134,17 +134,18 @@ jobs:
               || gh api -X POST "repos/${GH_REPO}/git/refs" -f ref="refs/tags/${MAJOR}" -f sha="$SHA"
           fi
 
-  # Publishes the zero-dependency pr-this-ci tarball to npm using npm Trusted Publishing (OIDC, no stored token).
+  # Stages the zero-dependency pr-this-ci tarball on npm using npm Trusted Publishing (OIDC, no stored token)
+  # with Sigstore provenance, leaving final publish approval protected by maintainer 2FA (`npm stage approve`).
   # Runs no project code; independent of `publish` so Marketplace & GitHub Release never block on npm setup.
   publish-npm:
-    name: Publish pr-this-ci to npm
+    name: Stage pr-this-ci on npm
     needs: build
     runs-on: ubuntu-latest
     permissions:
       id-token: write
     steps:
       # Omit registry-url so setup-node does not write an _authToken=${NODE_AUTH_TOKEN} .npmrc;
-      # npm 11.5+ defaults to https://registry.npmjs.org and authenticates natively via OIDC.
+      # npm 11.15+ defaults to https://registry.npmjs.org and authenticates natively via OIDC.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
@@ -155,8 +156,8 @@ jobs:
           name: pr-this-ci
           path: release-ci
 
-      - name: Publish pr-this-ci tarball
-        run: npm publish ./release-ci/pr-this-ci-*.tgz --provenance --access public
+      - name: Stage pr-this-ci tarball
+        run: npm stage publish ./release-ci/pr-this-ci-*.tgz --provenance --access public
 
   # Builds and pushes the small pr-this-ci container image to GHCR from the prebuilt dist-ci artifact (no project code run).
   publish-container:

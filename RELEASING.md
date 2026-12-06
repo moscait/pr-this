@@ -4,13 +4,13 @@ Pushing a tag `vX.Y.Z` runs [.github/workflows/release.yml](.github/workflows/re
 
 - **build** (read-only): checks that the tag matches `package.json` and has a `CHANGELOG.md` section, then type-checks, lints, tests, packages the `.vsix`, and stages & packs `pr-this-ci` (`dist-ci/` and `pr-this-ci-X.Y.Z.tgz`). Hands both artifacts to the publish jobs for one day.
 - **publish**: publishes the `.vsix` to the VS Code Marketplace (OIDC Trusted Publishing), attaches both the `.vsix` and `pr-this-ci-*.tgz` to the GitHub release, and moves the floating major tag (e.g. `v1`) for `uses: moscait/pr-this/ci@v1`.
-- **publish-npm**: publishes `pr-this-ci` to npm with `--provenance` via npm Trusted Publishing (OIDC, no stored token). Runs in parallel so Marketplace and GitHub Releases succeed even before npm Trusted Publishing is configured on npmjs.com.
+- **publish-npm**: stages `pr-this-ci` on npm via `npm stage publish --provenance` using npm Trusted Publishing (OIDC, no stored token), deferring final publish to maintainer 2FA approval (`npm stage approve`). Runs in parallel so Marketplace and GitHub Releases succeed independently.
 - **publish-container**: builds and pushes `ghcr.io/moscait/pr-this-ci` (`X.Y.Z`, `vX.Y`, `vX`, `latest`) from the staged `dist-ci/` artifact and `ci/Dockerfile`.
 
 ## How publishing is authorized
 
 - **VS Code Marketplace:** uses **Marketplace Trusted Publishing** (OIDC, no stored token). The policy lives at <https://marketplace.visualstudio.com/manage> → publisher **`moscait`** → **Trusted Publishing**, naming owner `moscait`, repository `pr-this`, workflow `release.yml`, and no environment.
-- **npm (`pr-this-ci`):** uses **npm Trusted Publishing** (OIDC, `id-token: write`, no stored token). The policy lives at <https://www.npmjs.com/package/pr-this-ci/access> → **Trusted Publisher** → **GitHub Actions**, naming organization/user `moscait`, repository `pr-this`, workflow filename `release.yml`, and no environment. The `publish-npm` job omits `registry-url` and `NODE_AUTH_TOKEN` so npm 11.5+ uses OIDC directly. (For a brand-new npm package name, publish once manually via `npm run package:ci && npm publish ./dist-ci --access public` first so the package exists on npmjs.com before configuring Trusted Publishing.)
+- **npm (`pr-this-ci`):** uses **npm Trusted Publishing** (OIDC, `id-token: write`, no stored token) with **staged publishing** required (leaving direct bypass unchecked on npmjs.com). The policy lives at <https://www.npmjs.com/package/pr-this-ci/access> → **Trusted Publisher** → **GitHub Actions**, naming organization/user `moscait`, repository `pr-this`, workflow filename `release.yml`, and no environment. The `publish-npm` job omits `registry-url` and `NODE_AUTH_TOKEN` so npm 11.15+ authenticates natively via OIDC and runs `npm stage publish`. (For a brand-new npm package name, publish once manually via `npm run package:ci && npm publish ./dist-ci --access public` first so the package exists on npmjs.com before configuring Trusted Publishing.)
 - **GHCR (`ghcr.io/moscait/pr-this-ci`):** uses the workflow's built-in `GITHUB_TOKEN` with `packages: write`.
 
 ## Each release
@@ -29,6 +29,7 @@ Pushing a tag `vX.Y.Z` runs [.github/workflows/release.yml](.github/workflows/re
    git push origin v0.3.0
    ```
 6. Watch the **Release** workflow. The new version appears on the Marketplace within a few minutes of the publish step, after Microsoft's automated scan.
+7. Approve the staged `pr-this-ci` npm release with 2FA (on npmjs.com or via `npm stage list pr-this-ci` and `npm stage approve <stage-id>`).
 
 ## If something goes wrong
 
