@@ -4,6 +4,12 @@ All notable changes to PR This are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [1.8.2] - 2026-12-05
+
+### Changed
+
+- **Release workflow staged npm publishing**: switched the `publish-npm` job in `.github/workflows/release.yml` to `npm stage publish --provenance --access public` so CI stages `pr-this-ci` releases via npm Trusted Publishing (OIDC) while requiring maintainer 2FA approval (`npm stage approve`) before publishing live, and documented the approval step in `RELEASING.md`.
+
 ## [1.8.1] - 2026-12-05
 
 ### Fixed
@@ -242,7 +248,8 @@ All notable changes to PR This are listed here. The format follows [Keep a Chang
 
 - First release: explain uncommitted changes, a commit, or a branch comparison at four zoom levels (intent, architecture, files, lines), with review Q&A and Markdown export, using Ollama, LM Studio, OpenAI-compatible servers, OpenAI, Anthropic, or Gemini.
 
-[Unreleased]: https://github.com/moscait/pr-this/compare/v1.8.1...HEAD
+[Unreleased]: https://github.com/moscait/pr-this/compare/v1.8.2...HEAD
+[1.8.2]: https://github.com/moscait/pr-this/compare/v1.8.1...v1.8.2
 [1.8.1]: https://github.com/moscait/pr-this/compare/v1.8.0...v1.8.1
 [1.8.0]: https://github.com/moscait/pr-this/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/moscait/pr-this/compare/v1.6.0...v1.7.0
