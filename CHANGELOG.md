@@ -4,6 +4,12 @@ All notable changes to PR This are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [1.8.1] - 2026-12-05
+
+### Fixed
+
+- **Release workflow npm Trusted Publishing**: removed `registry-url` from the `publish-npm` job's `actions/setup-node` step so it does not generate an empty `_authToken=${NODE_AUTH_TOKEN}` `.npmrc` that can interfere with npm OIDC Trusted Publishing, and documented the exact Trusted Publisher and first-publish settings in `RELEASING.md`.
+
 ## [1.8.0] - 2026-12-05
 
 ### Added
@@ -236,7 +242,8 @@ All notable changes to PR This are listed here. The format follows [Keep a Chang
 
 - First release: explain uncommitted changes, a commit, or a branch comparison at four zoom levels (intent, architecture, files, lines), with review Q&A and Markdown export, using Ollama, LM Studio, OpenAI-compatible servers, OpenAI, Anthropic, or Gemini.
 
-[Unreleased]: https://github.com/moscait/pr-this/compare/v1.8.0...HEAD
+[Unreleased]: https://github.com/moscait/pr-this/compare/v1.8.1...HEAD
+[1.8.1]: https://github.com/moscait/pr-this/compare/v1.8.0...v1.8.1
 [1.8.0]: https://github.com/moscait/pr-this/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/moscait/pr-this/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/moscait/pr-this/compare/v1.5.1...v1.6.0
