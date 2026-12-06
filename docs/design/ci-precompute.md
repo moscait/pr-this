@@ -14,7 +14,7 @@ module hashes recorded, downloads cached).
 | 3. The extension uses a bundle when one verifies | Released (1.7.0) | `prThis.ci.publicKeys`, `prThis.ci.results`, `prThis.ci.fetch`; see [As built (step 3)](#as-built-step-3) |
 | 4. Forgejo/Gitea workflow, then GitHub | Released (1.7.0) | `ci/action.yml`, `ci/workflows/`, `ci/Dockerfile`, `package:ci`, and `release.yml`; see [As built (step 4)](#as-built-step-4) |
 | 5. Scheduled mode for a self-hosted box (mirrors) | Released (1.7.0) | `pr-this-ci watch`, `ci/self-hosted/`; see [As built (step 5)](#as-built-step-5) |
-| 6. AI results computed in CI (opt-in) | Later | Labelled as precomputed; see [AI results](#ai-results-later) |
+| 6. AI results computed in CI (opt-in) | Done (unreleased) | Labelled as precomputed; see [As built (step 6)](#as-built-step-6) |
 
 ## Why
 
@@ -419,6 +419,25 @@ project):
 - **Deployment templates** (`ci/self-hosted/`): `watch.example.json` (showing a read-only mirror pushing to a separate
   results repo alongside a writable Forgejo repo), hardened `pr-this-ci.service` + `pr-this-ci.timer` systemd units,
   and `docker-compose.yml` running `ghcr.io/moscait/pr-this-ci:v1`.
+
+## As built (step 6)
+
+- **Opt-in settings & security (`src/shared/ciBundle.ts`, `src/cli/config.ts`):** off by default (`settings.ai` omitted
+  when unconfigured, keeping exact-only bundles byte-for-byte unchanged). A repository's `.pr-this-ci.json` may opt in
+  with `ai: { enabled, provider, model, language, maxChars, files }`, while `aiBaseUrl` and `limits` (`aiEnabled`,
+  `aiMaxFiles`) are runner-only and stripped with a warning if set in the repository file. API keys come strictly from
+  `PR_THIS_CI_AI_API_KEY` (never config files or CLI flags), and sending a key over non-loopback `http://` is refused.
+- **Headless AI precomputation (`src/cli/ai.ts`, `src/cli/run.ts`, `src/cli/main.ts`, `ci/action.yml`):** reuses PR
+  This's exact prompts, JSON schemas, normalizers, and provider client without VS Code. Runs after LogicDistillery
+  facts finish so prompts include precomputed rules, callers, and workbook links. Computes the standard overview plus
+  up to `ai.files` prioritized per-file explanations (`reviewFocus` paths first); per-file errors warn without dropping
+  the overview or exact bundle. `backfill` keeps AI off unless `--ai` is passed explicitly.
+- **Extension reader & UI (`src/ci/load.ts`, `src/ciConfig.ts`, `src/panel.ts`, `package.json`, `webview-ui/`):**
+  `prThis.ci.ai` (`"use"` default / `"off"`) controls whether verified CI AI results are shown. `isValidCiAi` and
+  `extractBundleAi` validate all fields and drop any file explanations for excluded or secret paths. `OverviewLevel`
+  and `LinesLevel` label precomputed explanations with model and date (`Precomputed in CI by <provider · model> on
+  <date>`) plus a **Run locally** action to regenerate with the reviewer's own provider. The determinism index counts
+  CI AI text identically to local AI text, confirming its references against the LogicDistillery facts.
 
 ## To check while building
 

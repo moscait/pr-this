@@ -3,7 +3,7 @@
 // See docs/design/ci-precompute.md.
 
 import { LOGIC_LANGUAGE_LABELS } from './logic';
-import type { DiffFile, FileLogic, FileMetricsResult, FileStatus, LogicLanguage, LogicStatus, MetricsStatus } from './types';
+import type { CiAiOrigin, DiffFile, FileDetail, FileLogic, FileMetricsResult, FileStatus, LogicLanguage, LogicStatus, MetricsStatus, Overview } from './types';
 
 /** Changes whenever a bundle's shape changes; a reader ignores bundles of any other format. */
 export const CI_BUNDLE_FORMAT = 'pr-this-ci/1';
@@ -18,6 +18,38 @@ export const LOCAL_CALLER_FILES = 200;
 export const DEFAULT_KEEP_DAYS = 90;
 
 export type CallerScope = 'repository' | 'local';
+
+export type CiAiProviderId = 'ollama' | 'lmstudio' | 'openaiCompatible' | 'llmGateway' | 'openai' | 'anthropic' | 'gemini';
+
+export const CI_AI_PROVIDERS: readonly CiAiProviderId[] = ['ollama', 'lmstudio', 'openaiCompatible', 'llmGateway', 'openai', 'anthropic', 'gemini'];
+
+/** Default diff character budget for CI-computed AI prompts. */
+export const DEFAULT_CI_AI_MAX_CHARS = 40_000;
+/** Default cap on per-file explanations when `ai.files: true` is set without a number. */
+export const DEFAULT_CI_AI_FILES = 10;
+
+/** Opt-in AI settings a repository or runner may configure (keys and base URLs are runner-only, never in the repo file). */
+export interface CiAiSettings {
+  enabled?: boolean;
+  provider?: CiAiProviderId;
+  model?: string;
+  language?: string;
+  maxChars?: number;
+  /** Precompute per-file explanations: `false`/`0` = overview only, `true` = up to 10 files, or an explicit count. */
+  files?: boolean | number;
+}
+
+/** Resolved AI settings recorded in a bundle when AI precomputation is configured. */
+export interface ResolvedAiSettings {
+  enabled: boolean;
+  provider?: CiAiProviderId;
+  model?: string;
+  /** Runner-only custom base URL; stripped from repository settings so a repo cannot redirect API keys. */
+  baseUrl?: string;
+  language: string;
+  maxChars: number;
+  files: number;
+}
 
 /** Settings a layer may give. Every field is optional: an absent field leaves the layer below in force. */
 export interface CiSettings {
@@ -39,6 +71,8 @@ export interface CiSettings {
     /** Keep a pull request's bundle until it closes, or only for `days`. */
     pullRequests?: 'until-closed' | 'days';
   };
+  /** Opt-in AI precomputation in CI (step 6). Off by default. */
+  ai?: CiAiSettings;
 }
 
 /** Caps the runner's owner sets, which no other layer can exceed. */
@@ -47,6 +81,10 @@ export interface CiLimits {
   callersMaxFiles?: number;
   /** Only these languages, whatever other layers ask for. */
   languages?: LogicLanguage[];
+  /** Set false on a shared runner to forbid repositories from opting into AI precomputation. */
+  aiEnabled?: boolean;
+  /** Cap on per-file AI explanations per commit/range. */
+  aiMaxFiles?: number;
 }
 
 /** The runner's own config for one repository, on the machine that runs it. It wins over the repository's file. */
@@ -56,6 +94,8 @@ export interface RunnerConfig extends CiSettings {
   defaultBranch?: string;
   /** The private key file bundles are signed with (a `0600` file on a self-hosted runner). */
   signingKey?: string;
+  /** Runner-only AI provider base URL (never read from a repository's `.pr-this-ci.json`). */
+  aiBaseUrl?: string;
 }
 
 /** Settings after the layers are combined: what a run actually used, recorded in its bundle. */
@@ -64,6 +104,15 @@ export interface ResolvedSettings {
   exclude: string[];
   callers: { scope: CallerScope; exclude: string[]; maxFiles: number | null };
   keep: { days: number; perBranch?: { branches: string[]; count: number }; pullRequests: 'until-closed' | 'days' };
+  /** Present only when AI precomputation was configured/enabled. */
+  ai?: ResolvedAiSettings;
+}
+
+/** Optional AI explanations computed in CI and signed inside the bundle (step 6). */
+export interface CiAiBundle {
+  origin: CiAiOrigin;
+  overview?: Overview;
+  files?: Record<string, FileDetail>;
 }
 
 /** One file's exact results, as the extension would have computed them. */
@@ -96,6 +145,8 @@ export interface CiBundle {
   target: CiTarget;
   settings: ResolvedSettings;
   files: CiFileResult[];
+  /** Present only when AI precomputation was opted in (step 6). */
+  ai?: CiAiBundle;
 }
 
 /** The fields of a file a bundle carries. */
@@ -172,6 +223,38 @@ export function parseSettings(raw: unknown, source: string): { settings: RunnerC
       }
     }
   }
+  if (o.ai !== undefined) {
+    const a = o.ai as Record<string, unknown>;
+    if (typeof a !== 'object' || a === null || Array.isArray(a)) warn('ai');
+    else {
+      settings.ai = {};
+      if (a.enabled !== undefined) {
+        if (typeof a.enabled === 'boolean') settings.ai.enabled = a.enabled;
+        else warn('ai.enabled');
+      }
+      if (a.provider !== undefined) {
+        if (typeof a.provider === 'string' && CI_AI_PROVIDERS.includes(a.provider as CiAiProviderId)) {
+          settings.ai.provider = a.provider as CiAiProviderId;
+        } else warn('ai.provider');
+      }
+      if (a.model !== undefined) {
+        if (typeof a.model === 'string' && a.model.trim()) settings.ai.model = a.model.trim();
+        else warn('ai.model');
+      }
+      if (a.language !== undefined) {
+        if (typeof a.language === 'string' && a.language.trim()) settings.ai.language = a.language.trim();
+        else warn('ai.language');
+      }
+      if (a.maxChars !== undefined) {
+        if (isCount(a.maxChars) && a.maxChars >= 4000) settings.ai.maxChars = a.maxChars;
+        else warn('ai.maxChars');
+      }
+      if (a.files !== undefined) {
+        if (typeof a.files === 'boolean' || isCount(a.files)) settings.ai.files = a.files;
+        else warn('ai.files');
+      }
+    }
+  }
   // Runner-only fields: a repository's file can't set them (see resolveSettings).
   if (o.limits !== undefined) {
     const l = o.limits as Record<string, unknown>;
@@ -190,6 +273,14 @@ export function parseSettings(raw: unknown, source: string): { settings: RunnerC
         if (isStrings(l.languages) && l.languages.every((x) => LANGUAGES.includes(x as LogicLanguage))) settings.limits.languages = l.languages as LogicLanguage[];
         else warn('limits.languages');
       }
+      if (l.aiEnabled !== undefined) {
+        if (typeof l.aiEnabled === 'boolean') settings.limits.aiEnabled = l.aiEnabled;
+        else warn('limits.aiEnabled');
+      }
+      if (l.aiMaxFiles !== undefined) {
+        if (isCount(l.aiMaxFiles)) settings.limits.aiMaxFiles = l.aiMaxFiles;
+        else warn('limits.aiMaxFiles');
+      }
     }
   }
   if (o.defaultBranch !== undefined) {
@@ -200,8 +291,15 @@ export function parseSettings(raw: unknown, source: string): { settings: RunnerC
     if (typeof o.signingKey === 'string' && o.signingKey) settings.signingKey = o.signingKey;
     else warn('signingKey');
   }
+  if (o.aiBaseUrl !== undefined) {
+    if (typeof o.aiBaseUrl === 'string' && /^https?:\/\/.+/.test(o.aiBaseUrl.trim())) settings.aiBaseUrl = o.aiBaseUrl.trim();
+    else warn('aiBaseUrl');
+  }
   return { settings, warnings };
 }
+
+const aiFileCount = (v: boolean | number | undefined): number | undefined =>
+  v === undefined ? undefined : typeof v === 'number' ? v : v ? DEFAULT_CI_AI_FILES : 0;
 
 const min = (a: number | undefined, b: number | undefined) => (a === undefined ? b : b === undefined ? a : Math.min(a, b));
 
@@ -220,6 +318,27 @@ export function resolveSettings(layers: { repository?: CiSettings; runner?: Runn
   const askedFiles = runner.callers?.maxFiles ?? repo.callers?.maxFiles ?? (scope === 'local' ? LOCAL_CALLER_FILES : undefined);
   const maxFiles = min(askedFiles, limits.callersMaxFiles);
   const unique = (xs: string[]) => [...new Set(xs)];
+  let ai: ResolvedAiSettings | undefined;
+  if (repo.ai || runner.ai || runner.aiBaseUrl !== undefined || limits.aiEnabled !== undefined || limits.aiMaxFiles !== undefined) {
+    const rawEnabled = runner.ai?.enabled ?? repo.ai?.enabled ?? false;
+    const enabled = limits.aiEnabled === false ? false : rawEnabled;
+    const provider = runner.ai?.provider ?? repo.ai?.provider;
+    const model = runner.ai?.model ?? repo.ai?.model;
+    const language = runner.ai?.language ?? repo.ai?.language ?? 'English';
+    const maxChars = runner.ai?.maxChars ?? repo.ai?.maxChars ?? DEFAULT_CI_AI_MAX_CHARS;
+    const askedAiFiles = aiFileCount(runner.ai?.files) ?? aiFileCount(repo.ai?.files) ?? 0;
+    const files = min(askedAiFiles, limits.aiMaxFiles) ?? 0;
+    ai = {
+      enabled,
+      ...(provider ? { provider } : {}),
+      ...(model ? { model } : {}),
+      // baseUrl is runner-only so a repository commit can never redirect CI API keys.
+      ...(runner.aiBaseUrl ? { baseUrl: runner.aiBaseUrl } : {}),
+      language,
+      maxChars,
+      files,
+    };
+  }
   return {
     languages: LANGUAGES.filter((l) => languages.includes(l)),
     exclude: unique([...defaultExclude, ...(repo.exclude ?? []), ...(runner.exclude ?? [])]),
@@ -233,5 +352,6 @@ export function resolveSettings(layers: { repository?: CiSettings; runner?: Runn
       ...((runner.keep?.perBranch ?? repo.keep?.perBranch) ? { perBranch: runner.keep?.perBranch ?? repo.keep?.perBranch } : {}),
       pullRequests: runner.keep?.pullRequests ?? repo.keep?.pullRequests ?? 'until-closed',
     },
+    ...(ai ? { ai } : {}),
   };
 }

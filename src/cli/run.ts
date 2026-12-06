@@ -5,8 +5,9 @@ import { commitSession, git, rangeSession } from '../core/git';
 import { LOGIC_FILES, LOGIC_RELEASE, DISTILLER_VERSION, COMMIT_LOGIC_SCHEMA } from '../logic/modules';
 import { SessionLogic, type RuleIrSource } from '../logic/session';
 import { SessionMetrics } from '../metrics/session';
-import { CI_BUNDLE_FORMAT, fileResult, type CiBundle, type CiTarget, type ResolvedSettings } from '../shared/ciBundle';
+import { CI_BUNDLE_FORMAT, fileResult, type CiAiBundle, type CiBundle, type CiTarget, type ResolvedSettings } from '../shared/ciBundle';
 import type { ChangeSession } from '../shared/types';
+import { computeCiAi, type ChatFn } from './ai';
 
 export type RunTarget = { kind: 'commit'; rev: string } | { kind: 'range'; base: string; head: string };
 
@@ -17,6 +18,13 @@ export interface RunOptions {
   source: RuleIrSource;
   prThisVersion: string;
   signal?: AbortSignal;
+  /** Optional hooks for opt-in CI AI precomputation (step 6). */
+  ai?: {
+    env?: Record<string, string | undefined>;
+    chatImpl?: ChatFn;
+    now?: () => Date;
+    onWarning?: (w: string) => void;
+  };
 }
 
 const noop = () => undefined;
@@ -40,6 +48,18 @@ export async function computeBundle(opts: RunOptions): Promise<CiBundle> {
   });
   await new SessionMetrics(opts.source).measure(session, { enabled, onChange: noop, signal: opts.signal });
 
+  let ai: CiAiBundle | undefined;
+  if (settings.ai?.enabled) {
+    const computed = await computeCiAi(session, settings.ai, {
+      env: opts.ai?.env,
+      chatImpl: opts.ai?.chatImpl,
+      now: opts.ai?.now,
+      signal: opts.signal,
+    });
+    for (const w of computed.warnings) opts.ai?.onWarning?.(w);
+    ai = computed.ai;
+  }
+
   const target: CiTarget =
     opts.target.kind === 'commit'
       ? { kind: 'commit', sha: session.rightRef!, parent: session.leftRef }
@@ -53,6 +73,7 @@ export async function computeBundle(opts: RunOptions): Promise<CiBundle> {
     target,
     settings,
     files: session.files.map(fileResult),
+    ...(ai ? { ai } : {}),
   };
 }
 

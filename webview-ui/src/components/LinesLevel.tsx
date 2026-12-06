@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { Fragment, useEffect, useRef, useState, type Dispatch } from 'react';
 import type { DiffFile, DiffHunk, HunkNote, ImageDiff, ImageSide } from '../../../src/shared/types';
-import { formatBytes, MAX_PREVIEW_IMAGE_BYTES } from '../../../src/shared/format';
+import { formatBytes, formatCiAiOrigin, MAX_PREVIEW_IMAGE_BYTES } from '../../../src/shared/format';
 import type { Action, State } from '../state';
 import { DiffBar, ErrorCard, FileName, Shimmer, StatusBadge, Thinking, splitPath } from './common';
 import { Icon, SeverityIcon } from './Icons';
@@ -116,8 +116,23 @@ export function LinesLevel({ state, dispatch }: { state: State; dispatch: Dispat
             <section className="narrative card">
               {d ? (
                 <>
+                  {detail?.status === 'ready' && detail.ciAi && (
+                    <div
+                      className="ci-ai-note muted small"
+                      title={`${formatCiAiOrigin(detail.ciAi)} (${detail.ciAi.language}). Counted as AI in the determinism index.`}
+                    >
+                      {formatCiAiOrigin(detail.ciAi)}{' '}
+                      <button className="link" onClick={() => send({ type: 'explainFile', path: file.path, force: true })}>
+                        Run locally
+                      </button>
+                    </div>
+                  )}
                   <Markdown text={d.narrative || summary || ''} />
-                  <button className="icon-btn regen" title="Regenerate" onClick={() => send({ type: 'explainFile', path: file.path, force: true })}>
+                  <button
+                    className="icon-btn regen"
+                    title={detail?.status === 'ready' && detail.ciAi ? 'Run locally with your AI provider' : 'Regenerate'}
+                    onClick={() => send({ type: 'explainFile', path: file.path, force: true })}
+                  >
                     <Icon.refresh size={12} />
                   </button>
                 </>

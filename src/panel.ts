@@ -3,7 +3,8 @@ import * as fs from 'fs/promises';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { isExternalRoot, refUri } from './refContent';
-import type { ChangeSession, DiffFile, HostMessage, Overview } from './shared/types';
+import type { ChangeSession, CiAiOrigin, DiffFile, HostMessage, Overview } from './shared/types';
+import type { CiAiBundle } from './shared/ciBundle';
 import { parseWebviewMessage } from './shared/protocol';
 import { Analyzer } from './ai/analyzer';
 import { providerInfo, configureProvider, prewarmContext, runContext, settings } from './ai/config';
@@ -24,6 +25,7 @@ import { dismissSuggestions, enableLanguages, enabledLanguages, LANGUAGES_SETTIN
 export class LensPanel {
   private static panels = new Map<string, LensPanel>();
   private overview?: Overview;
+  private overviewCiAi?: CiAiOrigin;
   private overviewCtl?: AbortController;
   /** Set while an overview run is in flight (epoch ms), so a reloaded webview can resume its timer. */
   private overviewStartedAt?: number;
@@ -34,6 +36,7 @@ export class LensPanel {
   private metricsCtl?: AbortController;
   private logicCtl?: AbortController;
   private ciCtl?: AbortController;
+  private ciAi?: CiAiBundle;
   private ciReady: Promise<void> = Promise.resolve();
 
   static show(
@@ -193,7 +196,9 @@ export class LensPanel {
     const session = this.session;
     const run = (async () => {
       try {
+        const hadCiOverview = !!this.overviewCiAi;
         if (reloadCi) {
+          this.ciAi = undefined;
           const { clearedLogic, clearedMetrics } = clearCiResults(session);
           this.post({ type: 'session:ci', ci: undefined });
           for (const f of clearedLogic) this.postLogic(f);
@@ -201,10 +206,14 @@ export class LensPanel {
         }
         const loaded = await ciBundles.load(session, ciReaderConfig(session.repoRoot));
         if (ctl.signal.aborted || this.session !== session || this.disposed) return;
+        this.ciAi = loaded.ai;
         if (loaded.bundle && (loaded.appliedLogic.length || loaded.appliedMetrics.length)) {
           this.post({ type: 'session:ci', ci: session.ci });
           for (const f of loaded.appliedLogic) this.postLogic(f);
           for (const f of loaded.appliedMetrics) this.postMetrics(f);
+        }
+        if (reloadCi && (hadCiOverview || loaded.ai?.overview)) {
+          void this.runOverview(false);
         }
       } catch {
         /* CI bundle lookup is best-effort; fall back to local computation */
@@ -278,6 +287,8 @@ export class LensPanel {
     for (const c of this.askCtl.values()) c.abort();
     this.askCtl.clear();
     this.session = s;
+    this.ciAi = undefined;
+    this.overviewCiAi = undefined;
     void this.prepareDiagnostics();
     void this.prepareExact(false);
     this.overview = undefined;
@@ -299,7 +310,7 @@ export class LensPanel {
         void this.sendProvider(this.ctx.secrets);
         // 'ready' can arrive more than once (handshake retry, webview reload). Never abort an
         // in-flight run for it: local models can spend minutes on prompt processing.
-        if (this.overview) this.post({ type: 'overview', overview: this.overview, cached: true });
+        if (this.overview) this.post({ type: 'overview', overview: this.overview, cached: true, ...(this.overviewCiAi ? { ciAi: this.overviewCiAi } : {}) });
         else if (this.overviewStartedAt) this.post({ type: 'overview:start', startedAt: this.overviewStartedAt });
         else void this.runOverview(false);
         break;
@@ -381,8 +392,21 @@ export class LensPanel {
       return;
     }
     const startedAt = (this.overviewStartedAt = Date.now());
+    const session = this.session;
     this.post({ type: 'overview:start', startedAt });
     try {
+      if (!force) {
+        await this.waitForCi(ctl.signal);
+        if (ctl.signal.aborted || this.session !== session) return;
+        if (this.ciAi?.overview) {
+          this.overview = this.ciAi.overview;
+          this.overviewCiAi = this.ciAi.origin;
+          this.post({ type: 'overview', overview: this.ciAi.overview, cached: true, ciAi: this.ciAi.origin });
+          this.onOverviewCached?.(this.session, this.ciAi.overview);
+          return;
+        }
+      }
+      this.overviewCiAi = undefined;
       const { overview, cached } = await this.bg.runInteractive(
         async () => {
           const { cfg, maxChars, language } = await runContext(this.ctx.secrets);
@@ -451,6 +475,13 @@ export class LensPanel {
     this.fileCtl.set(p, ctl);
     this.post({ type: 'file:start', path: p, startedAt: Date.now() });
     try {
+      if (!force) {
+        await this.waitForCi(ctl.signal);
+        if (this.session === session && !ctl.signal.aborted && this.ciAi?.files?.[p]) {
+          this.post({ type: 'file', path: p, detail: this.ciAi.files[p], ciAi: this.ciAi.origin });
+          return;
+        }
+      }
       const detail = await this.bg.runInteractive(
         async () => {
           // Usually settled already (analysis starts when the panel opens); waits at most a few seconds otherwise.

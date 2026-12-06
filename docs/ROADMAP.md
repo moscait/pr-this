@@ -3,7 +3,7 @@
 What's done and what's left, at a glance. Each item links to the design doc that has the details and is the record;
 this page only collects their status. Update it in the same PR as the design doc.
 
-Last updated: 2026-12-05, after JavaScript callers.
+Last updated: 2026-12-05, after PR This CI step 6 (opt-in AI results in CI).
 
 ## Logic changes (LogicDistillery)
 
@@ -65,7 +65,7 @@ See [ci-precompute.md](design/ci-precompute.md). Steps 1–5 ship in 1.7.0 (exte
 - [x] Step 3: the extension uses a bundle when one verifies, and computes locally otherwise (1.7.0)
 - [x] Step 4: a Forgejo/Gitea workflow, then GitHub; publish `pr-this-ci` (1.7.0)
 - [x] Step 5: scheduled mode for a self-hosted box, with no CI (mirrors) (1.7.0)
-- [ ] Step 6: AI results computed in CI, opt-in (later)
+- [x] Step 6: AI results computed in CI, opt-in (unreleased)
 
 ## Other IDEs
 

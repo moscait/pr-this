@@ -12,7 +12,9 @@ export function ciReaderConfig(repoRoot?: string): CiReaderConfig {
   const results = typeof rawResults === 'string' && rawResults.trim() ? rawResults.trim() : 'origin';
   const rawFetch = c.get<unknown>('ci.fetch', 'auto');
   const fetch = rawFetch === 'off' ? 'off' : 'auto';
-  return { publicKeys, results, fetch };
+  const rawAi = c.get<unknown>('ci.ai', 'use');
+  const ai = rawAi === 'off' ? 'off' : 'use';
+  return { publicKeys, results, fetch, ai };
 }
 
 /** Shared loader across open Change Lens panels, throttling `git fetch` of `refs/notes/pr-this` per repository. */
