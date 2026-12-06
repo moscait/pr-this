@@ -14,6 +14,7 @@ of the [LogicDistillery integration](logic-distillery.md#phased-plan).
 | File and Ask prompts include callers | Released (1.0.0) | In `logicFacts`, so the overview's stand-in rules carry them too |
 | Supertypes followed, so inherited calls resolve | Released (1.1.0) | `filesDeclaring`, `typeNames` in `src/logic/callers.ts`; see [Supertypes](#supertypes) |
 | TypeScript callers; each rule keeps only the calls resolved to its own file | Released (1.6.0) | LogicDistillery v0.1.13 resolves TypeScript calls through declared types; see [TypeScript, and rules sharing a name](#typescript-and-rules-sharing-a-name) |
+| SQL run from application code (Java, Python, TypeScript) as callers of procedures and table triggers | Done (unreleased) | Added `java`, `python`, `typescript` to SQL families, case-insensitive SQL candidate grep, and trigger table-name matching; see [SQL from application code](#sql-from-application-code) |
 | LogicDistillery: `callers` for several names at once, and unresolved calls | Released (1.2.0) | LogicDistillery v0.1.10; see [Asks of LogicDistillery](#asks-of-logicdistillery) |
 
 ## Summary
@@ -219,6 +220,17 @@ Both shipped in LogicDistillery v0.1.10 and are used from PR This's v0.1.10 pin:
   answer without a query per file.
 - **Checked** on this repository's own commits (for example 524deff, 20+ new functions across `src/ci` and `src/cli`):
   every listed caller was right.
+
+## SQL from application code
+
+- **Procedures and functions:** `FAMILY` for `tsql`, `postgresql` and `mysql` includes `java`, `python`, `typescript`
+  and `csharp` (filtered to enabled languages), so JDBC (`prepareCall`), DB-API (`callproc`), TypeScript (`EXEC` /
+  `CALL` queries) and ADO.NET (`SqlCommand`) calls resolve as callers of SQL procedures and functions.
+- **Table triggers and ORM writes:** for SQL trigger rules (`trigger name(row of schema.table)`), `triggerTableName`
+  extracts the target table name so candidate search greps for files mentioning the table (case-insensitively, matching
+  SQL's case-insensitive identifiers and `@Table(name = "orders")` / `INSERT INTO orders` / `UPDATE orders`). Table
+  write edges (`resolution.status === 'table'`) record `via` (e.g. `INSERT orders`, `UPDATE dbo.Orders`) and filter by
+  `resolution.file_path` / `resolution.triggers` in `reaches`.
 
 ## Decisions (Dec 2, 2026)
 

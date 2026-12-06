@@ -17,18 +17,19 @@ import { findSheetLinks, hasSheetLinkWork } from './sheetLinks';
 /** Languages whose calls LogicDistillery resolves across files today. */
 export const CALLER_LANGUAGES: ReadonlySet<LogicLanguage> = new Set(['java', 'csharp', 'typescript', 'tsql', 'postgresql', 'mysql']);
 
-/** Languages whose code can call a rule in each language: C# runs SQL procedures and functions, and SQL calls SQL. */
+/** Languages whose code can call a rule in each language: SQL procedures/triggers can be called from SQL and application code. */
 const FAMILY: Partial<Record<LogicLanguage, LogicLanguage[]>> = {
   java: ['java'],
   typescript: ['typescript'],
   csharp: ['csharp', 'tsql', 'postgresql', 'mysql'],
-  tsql: ['tsql', 'csharp'],
-  postgresql: ['postgresql', 'csharp'],
-  mysql: ['mysql', 'csharp'],
+  tsql: ['tsql', 'csharp', 'java', 'python', 'typescript'],
+  postgresql: ['postgresql', 'csharp', 'java', 'python', 'typescript'],
+  mysql: ['mysql', 'csharp', 'java', 'python', 'typescript'],
 };
 
 const PATTERNS: Partial<Record<LogicLanguage, string[]>> = {
   java: ['*.java'],
+  python: ['*.py'],
   typescript: ['*.ts', '*.tsx', '*.mts', '*.cts'],
   csharp: ['*.cs'],
   tsql: ['*.sql'],
@@ -57,10 +58,16 @@ const MAX_FILE_BYTES = 1024 * 1024;
  * Files in `languages` that contain `word` as a whole word: in the tree of `rev`, or the working tree (tracked and
  * untracked) when `rev` is undefined. The word is a fixed string after `-e`, so it can't become an option or pattern.
  */
-export async function filesMentioning(root: string, rev: string | undefined, word: string, languages: readonly LogicLanguage[]): Promise<string[]> {
+export async function filesMentioning(
+  root: string,
+  rev: string | undefined,
+  word: string,
+  languages: readonly LogicLanguage[],
+  ignoreCase = false,
+): Promise<string[]> {
   const patterns = [...new Set(languages.flatMap((l) => PATTERNS[l] ?? []))];
   if (!patterns.length) return [];
-  const args = ['grep', '-l', '-I', '-w', '-F', '-z', '-e', word, ...(rev ? [rev] : ['--untracked']), '--', ...patterns];
+  const args = ['grep', '-l', '-I', '-w', '-F', '-z', ...(ignoreCase ? ['-i'] : []), '-e', word, ...(rev ? [rev] : ['--untracked']), '--', ...patterns];
   const out = await git(root, args, [1]); // 1: no match
   const prefix = rev ? `${rev}:` : '';
   return out
@@ -117,7 +124,18 @@ interface Job {
   rule: ChangedRule;
   language: LogicLanguage;
   word: string;
+  /** Set when `word` differs from `callName(rule.name)` (e.g. a SQL trigger's target table name). */
+  target?: string;
   side: 'before' | 'after';
+}
+
+/** For a SQL trigger rule (`trigger name(row of schema.table)`), the table name whose writes fire it. */
+export function triggerTableName(rule: Pick<ChangedRule, 'name' | 'key'>): string | undefined {
+  if (!rule.key?.startsWith('trigger ')) return undefined;
+  const m = /\brows?\s+of\s+([A-Za-z_][A-Za-z0-9_.]*)/.exec(rule.key);
+  if (m) return callName(m[1]);
+  const parts = rule.name.split('.');
+  return parts.length >= 2 ? callName(parts[parts.length - 2]) : undefined;
 }
 
 /** The changed rules of `files` whose callers can be found, with the side to look on. */
@@ -129,8 +147,9 @@ function jobsFor(files: DiffFile[], enabled: ReadonlySet<LogicLanguage>): Job[] 
     if (!l || !CALLER_LANGUAGES.has(l.language) || !enabled.has(l.language)) continue;
     for (const rule of l.rules) {
       if (rule.change === 'reformatted') continue;
-      const word = callName(rule.name);
-      if (word) jobs.push({ file, rule, language: l.language, word, side: rule.change === 'removed' ? 'before' : 'after' });
+      const table = SQL_DIALECTS.includes(l.language) ? triggerTableName(rule) : undefined;
+      const word = table ?? callName(rule.name);
+      if (word) jobs.push({ file, rule, language: l.language, word, ...(table ? { target: table } : {}), side: rule.change === 'removed' ? 'before' : 'after' });
     }
   }
   return jobs;
@@ -179,8 +198,9 @@ export async function findCallers(session: ChangeSession, source: RuleIrSource, 
     const searches = new Map<string, Promise<string[]>>();
     for (const j of sideJobs) {
       const languages = familyOf(j.language, opts.enabled);
-      const key = `${j.word}\0${languages.join()}`;
-      if (!searches.has(key)) searches.set(key, filesMentioning(root, rev, j.word, languages).catch(() => []));
+      const ignoreCase = SQL_DIALECTS.includes(j.language);
+      const key = `${ignoreCase ? j.word.toLowerCase() : j.word}\0${ignoreCase ? 'i' : 's'}\0${languages.join()}`;
+      if (!searches.has(key)) searches.set(key, filesMentioning(root, rev, j.word, languages, ignoreCase).catch(() => []));
       mentions.set(j, (await searches.get(key)!).filter(allowed));
       if (opts.signal?.aborted) return;
     }
@@ -276,6 +296,7 @@ export async function findCallers(session: ChangeSession, source: RuleIrSource, 
           searched: searched.length,
           mentioned: mentions.get(j)!.length,
           ...(related ? { related } : {}),
+          ...(j.target ? { target: j.target } : {}),
         };
         done.add(j.file);
       }
@@ -342,6 +363,13 @@ const viaPathAlias = (e: LdCallEdge) => /is a path alias/.test(e.resolution.reas
  * target names its file. A call with no target file is kept.
  */
 export function reaches(e: LdCallEdge, rulePath: string): boolean {
+  if (e.resolution.status === 'table') {
+    const files = [
+      ...(e.resolution.file_path ? [e.resolution.file_path] : []),
+      ...(e.resolution.triggers ?? []).map((t) => t.file_path).filter((p): p is string => !!p),
+    ];
+    return !files.length || files.includes(rulePath);
+  }
   const targets = e.resolution.target ? [e.resolution.target] : (e.resolution.targets ?? []);
   const files = targets.map((t) => t.file_path).filter((p): p is string => !!p);
   return !files.length || files.includes(rulePath);
@@ -354,14 +382,22 @@ export function toCallers(edges: LdCallEdge[], ruleName: string, rulePath: strin
   for (const e of edges) {
     if (e.caller.qualified_name === ruleName && e.caller.file_path === rulePath) continue;
     const line = e.line ?? e.caller.start_line;
-    const key = `${e.caller.file_path}\0${e.caller.qualified_name}\0${line}`;
+    const via =
+      e.resolution.status === 'candidates' && e.resolution.via
+        ? e.resolution.via
+        : e.resolution.status === 'table' && e.resolution.table
+          ? e.resolution.access
+            ? `${e.resolution.access.toUpperCase()} ${e.resolution.table}`
+            : e.resolution.table
+          : undefined;
+    const key = `${e.caller.file_path}\0${e.caller.qualified_name}\0${line}\0${via ?? ''}`;
     if (seen.has(key)) continue;
     seen.add(key);
     out.push({
       name: e.caller.qualified_name,
       path: e.caller.file_path,
       line,
-      ...(e.resolution.status === 'candidates' && e.resolution.via ? { via: e.resolution.via } : {}),
+      ...(via ? { via } : {}),
       ...(e.resolution.status === 'unresolved' && e.resolution.reason ? { reason: e.resolution.reason } : {}),
     });
   }
