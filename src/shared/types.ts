@@ -71,6 +71,15 @@ export interface CiOrigin {
   distiller: string;
 }
 
+/** Provenance of precomputed AI results stored in a signed PR This CI bundle. */
+export interface CiAiOrigin {
+  provider: string;
+  model: string;
+  label: string;
+  language: string;
+  generatedAt: string;
+}
+
 export interface DiffFile {
   path: string;
   oldPath?: string;
@@ -382,11 +391,11 @@ export type HostMessage =
   /** `startedAt` (epoch ms) lets a reloaded webview resume the elapsed-time counter. */
   | { type: 'overview:start'; startedAt: number }
   | { type: 'overview:progress'; chars: number; partial?: Overview }
-  | { type: 'overview'; overview: Overview; cached: boolean }
+  | { type: 'overview'; overview: Overview; cached: boolean; ciAi?: CiAiOrigin }
   | { type: 'overview:error'; message: string }
   | { type: 'file:start'; path: string; startedAt: number }
   | { type: 'file:progress'; path: string; chars: number }
-  | { type: 'file'; path: string; detail: FileDetail }
+  | { type: 'file'; path: string; detail: FileDetail; ciAi?: CiAiOrigin }
   | { type: 'file:error'; path: string; message: string }
   | { type: 'file:image'; path: string; image: ImageDiff }
   | { type: 'file:diagnostics'; path: string; diagnostics: DiffDiagnostic[]; status?: DiagnosticsStatus }

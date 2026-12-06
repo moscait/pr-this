@@ -1,4 +1,4 @@
-import type { ChangeSession, ChatTurn, FileDetail, HostMessage, ImageDiff, LogicLanguage, LogicSuggest, Overview, ProviderInfo } from '../../src/shared/types';
+import type { ChangeSession, ChatTurn, CiAiOrigin, FileDetail, HostMessage, ImageDiff, LogicLanguage, LogicSuggest, Overview, ProviderInfo } from '../../src/shared/types';
 
 export type Level = 0 | 1 | 2 | 3;
 export const LEVELS: { id: Level; label: string; hint: string }[] = [
@@ -11,7 +11,7 @@ export const LEVELS: { id: Level; label: string; hint: string }[] = [
 export type Async<T> =
   | { status: 'idle' }
   | { status: 'loading'; chars: number; startedAt: number; partial?: T }
-  | { status: 'ready'; value: T; cached?: boolean }
+  | { status: 'ready'; value: T; cached?: boolean; ciAi?: CiAiOrigin }
   | { status: 'error'; message: string };
 
 export interface AskState {
@@ -79,7 +79,7 @@ export function reducer(s: State, a: Action): State {
         ? { ...s, overview: { ...s.overview, chars: a.chars, partial: a.partial ?? s.overview.partial } }
         : s;
     case 'overview':
-      return { ...s, overview: { status: 'ready', value: a.overview, cached: a.cached } };
+      return { ...s, overview: { status: 'ready', value: a.overview, cached: a.cached, ...(a.ciAi ? { ciAi: a.ciAi } : {}) } };
     case 'overview:error':
       return { ...s, overview: { status: 'error', message: a.message } };
     case 'file:start':
@@ -90,7 +90,7 @@ export function reducer(s: State, a: Action): State {
       return { ...s, files: { ...s.files, [a.path]: { status: 'loading', chars: a.chars, startedAt } } };
     }
     case 'file':
-      return { ...s, files: { ...s.files, [a.path]: { status: 'ready', value: a.detail } } };
+      return { ...s, files: { ...s.files, [a.path]: { status: 'ready', value: a.detail, ...(a.ciAi ? { ciAi: a.ciAi } : {}) } } };
     case 'file:error':
       return { ...s, files: { ...s.files, [a.path]: { status: 'error', message: a.message } } };
     case 'file:image':

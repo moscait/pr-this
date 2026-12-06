@@ -662,3 +662,6 @@ body.vscode-dark .ld-mark, body.vscode-high-contrast:not(.vscode-high-contrast-l
 .ld-status-off, .ld-status-idle { opacity: 0.85; }
 .ld-tag, .logic-pill { gap: 4px; }
 .ld-tag { display: inline-flex; align-items: center; vertical-align: 1px; }
+.ci-ai-chip { gap: 6px; }
+.ci-ai-rerun { font-size: inherit; }
+.ci-ai-note { margin-bottom: 6px; padding-right: 28px; }

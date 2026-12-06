@@ -721,6 +721,20 @@
             "Read only notes already present locally; never run git fetch"
           ],
           "markdownDescription": "Whether PR This automatically fetches `refs/notes/pr-this` from `#prThis.ci.results#` when `#prThis.ci.publicKeys#` is configured."
+        },
+        "prThis.ci.ai": {
+          "type": "string",
+          "default": "use",
+          "scope": "resource",
+          "enum": [
+            "use",
+            "off"
+          ],
+          "enumDescriptions": [
+            "Show verified AI overviews and file explanations from signed CI bundles when present (you can always regenerate locally)",
+            "Ignore AI results in CI bundles and always compute AI explanations with your own provider"
+          ],
+          "markdownDescription": "Whether PR This uses opt-in AI results included in signed PR This CI bundles when `#prThis.ci.publicKeys#` is configured. Exact LogicDistillery results from CI are still used either way."
         }
       }
     }

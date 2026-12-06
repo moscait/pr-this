@@ -5,22 +5,29 @@
 import { isSecretPath } from '../core/diff';
 import { DISTILLER_VERSION } from '../logic/modules';
 import { logicEligible } from '../logic/session';
-import type { CiBundle, CiFileResult } from '../shared/ciBundle';
+import type { CiAiBundle, CiBundle, CiFileResult } from '../shared/ciBundle';
 import { isLogicLanguage } from '../shared/logic';
 import type {
+  ArchComponent,
+  ArchFlow,
   CellFormulaLink,
   ChangeSession,
   ChangedField,
   ChangedRule,
+  CiAiOrigin,
   CiOrigin,
   DiffFile,
+  FileDetail,
   FileLogic,
   FileMetrics,
   FileMetricsResult,
   FunctionMetrics,
+  HunkNote,
   HunkSpan,
   LineSpan,
   LogicLanguage,
+  Overview,
+  ReviewFocus,
   RuleCaller,
   RuleCallers,
 } from '../shared/types';
@@ -36,12 +43,16 @@ export interface CiReaderConfig {
   results: string;
   /** Whether to fetch `refs/notes/pr-this` automatically when older than `fetchTtlMs`. */
   fetch: 'auto' | 'off';
+  /** Whether to use opt-in AI results inside verified CI bundles (default `'use'`). */
+  ai?: 'use' | 'off';
 }
 
 export interface LoadBundleResult {
   bundle?: CiBundle;
   appliedLogic: DiffFile[];
   appliedMetrics: DiffFile[];
+  /** Verified, validated opt-in CI AI results filtered to non-secret/non-excluded files in the session. */
+  ai?: CiAiBundle;
   rejected: string[];
   fetched: boolean;
 }
@@ -155,6 +166,123 @@ export function isValidFileMetrics(v: unknown): v is FileMetricsResult {
   if (v.before !== undefined && !isFileMetrics(v.before)) return false;
   if (v.after !== undefined && !isFileMetrics(v.after)) return false;
   return true;
+}
+
+const RISK_LEVELS = new Set(['low', 'medium', 'high']);
+const SEVERITIES = new Set(['info', 'warn', 'risk']);
+const COMP_STATUSES = new Set(['added', 'modified', 'removed', 'context']);
+
+function isCiAiOrigin(v: unknown): v is CiAiOrigin {
+  return (
+    isObj(v) &&
+    isStr(v.provider) &&
+    !!v.provider &&
+    isStr(v.model) &&
+    !!v.model &&
+    isStr(v.label) &&
+    !!v.label &&
+    isStr(v.language) &&
+    !!v.language &&
+    isStr(v.generatedAt) &&
+    !!v.generatedAt
+  );
+}
+
+function isReviewFocus(v: unknown): v is ReviewFocus {
+  return (
+    isObj(v) &&
+    isStr(v.title) &&
+    isStr(v.detail) &&
+    (v.path === undefined || isStr(v.path)) &&
+    isStr(v.severity) &&
+    SEVERITIES.has(v.severity)
+  );
+}
+
+function isArchComponent(v: unknown): v is ArchComponent {
+  return (
+    isObj(v) &&
+    isStr(v.id) &&
+    isStr(v.name) &&
+    isStr(v.kind) &&
+    isStr(v.status) &&
+    COMP_STATUSES.has(v.status) &&
+    isStr(v.description) &&
+    Array.isArray(v.files) &&
+    v.files.every(isStr)
+  );
+}
+
+function isArchFlow(v: unknown): v is ArchFlow {
+  return isObj(v) && isStr(v.from) && isStr(v.to) && isStr(v.label) && isNum(v.order);
+}
+
+function isValidOverview(v: unknown): v is Overview {
+  if (!isObj(v)) return false;
+  if (!isStr(v.headline) || !isStr(v.intent) || !isStr(v.summary) || !isStr(v.changeType)) return false;
+  if (!isObj(v.risk) || !isStr(v.risk.level) || !RISK_LEVELS.has(v.risk.level) || !Array.isArray(v.risk.reasons) || !v.risk.reasons.every(isStr)) return false;
+  if (!Array.isArray(v.keyChanges) || !v.keyChanges.every(isStr)) return false;
+  if (!Array.isArray(v.reviewFocus) || !v.reviewFocus.every(isReviewFocus)) return false;
+  if (!Array.isArray(v.components) || !v.components.every(isArchComponent)) return false;
+  if (!Array.isArray(v.flows) || !v.flows.every(isArchFlow)) return false;
+  if (
+    !Array.isArray(v.files) ||
+    !v.files.every((x) => isObj(x) && isStr(x.path) && isStr(x.summary) && (x.component === undefined || isStr(x.component)))
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function isHunkNote(v: unknown): v is HunkNote {
+  return (
+    isObj(v) &&
+    isNum(v.index) &&
+    isStr(v.title) &&
+    isStr(v.explanation) &&
+    (v.concern === undefined || isStr(v.concern)) &&
+    isStr(v.severity) &&
+    SEVERITIES.has(v.severity)
+  );
+}
+
+function isValidFileDetail(v: unknown): v is FileDetail {
+  return isObj(v) && isStr(v.path) && isStr(v.narrative) && Array.isArray(v.hunks) && v.hunks.every(isHunkNote);
+}
+
+/** Validates an optional `ai` section inside a signed CI bundle, rejecting malformed shapes. */
+export function isValidCiAi(v: unknown): v is CiAiBundle {
+  if (!isObj(v) || !isCiAiOrigin(v.origin)) return false;
+  if (v.overview !== undefined && !isValidOverview(v.overview)) return false;
+  if (v.files !== undefined) {
+    if (!isObj(v.files)) return false;
+    for (const [k, d] of Object.entries(v.files)) {
+      if (!isValidFileDetail(d) || d.path !== k) return false;
+    }
+  }
+  return v.overview !== undefined || (v.files !== undefined && Object.keys(v.files).length > 0);
+}
+
+/** Extracts validated CI AI results for `session`, dropping any file explanations for excluded or secret paths. */
+export function extractBundleAi(session: ChangeSession, bundle: CiBundle): CiAiBundle | undefined {
+  if (!isValidCiAi(bundle.ai)) return undefined;
+  const allowedPaths = new Set(
+    session.files.filter((f) => !isSecretPath(f.path) && !(f.oldPath && isSecretPath(f.oldPath)) && (!f.excluded || f.excludedReason === 'binary file')).map((f) => f.path),
+  );
+  let files: Record<string, FileDetail> | undefined;
+  if (bundle.ai.files) {
+    const kept: Record<string, FileDetail> = {};
+    for (const [p, detail] of Object.entries(bundle.ai.files)) {
+      if (allowedPaths.has(p)) kept[p] = detail;
+    }
+    if (Object.keys(kept).length) files = kept;
+  }
+  if (!bundle.ai.overview && !files) return undefined;
+  return {
+    origin: bundle.ai.origin,
+    ...(bundle.ai.overview ? { overview: bundle.ai.overview } : {}),
+    ...(files ? { files } : {}),
+  };
 }
 
 /** Whether a verified bundle matches this session's target and our pinned LogicDistillery distiller version. */
@@ -337,7 +465,8 @@ export class CiBundleLoader {
     const bundle = matchBundle(bundles, session, this.distillerVersion);
     if (!bundle) return { appliedLogic: [], appliedMetrics: [], rejected, fetched };
     const { appliedLogic, appliedMetrics } = applyBundle(session, bundle);
-    return { bundle, appliedLogic, appliedMetrics, rejected, fetched };
+    const ai = config.ai === 'off' ? undefined : extractBundleAi(session, bundle);
+    return { bundle, appliedLogic, appliedMetrics, ...(ai ? { ai } : {}), rejected, fetched };
   }
 }
 

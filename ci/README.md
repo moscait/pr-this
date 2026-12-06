@@ -118,3 +118,15 @@ Add the new public key to `prThis.ci.publicKeys` alongside the old one, switch `
 ## Separate Results Repository
 
 To keep `refs/notes/pr-this` out of the main repository (or for read-only pull mirrors), pass `--push <results-repo-url>` in CI and set `"prThis.ci.results": "<results-repo-url>"` in `.vscode/settings.json`.
+
+## Opt-In AI Precomputation (Step 6)
+
+By default `pr-this-ci` computes only deterministic LogicDistillery facts and code metrics (no AI key needed). Teams that also want a precomputed overview (and optionally top per-file explanations) signed into the bundle can opt in via `--ai` (or `ai.enabled: true` in `.pr-this-ci.json` / runner config):
+
+```bash
+export PR_THIS_CI_AI_API_KEY="$ANTHROPIC_API_KEY"
+pr-this-ci run --commit HEAD --push origin --ai --ai-provider anthropic --ai-model claude-sonnet-5-5 --ai-files 5
+```
+
+- API keys are read strictly from `PR_THIS_CI_AI_API_KEY` (never stored in `.pr-this-ci.json` or passed as a CLI argument), and custom base URLs (`aiBaseUrl` / `--ai-base-url` / `PR_THIS_CI_AI_BASE_URL`) are runner-only so a repository commit can never redirect CI credentials.
+- In VS Code, precomputed AI text is labelled with the model and date (`Precomputed in CI by …`), counted as AI in the determinism index, and can always be regenerated locally (or disabled via `"prThis.ci.ai": "off"`).

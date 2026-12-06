@@ -12,7 +12,7 @@ import { findRepoRoot, git } from '../core/git';
 import { WorkerDistiller } from '../logic/client';
 import { LogicModuleStore } from '../logic/modules';
 import { RuleIrCache, RuleIrSource } from '../logic/ruleIr';
-import type { CiBundle } from '../shared/ciBundle';
+import { CI_AI_PROVIDERS, type CiAiProviderId, type CiBundle, type RunnerConfig } from '../shared/ciBundle';
 import { backfill, commitsToBackfill } from './backfill';
 import { defaultBranch, loadSettings, readRunnerConfig } from './config';
 import { computeBundle, type RunTarget } from './run';
@@ -47,6 +47,14 @@ run:
   --push REMOTE       Also push the notes to REMOTE, retrying if another runner pushed first (implies --note)
   --out FILE          Write the bundle (signed, when signing) here instead of to standard output
   --stats             Print time, memory and sizes to standard error when done
+  --ai                Opt in to computing an AI overview (and optional file explanations) in CI; API key comes only
+                      from PR_THIS_CI_AI_API_KEY
+  --ai-provider ID    AI provider (ollama, lmstudio, openaiCompatible, llmGateway, openai, anthropic, gemini;
+                      also PR_THIS_CI_AI_PROVIDER)
+  --ai-model NAME     AI model name (also PR_THIS_CI_AI_MODEL)
+  --ai-base-url URL   Runner-only AI provider base URL (also PR_THIS_CI_AI_BASE_URL)
+  --ai-language LANG  Language for AI explanations (default: English; also PR_THIS_CI_AI_LANGUAGE)
+  --ai-files N        Precompute up to N per-file explanations in addition to the overview (default: 0)
 
 backfill (also takes run's --config, --cache, --sign, --push):
   --range BASE..HEAD  The commits in this range
@@ -132,6 +140,12 @@ async function main(argv: string[]): Promise<number> {
       interval: { type: 'string' },
       once: { type: 'boolean' },
       'no-prune': { type: 'boolean' },
+      ai: { type: 'boolean' },
+      'ai-provider': { type: 'string' },
+      'ai-model': { type: 'string' },
+      'ai-base-url': { type: 'string' },
+      'ai-language': { type: 'string' },
+      'ai-files': { type: 'string' },
       version: { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
     },
@@ -247,6 +261,41 @@ async function main(argv: string[]): Promise<number> {
     if (v?.startsWith('-')) throw new UsageError(`${flag} takes a name, not ${v}`);
   }
   const runner = values.config ? readRunnerConfig(values.config) : { settings: {}, warnings: [] };
+  const applyAiOverrides = (base: RunnerConfig, allowRepoDefault: boolean): RunnerConfig => {
+    const out: RunnerConfig = { ...base, ...(base.ai ? { ai: { ...base.ai } } : {}) };
+    const hasAiFlags =
+      values.ai ||
+      values['ai-provider'] !== undefined ||
+      values['ai-model'] !== undefined ||
+      values['ai-base-url'] !== undefined ||
+      values['ai-language'] !== undefined ||
+      values['ai-files'] !== undefined;
+    if (!hasAiFlags) {
+      // Backfill skips AI unless explicitly opted in with --ai so history backfills never spend unexpected AI tokens.
+      if (!allowRepoDefault) out.ai = { ...(out.ai ?? {}), enabled: false };
+      return out;
+    }
+    out.ai = { ...(out.ai ?? {}) };
+    if (values.ai) out.ai.enabled = true;
+    if (values['ai-provider'] !== undefined) {
+      if (!CI_AI_PROVIDERS.includes(values['ai-provider'] as CiAiProviderId)) {
+        throw new UsageError(`Unknown --ai-provider "${values['ai-provider']}" (expected ${CI_AI_PROVIDERS.join(', ')}).`);
+      }
+      out.ai.provider = values['ai-provider'] as CiAiProviderId;
+    }
+    if (values['ai-model'] !== undefined) out.ai.model = values['ai-model'];
+    if (values['ai-language'] !== undefined) out.ai.language = values['ai-language'];
+    if (values['ai-base-url'] !== undefined) {
+      if (!/^https?:\/\/.+/.test(values['ai-base-url'])) throw new UsageError('--ai-base-url must be an http(s) URL.');
+      out.aiBaseUrl = values['ai-base-url'];
+    }
+    if (values['ai-files'] !== undefined) {
+      const n = Number(values['ai-files']);
+      if (!Number.isInteger(n) || n < 0) throw new UsageError('--ai-files takes a whole number >= 0.');
+      out.ai.files = n;
+    }
+    return out;
+  };
   const signingKey = () => {
     const configKey = runner.settings.signingKey && values.config ? path.resolve(path.dirname(values.config), runner.settings.signingKey) : undefined;
     const signing = readSigningKey(values.sign ?? configKey);
@@ -287,11 +336,12 @@ async function main(argv: string[]): Promise<number> {
     const signing = signingKey();
     if (values.push) await fetchNotes(root, values.push, ref);
     const started = Date.now();
+    const backfillRunner = applyAiOverrides(runner.settings, false);
     const result = await withDistiller((source) =>
       backfill({
         root,
         commits,
-        runner: runner.settings,
+        runner: backfillRunner,
         source,
         prThisVersion: PR_THIS_VERSION,
         sign: (b) => signBundle(b, signing.key),
@@ -331,13 +381,24 @@ async function main(argv: string[]): Promise<number> {
       languages: b.settings.languages,
       files: b.files.length,
       described: b.files.filter((f) => f.logicStatus === 'ready').length,
+      ...(b.ai
+        ? {
+            ai: {
+              label: b.ai.origin.label,
+              generatedAt: b.ai.origin.generatedAt,
+              overview: !!b.ai.overview,
+              files: Object.keys(b.ai.files ?? {}).length,
+            },
+          }
+        : {}),
     });
     process.stdout.write(JSON.stringify(matching.map(summary), null, 2) + '\n');
     if (!matching.length) warn(`no verified bundle for ${resolved.commit}${resolved.mergeBase ? ` (merge base ${resolved.mergeBase})` : ''}`);
     return matching.length ? 0 : 1;
   }
 
-  const loaded = await loadSettings(root, resolved.commit, runner.settings);
+  const effectiveRunner = applyAiOverrides(runner.settings, true);
+  const loaded = await loadSettings(root, resolved.commit, effectiveRunner);
   for (const w of [...runner.warnings, ...loaded.warnings]) warn(w);
 
   if (command === 'settings') {
@@ -350,7 +411,16 @@ async function main(argv: string[]): Promise<number> {
   const signing = fileNote || values.sign || runner.settings.signingKey ? signingKey() : undefined;
 
   const started = Date.now();
-  const bundle = await withDistiller((source) => computeBundle({ root, target: what, settings: loaded.settings, source, prThisVersion: PR_THIS_VERSION }));
+  const bundle = await withDistiller((source) =>
+    computeBundle({
+      root,
+      target: what,
+      settings: loaded.settings,
+      source,
+      prThisVersion: PR_THIS_VERSION,
+      ai: { onWarning: warn },
+    }),
+  );
   const signed = signing ? signBundle(bundle, signing.key) : undefined;
   const json = JSON.stringify(signed ?? bundle) + '\n';
   if (values.out) fs.writeFileSync(values.out, json);
@@ -370,6 +440,7 @@ async function main(argv: string[]): Promise<number> {
       described: bundle.files.filter((f) => f.logicStatus === 'ready').length,
       measured: bundle.files.filter((f) => f.metricsStatus === 'ready').length,
       unavailable: unavailable.length,
+      ...(bundle.ai ? { aiModel: bundle.ai.origin.label, aiFiles: Object.keys(bundle.ai.files ?? {}).length } : {}),
       bundleBytes: Buffer.byteLength(json),
     };
     warn(`stats ${JSON.stringify(stats)}`);

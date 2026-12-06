@@ -59,6 +59,34 @@ inputs:
     description: 'pr-this-ci npm version/tag to run when pr-this-ci is not already on PATH'
     required: false
     default: '1'
+  ai:
+    description: 'Opt in to precomputing AI overview (and optional file explanations) in CI (true/false)'
+    required: false
+    default: 'false'
+  ai-provider:
+    description: 'AI provider when ai=true (ollama, lmstudio, openaiCompatible, llmGateway, openai, anthropic, gemini)'
+    required: false
+    default: ''
+  ai-model:
+    description: 'AI model name when ai=true'
+    required: false
+    default: ''
+  ai-base-url:
+    description: 'Runner-only AI provider base URL when ai=true'
+    required: false
+    default: ''
+  ai-language:
+    description: 'Language for AI explanations when ai=true (default: English)'
+    required: false
+    default: ''
+  ai-files:
+    description: 'Max per-file AI explanations when ai=true (default: 0, overview only)'
+    required: false
+    default: ''
+  ai-api-key:
+    description: 'AI provider API key secret when ai=true (passed via PR_THIS_CI_AI_API_KEY; never set on fork PRs)'
+    required: false
+    default: ''
 
 runs:
   using: composite
@@ -80,6 +108,13 @@ runs:
         INPUT_CONFIG: ${{ inputs.config }}
         INPUT_NOTES_REF: ${{ inputs.notes-ref }}
         INPUT_VERSION: ${{ inputs.version }}
+        INPUT_AI: ${{ inputs.ai }}
+        INPUT_AI_PROVIDER: ${{ inputs.ai-provider }}
+        INPUT_AI_MODEL: ${{ inputs.ai-model }}
+        INPUT_AI_BASE_URL: ${{ inputs.ai-base-url }}
+        INPUT_AI_LANGUAGE: ${{ inputs.ai-language }}
+        INPUT_AI_FILES: ${{ inputs.ai-files }}
+        PR_THIS_CI_AI_API_KEY: ${{ inputs.ai-api-key }}
         EVENT_NAME: ${{ github.event_name }}
         EVENT_SHA: ${{ github.sha }}
         PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -106,6 +141,16 @@ runs:
         if [ -n "$INPUT_CONFIG" ]; then COMMON+=(--config "$INPUT_CONFIG"); fi
         if [ -n "$INPUT_NOTES_REF" ]; then COMMON+=(--notes-ref "$INPUT_NOTES_REF"); fi
 
+        AI_ARGS=()
+        if [ "$INPUT_AI" = "true" ]; then
+          AI_ARGS+=(--ai)
+          if [ -n "$INPUT_AI_PROVIDER" ]; then AI_ARGS+=(--ai-provider "$INPUT_AI_PROVIDER"); fi
+          if [ -n "$INPUT_AI_MODEL" ]; then AI_ARGS+=(--ai-model "$INPUT_AI_MODEL"); fi
+          if [ -n "$INPUT_AI_BASE_URL" ]; then AI_ARGS+=(--ai-base-url "$INPUT_AI_BASE_URL"); fi
+          if [ -n "$INPUT_AI_LANGUAGE" ]; then AI_ARGS+=(--ai-language "$INPUT_AI_LANGUAGE"); fi
+          if [ -n "$INPUT_AI_FILES" ]; then AI_ARGS+=(--ai-files "$INPUT_AI_FILES"); fi
+        fi
+
         case "$MODE" in
           commit)
             if [ -z "$PR_THIS_CI_SIGNING_KEY" ]; then
@@ -115,7 +160,7 @@ runs:
             REV="${INPUT_COMMIT:-${EVENT_SHA:-HEAD}}"
             ARGS=(run --commit "$REV" --stats)
             if [ -n "$INPUT_PUSH" ]; then ARGS+=(--push "$INPUT_PUSH"); else ARGS+=(--note); fi
-            "${CLI[@]}" "${ARGS[@]}" "${COMMON[@]}"
+            "${CLI[@]}" "${ARGS[@]}" "${AI_ARGS[@]}" "${COMMON[@]}"
             ;;
           range)
             if [ -z "$PR_THIS_CI_SIGNING_KEY" ]; then
@@ -132,7 +177,7 @@ runs:
             fi
             ARGS=(run --range "$RANGE" --stats)
             if [ -n "$INPUT_PUSH" ]; then ARGS+=(--push "$INPUT_PUSH"); else ARGS+=(--note); fi
-            "${CLI[@]}" "${ARGS[@]}" "${COMMON[@]}"
+            "${CLI[@]}" "${ARGS[@]}" "${AI_ARGS[@]}" "${COMMON[@]}"
             ;;
           backfill)
             if [ -z "$PR_THIS_CI_SIGNING_KEY" ]; then

@@ -5,6 +5,7 @@ import { Markdown, inline } from './Markdown';
 import { ErrorCard, Shimmer, Thinking, splitPath } from './common';
 import { Icon, SeverityIcon } from './Icons';
 import { send } from '../vscode';
+import { formatCiAiOrigin } from '../../../src/shared/format';
 import { StaticAnalysisCard } from './Diagnostics';
 import { MetricsCard } from './Metrics';
 
@@ -45,7 +46,19 @@ export function OverviewLevel({ state, dispatch }: { state: State; dispatch: Dis
               {o.risk.level} risk
             </span>
           )}
-          {ov.status === 'ready' && ov.cached && <span className="chip subtle">cached</span>}
+          {ov.status === 'ready' && ov.ciAi ? (
+            <span
+              className="chip subtle ci-ai-chip"
+              title={`${formatCiAiOrigin(ov.ciAi)} (${ov.ciAi.language}). Counted as AI in the determinism index. Click "Run locally" or Regenerate to explain with your own provider.`}
+            >
+              {formatCiAiOrigin(ov.ciAi)}
+              <button className="link ci-ai-rerun" onClick={() => send({ type: 'regenerate' })}>
+                Run locally
+              </button>
+            </span>
+          ) : (
+            ov.status === 'ready' && ov.cached && <span className="chip subtle">cached</span>
+          )}
         </div>
         {o ? (
           <>
