@@ -3,7 +3,7 @@
 What's done and what's left, at a glance. Each item links to the design doc that has the details and is the record;
 this page only collects their status. Update it in the same PR as the design doc.
 
-Last updated: 2026-12-05, after SQL callers from Java, Python, and TypeScript.
+Last updated: 2026-12-05, after Python callers through type hints.
 
 ## Logic changes (LogicDistillery)
 
@@ -34,8 +34,8 @@ See [callers.md](design/callers.md).
 - [x] Several names per query; **May also be called by** for unresolved calls (1.2.0)
 - [x] PostgreSQL and MySQL (1.3.0)
 - [x] TypeScript; each rule keeps only the calls resolved to its own file (1.6.0)
-- [ ] Python, through type hints, once real output from a typed project is worth listing
-      ([sql-dialects.md, Later](design/sql-dialects.md#later))
+- [x] Python, through type hints, once real output from a typed project is worth listing
+      ([sql-dialects.md, Later](design/sql-dialects.md#later), unreleased)
 - [ ] JavaScript, once LogicDistillery resolves most of its calls
 - [x] SQL run from application code (Java, Python, TypeScript) as callers of procedures and tables (unreleased)
 
