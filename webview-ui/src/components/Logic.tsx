@@ -151,7 +151,7 @@ function CallerList({ label, callers, side, title, muted }: { label: string; cal
             {i > 0 && <span className="muted"> · </span>}
             <button
               className="link mono"
-              title={`${x.path}:${x.line}${access ? ` (${access} cell)` : ''}${x.via ? ` (through ${x.via}, which has other implementations)` : ''}${x.reason ? ` (${x.reason})` : ''}`}
+              title={`${x.path}:${x.line}${access ? ` (${access} cell)` : ''}${x.via ? (x.via.includes(' ') ? ` (via ${x.via})` : ` (through ${x.via}, which has other implementations)`) : ''}${x.reason ? ` (${x.reason})` : ''}`}
               onClick={() => send({ type: 'openFile', path: x.path, line: x.line, side: side === 'before' ? 'old' : 'new' })}
             >
               {x.name}

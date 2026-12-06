@@ -3,7 +3,7 @@
 What's done and what's left, at a glance. Each item links to the design doc that has the details and is the record;
 this page only collects their status. Update it in the same PR as the design doc.
 
-Last updated: 2026-12-05, after Excel step 2 (code linked to workbook cells/formulas).
+Last updated: 2026-12-05, after SQL callers from Java, Python, and TypeScript.
 
 ## Logic changes (LogicDistillery)
 
@@ -37,7 +37,7 @@ See [callers.md](design/callers.md).
 - [ ] Python, through type hints, once real output from a typed project is worth listing
       ([sql-dialects.md, Later](design/sql-dialects.md#later))
 - [ ] JavaScript, once LogicDistillery resolves most of its calls
-- [ ] SQL run from application code (Java, Python, TypeScript) as callers of procedures and tables
+- [x] SQL run from application code (Java, Python, TypeScript) as callers of procedures and tables (unreleased)
 
 ## Trusting the AI (determinism index)
 

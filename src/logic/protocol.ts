@@ -64,7 +64,18 @@ export interface LdCallEdge {
   line?: number;
   call: string;
   /** `reason`: why an unresolved call's target is unknown. */
-  resolution: { status: string; via?: string; reason?: string; target?: LdRuleRef; targets?: LdRuleRef[] };
+  resolution: {
+    status: string;
+    via?: string;
+    reason?: string;
+    target?: LdRuleRef;
+    targets?: LdRuleRef[];
+    /** For `status === 'table'` (writes reaching a table trigger): table name, SQL verb, schema file, and fired triggers. */
+    table?: string;
+    access?: string;
+    file_path?: string;
+    triggers?: LdRuleRef[];
+  };
 }
 
 /** A `.sql` file's dialect, as LogicDistillery decides it; `null` when its text shows none more than the others. */

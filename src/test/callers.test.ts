@@ -6,7 +6,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { logicFacts } from '../ai/prompts';
 import { commitSession, workingSession } from '../core/git';
-import { callName, filesDeclaring, filesMentioning, toCallers, typeNames } from '../logic/callers';
+import { callName, filesDeclaring, filesMentioning, reaches, toCallers, triggerTableName, typeNames } from '../logic/callers';
 import { WorkerDistiller } from '../logic/client';
 import { LogicModuleStore } from '../logic/modules';
 import { RuleIrCache, RuleIrSource } from '../logic/ruleIr';
@@ -385,6 +385,125 @@ test('callers (TypeScript): a function imported through a path alias is a possib
       ['start'],
       'through the alias; not the local closure in other.ts',
     );
+  } finally {
+    fs.rmSync(r.dir, { recursive: true, force: true });
+  }
+});
+
+test('triggerTableName and table-status reaches/toCallers handle T-SQL, PostgreSQL, and MySQL triggers', () => {
+  assert.equal(triggerTableName({ name: 'dbo.trg_orders_audit', key: 'trigger dbo.trg_orders_audit(rows of dbo.Orders, rows of dbo.Orders)' }), 'Orders');
+  assert.equal(triggerTableName({ name: 'public.orders.trg_pg', key: 'trigger public.orders.trg_pg(row of public.orders)' }), 'orders');
+  assert.equal(triggerTableName({ name: 'orders.trg_my', key: 'trigger orders.trg_my(row of orders)' }), 'orders');
+  assert.equal(triggerTableName({ name: 'dbo.ApplyDiscount', key: 'procedure dbo.ApplyDiscount' }), undefined);
+
+  const edge = {
+    caller: { qualified_name: 'OrderRepo.save', file_path: 'OrderRepo.java', start_line: 6 },
+    line: 6,
+    call: 'INSERT ENTITY Order',
+    resolution: {
+      status: 'table',
+      access: 'insert',
+      table: 'orders',
+      file_path: 'db/orders.sql',
+      triggers: [{ qualified_name: 'dbo.trg_orders_audit', file_path: 'db/orders.sql', start_line: 4 }],
+    },
+  };
+  assert.equal(reaches(edge, 'db/orders.sql'), true);
+  assert.equal(reaches(edge, 'db/other.sql'), false);
+  assert.deepEqual(toCallers([edge], 'dbo.trg_orders_audit', 'db/orders.sql'), [
+    { name: 'OrderRepo.save', path: 'OrderRepo.java', line: 6, via: 'INSERT orders' },
+  ]);
+});
+
+test('callers (SQL from application code): Java, Python, and TypeScript reach SQL procedures and table triggers', async () => {
+  const r = repo();
+  try {
+    r.write(
+      'db/orders.sql',
+      `CREATE TABLE dbo.Orders (Id INT PRIMARY KEY, Total DECIMAL(10,2));
+GO
+CREATE PROCEDURE dbo.ApplyDiscount @Id INT AS
+BEGIN
+  UPDATE dbo.Orders SET Total = Total * 0.9 WHERE Id = @Id;
+END;
+GO
+CREATE TRIGGER dbo.trg_orders_audit ON dbo.Orders AFTER INSERT, UPDATE AS
+BEGIN
+  DECLARE @x INT = 1;
+END;
+`,
+    );
+    r.write(
+      'src/OrderDao.java',
+      `import java.sql.*;
+import jakarta.persistence.*;
+@Entity @Table(name = "orders")
+class Order { public int id; }
+public class OrderDao {
+    public void discount(Connection c, int id) throws SQLException {
+        c.prepareCall("{call ApplyDiscount(?)}").execute();
+    }
+    public void save(EntityManager em, Order o) {
+        em.persist(o);
+    }
+}
+`,
+    );
+    r.write(
+      'src/order_dao.py',
+      `def run(cur, order_id: int):
+    cur.callproc("ApplyDiscount", [order_id])
+    cur.execute("UPDATE orders SET Total = 0 WHERE Id = %s", (order_id,))
+`,
+    );
+    r.write(
+      'src/orderDao.ts',
+      `export async function run(db: any, id: number) {
+    await db.query("EXEC ApplyDiscount @Id = $1", [id]);
+    await db.query("INSERT INTO orders (Total) VALUES ($1)", [id]);
+}
+`,
+    );
+    r.commit('one');
+    r.write(
+      'db/orders.sql',
+      `CREATE TABLE dbo.Orders (Id INT PRIMARY KEY, Total DECIMAL(10,2));
+GO
+CREATE PROCEDURE dbo.ApplyDiscount @Id INT AS
+BEGIN
+  UPDATE dbo.Orders SET Total = Total * 0.85 WHERE Id = @Id;
+END;
+GO
+CREATE TRIGGER dbo.trg_orders_audit ON dbo.Orders AFTER INSERT, UPDATE AS
+BEGIN
+  DECLARE @x INT = 2;
+END;
+`,
+    );
+    const sha = r.commit('two');
+    const s = await commitSession(r.dir, sha, []);
+    const { rule } = await withCallers(s, ['tsql', 'java', 'python', 'typescript']);
+    const proc = rule('db/orders.sql', 'dbo.ApplyDiscount');
+    assert.deepEqual(
+      [...(callersOf(proc) ?? [])].sort(),
+      ['OrderDao.discount@src/OrderDao.java:7', 'run@src/orderDao.ts:2', 'run@src/order_dao.py:2'],
+      'Java, Python, and TypeScript all resolve as callers of the stored procedure',
+    );
+    const trg = rule('db/orders.sql', 'dbo.trg_orders_audit');
+    assert.equal(trg?.callers?.target, 'Orders');
+    assert.deepEqual(
+      [...(callersOf(trg) ?? [])].sort(),
+      [
+        'OrderDao.save@src/OrderDao.java:10 via INSERT orders',
+        'dbo.ApplyDiscount@db/orders.sql:5 via UPDATE dbo.Orders',
+        'run@src/orderDao.ts:3 via INSERT orders',
+        'run@src/order_dao.py:3 via UPDATE orders',
+      ],
+      'SQL, Java JPA ORM, Python, and TypeScript writes resolve to the table trigger (case-insensitive table match)',
+    );
+    const facts = logicFacts(s.files.find((f) => f.path === 'db/orders.sql')!, 6000)!;
+    assert.match(facts, /OrderDao\.save \(src\/OrderDao\.java:10, via INSERT orders\)/);
+    assert.match(facts, /files that mention Orders/);
   } finally {
     fs.rmSync(r.dir, { recursive: true, force: true });
   }

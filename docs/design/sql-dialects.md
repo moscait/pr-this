@@ -93,5 +93,5 @@ that routine as a caller.
 
 - **Python callers.** v0.1.11 resolves Python calls through type hints. They are turned on only once real output from a
   typed project shows callers worth listing; untyped code mostly comes back unresolved.
-- **SQL inside application code** (Java, Python, TypeScript) and **ORM writes** reaching their tables: LogicDistillery
-  resolves them, so a procedure's or table's callers could include application code. Not in this step.
+- **SQL inside application code** (Java, Python, TypeScript) and **ORM writes** reaching their tables: now wired into
+  SQL caller searches (unreleased); see [callers.md](callers.md#sql-from-application-code).
