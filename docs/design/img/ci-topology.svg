@@ -1,0 +1,244 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1220" height="700" viewBox="0 0 1220 700" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title>PR This CI: where it runs relative to repositories and the VS Code extension</title>
+  <defs>
+    <marker id="arrow-gray" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#57606a"/>
+    </marker>
+    <marker id="arrow-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#1a7f37"/>
+    </marker>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#0969da"/>
+    </marker>
+    <filter id="lift" x="-5%" y="-10%" width="110%" height="130%">
+      <feDropShadow dx="0" dy="1" stdDeviation="1.2" flood-color="#1f2328" flood-opacity="0.10"/>
+    </filter>
+  </defs>
+
+  <!-- canvas -->
+  <rect x="0.5" y="0.5" width="1219" height="699" rx="12" fill="#ffffff" stroke="#d0d7de"/>
+  <text x="28" y="40" font-size="19" font-weight="600" fill="#1f2328">Where PR This CI runs</text>
+  <text x="28" y="62" font-size="13" fill="#57606a">How pr-this-ci precomputes signed git notes alongside remote repos, self-hosted mirrors, and the VS Code extension</text>
+
+  <!-- ==================== THREE ZONES ==================== -->
+
+  <!-- Left zone: Where pr-this-ci runs -->
+  <rect x="24" y="86" width="352" height="552" rx="10" fill="#f4fbf6" stroke="#a7e3b9"/>
+  <text x="40" y="109" font-size="11" font-weight="600" letter-spacing="1.1" fill="#1a7f37">WHERE PR-THIS-CI CAN RUN (ANY ONE)</text>
+
+  <!-- Middle zone: Remote repositories -->
+  <rect x="468" y="86" width="308" height="552" rx="10" fill="#f6f8fa" stroke="#d0d7de"/>
+  <text x="484" y="109" font-size="11" font-weight="600" letter-spacing="1.1" fill="#57606a">REMOTE REPOSITORIES (GIT HOST)</text>
+
+  <!-- Right zone: Developer machine -->
+  <rect x="868" y="86" width="328" height="552" rx="10" fill="#f0f7ff" stroke="#a5d3ff"/>
+  <text x="884" y="109" font-size="11" font-weight="600" letter-spacing="1.1" fill="#0969da">DEVELOPER MACHINE</text>
+
+  <!-- ==================== CONNECTORS (drawn under cards) ==================== -->
+
+  <!-- Gutter 1: Remote Code Repo -> Left Zone (read commits + config) -->
+  <g fill="none" stroke="#57606a" stroke-width="1.6">
+    <path d="M484 184 H378" marker-end="url(#arrow-gray)"/>
+  </g>
+  <g font-size="10.5" text-anchor="middle" fill="#57606a">
+    <text x="422" y="175">clone / fetch</text>
+    <text x="422" y="199">commits, config</text>
+  </g>
+
+  <!-- Gutter 1: Runners -> Remote notes (default + optional separate results repo) -->
+  <g fill="none" stroke="#1a7f37" stroke-width="1.6">
+    <!-- Card 1A + Card 1B join into Box 2A refs/notes/pr-this -->
+    <path d="M360 232 H385 V326 H482" marker-end="url(#arrow-green)"/>
+    <path d="M360 326 H385"/>
+    <!-- Card 1C straight into Box 2B Separate Results Repo -->
+    <path d="M360 498 H482" marker-end="url(#arrow-green)"/>
+    <!-- Optional cross-routing: CI can push to separate repo; watch can push to origin -->
+    <path d="M385 326 V498" stroke-dasharray="4 3"/>
+  </g>
+  <g font-size="10.5" text-anchor="middle" fill="#1a7f37">
+    <text x="427" y="317" font-weight="600">push signed</text>
+    <text x="427" y="341">git notes</text>
+    <text x="427" y="489" font-weight="600">push signed</text>
+    <text x="427" y="513">mirror notes</text>
+  </g>
+
+  <!-- Gutter 2: Remote Code Repo <-> Local Git Clone (normal git workflow) -->
+  <g fill="none" stroke="#57606a" stroke-width="1.6">
+    <path d="M762 184 H882" marker-start="url(#arrow-gray)" marker-end="url(#arrow-gray)"/>
+  </g>
+  <g font-size="11" text-anchor="middle" fill="#57606a">
+    <text x="822" y="174">clone / pull</text>
+    <text x="822" y="200">push code</text>
+  </g>
+
+  <!-- Gutter 2: Default refs/notes/pr-this -> PR This Extension -->
+  <g fill="none" stroke="#0969da" stroke-width="1.6">
+    <path d="M760 356 H882" marker-end="url(#arrow-blue)"/>
+    <!-- Optional Separate Results Repo -> PR This Extension -->
+    <path d="M760 498 H822 V394 H882" stroke-dasharray="5 4" marker-end="url(#arrow-blue)"/>
+  </g>
+  <g font-size="11" text-anchor="middle" fill="#0969da">
+    <text x="822" y="346" font-weight="600">git fetch notes</text>
+    <text x="822" y="372">(default: origin)</text>
+    <text x="822" y="516">or fetch from</text>
+    <text x="822" y="531" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5">ci.results</text>
+  </g>
+
+  <!-- Right Zone internal: Local Git Clone <-> PR This Extension -->
+  <g fill="none" stroke="#57606a" stroke-width="1.6">
+    <path d="M1032 250 V278" marker-start="url(#arrow-gray)" marker-end="url(#arrow-gray)"/>
+  </g>
+  <text x="1042" y="268" font-size="11" fill="#57606a">git diff · local notes</text>
+
+  <!-- ==================== LEFT ZONE CARDS ==================== -->
+
+  <!-- Card 1A: CI Workflows -->
+  <g filter="url(#lift)">
+    <rect x="40" y="124" width="320" height="128" rx="8" fill="#ffffff" stroke="#8ad4a0"/>
+  </g>
+  <rect x="46" y="134" width="3" height="108" rx="1.5" fill="#1a7f37"/>
+  <text x="60" y="148" font-size="14" font-weight="600" fill="#1f2328">CI Workflows (push &amp; PR)</text>
+  <rect x="252" y="133" width="96" height="18" rx="9" fill="#dafbe1" stroke="#4ac26b"/>
+  <text x="300" y="146" font-size="10.5" font-weight="600" text-anchor="middle" fill="#1a7f37">Actions / CI</text>
+  <text x="60" y="168" font-size="12" fill="#57606a">GitHub Actions · Forgejo · Gitea</text>
+  <text x="60" y="187" font-size="11.5" fill="#1f2328" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">uses: moscait/pr-this/ci@v1</text>
+  <text x="60" y="206" font-size="12" fill="#57606a">Commits on push, PR ranges (base..head),</text>
+  <text x="60" y="222" font-size="12" fill="#57606a">manual backfill &amp; weekly prune</text>
+  <text x="60" y="241" font-size="11" fill="#1a7f37" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">secret: PR_THIS_CI_SIGNING_KEY</text>
+
+  <!-- Card 1B: Container / Any CI Runner -->
+  <g filter="url(#lift)">
+    <rect x="40" y="268" width="320" height="116" rx="8" fill="#ffffff" stroke="#8ad4a0"/>
+  </g>
+  <rect x="46" y="278" width="3" height="96" rx="1.5" fill="#1a7f37"/>
+  <text x="60" y="292" font-size="14" font-weight="600" fill="#1f2328">Container / Any CI Runner</text>
+  <rect x="260" y="277" width="88" height="18" rx="9" fill="#dafbe1" stroke="#4ac26b"/>
+  <text x="304" y="290" font-size="10.5" font-weight="600" text-anchor="middle" fill="#1a7f37">Docker / npx</text>
+  <text x="60" y="313" font-size="11.5" fill="#1f2328" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">ghcr.io/moscait/pr-this-ci:v1</text>
+  <text x="60" y="331" font-size="11.5" fill="#57606a" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">or npx pr-this-ci run / backfill</text>
+  <text x="60" y="351" font-size="12" fill="#57606a">GitLab CI, Jenkins, or custom build hosts</text>
+  <text x="60" y="369" font-size="11.5" fill="#57606a">Reads .pr-this-ci.json from default branch</text>
+
+  <!-- Card 1C: Scheduled / Mirror Box -->
+  <g filter="url(#lift)">
+    <rect x="40" y="400" width="320" height="140" rx="8" fill="#ffffff" stroke="#8ad4a0"/>
+  </g>
+  <rect x="46" y="410" width="3" height="120" rx="1.5" fill="#1a7f37"/>
+  <text x="60" y="424" font-size="14" font-weight="600" fill="#1f2328">Self-Hosted Box (No CI)</text>
+  <rect x="248" y="409" width="100" height="18" rx="9" fill="#dafbe1" stroke="#4ac26b"/>
+  <text x="298" y="422" font-size="10.5" font-weight="600" text-anchor="middle" fill="#1a7f37">pr-this-ci watch</text>
+  <text x="60" y="445" font-size="12" fill="#57606a">systemd timer · cron (--once) · Compose</text>
+  <text x="60" y="464" font-size="12" fill="#57606a">Maintains bare mirrors (no checkout) of</text>
+  <text x="60" y="481" font-size="12" fill="#57606a">upstream or read-only pull mirrors</text>
+  <text x="60" y="500" font-size="12" fill="#57606a">Pushes signed notes to a results repo</text>
+  <text x="60" y="520" font-size="11" fill="#1a7f37" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">local 0600 key file · runner config wins</text>
+
+  <!-- External runner inputs strip -->
+  <rect x="40" y="556" width="320" height="68" rx="8" fill="#fbf7ff" stroke="#8250df" stroke-dasharray="5 4"/>
+  <text x="54" y="576" font-size="12" font-weight="600" fill="#6639ba">External dependencies (never bundled)</text>
+  <text x="54" y="595" font-size="11.5" fill="#57606a">• LogicDistillery WASM: cached once, SHA-256</text>
+  <text x="54" y="613" font-size="11.5" fill="#57606a">• Opt-in AI (--ai): via PR_THIS_CI_AI_API_KEY</text>
+
+  <!-- ==================== MIDDLE ZONE CARDS ==================== -->
+
+  <!-- Box 2A: Remote Code Repository (origin) -->
+  <g filter="url(#lift)">
+    <rect x="484" y="124" width="276" height="260" rx="8" fill="#ffffff" stroke="#afb8c1"/>
+  </g>
+  <rect x="490" y="134" width="3" height="240" rx="1.5" fill="#0969da"/>
+  <text x="504" y="148" font-size="14" font-weight="600" fill="#1f2328">Remote Code Repo (origin)</text>
+  <text x="504" y="166" font-size="12" fill="#57606a">GitHub · Forgejo · Gitea · GitLab</text>
+
+  <!-- Sub-box 2A-1: Code & config -->
+  <rect x="502" y="178" width="244" height="96" rx="6" fill="#f6f8fa" stroke="#d0d7de"/>
+  <text x="514" y="198" font-size="12.5" font-weight="600" fill="#1f2328">Code &amp; repo config</text>
+  <text x="514" y="218" font-size="11.5" fill="#57606a">• Commits &amp; PR branches</text>
+  <text x="514" y="236" font-size="11.5" fill="#57606a">• .pr-this-ci.json (default branch)</text>
+  <text x="514" y="254" font-size="11.5" fill="#57606a">• .vscode/settings.json (public keys)</text>
+
+  <!-- Sub-box 2A-2: Default git notes -->
+  <rect x="502" y="286" width="244" height="84" rx="6" fill="#ddf4ff" stroke="#54aeff"/>
+  <text x="514" y="306" font-size="12" font-weight="600" fill="#0969da" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">refs/notes/pr-this</text>
+  <rect x="684" y="293" width="52" height="17" rx="8.5" fill="#ffffff" stroke="#54aeff"/>
+  <text x="710" y="305" font-size="10" font-weight="600" text-anchor="middle" fill="#0969da">Default</text>
+  <text x="514" y="327" font-size="11.5" fill="#1f2328">Signed gzip bundles (by commit SHA)</text>
+  <text x="514" y="345" font-size="11.5" fill="#57606a">Logic changes, repo-wide callers,</text>
+  <text x="514" y="361" font-size="11.5" fill="#57606a">code metrics (+ opt-in AI text)</text>
+
+  <!-- Box 2B: Separate Results Repo (optional) -->
+  <g filter="url(#lift)">
+    <rect x="484" y="408" width="276" height="216" rx="8" fill="#ffffff" stroke="#0969da" stroke-dasharray="5 4"/>
+  </g>
+  <text x="502" y="432" font-size="14" font-weight="600" fill="#1f2328">Separate Results Repo</text>
+  <rect x="684" y="418" width="60" height="18" rx="9" fill="#ddf4ff" stroke="#54aeff"/>
+  <text x="714" y="431" font-size="10.5" font-weight="600" text-anchor="middle" fill="#0969da">Optional</text>
+  <text x="502" y="451" font-size="11" fill="#57606a" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">prThis.ci.results = &lt;repo-url&gt;</text>
+
+  <!-- Sub-box 2B-1: Notes ref -->
+  <rect x="502" y="464" width="244" height="72" rx="6" fill="#ddf4ff" stroke="#54aeff"/>
+  <text x="514" y="484" font-size="12" font-weight="600" fill="#0969da" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">refs/notes/pr-this</text>
+  <text x="514" y="504" font-size="11.5" fill="#1f2328">Same SHA-keyed notes, no code copy</text>
+  <text x="514" y="522" font-size="11.5" fill="#57606a">Verified by the same public key</text>
+
+  <text x="502" y="556" font-size="11.5" font-weight="600" fill="#1f2328">When to use:</text>
+  <text x="502" y="574" font-size="11.5" fill="#57606a">• Read-only upstream pull mirrors</text>
+  <text x="502" y="592" font-size="11.5" fill="#57606a">• CI cannot push to the code repo</text>
+  <text x="502" y="610" font-size="11.5" fill="#57606a">• Keep the main repo code-only</text>
+
+  <!-- ==================== RIGHT ZONE CARDS ==================== -->
+
+  <!-- Card 3A: Local Git Clone -->
+  <g filter="url(#lift)">
+    <rect x="884" y="124" width="296" height="124" rx="8" fill="#ffffff" stroke="#afb8c1"/>
+  </g>
+  <rect x="890" y="134" width="3" height="104" rx="1.5" fill="#57606a"/>
+  <text x="904" y="148" font-size="14" font-weight="600" fill="#1f2328">Local Code Repository</text>
+  <text x="904" y="168" font-size="12" fill="#57606a">• Working tree &amp; staged edits</text>
+  <text x="904" y="187" font-size="12" fill="#57606a">• Local commits &amp; tracking branches</text>
+  <text x="904" y="206" font-size="12" fill="#57606a">• Local refs/notes/pr-this cache</text>
+  <text x="904" y="226" font-size="11.5" fill="#57606a">• Optional CLI: pr-this-ci verify / run</text>
+
+  <!-- Card 3B: PR This VS Code Extension -->
+  <g filter="url(#lift)">
+    <rect x="884" y="280" width="296" height="344" rx="8" fill="#ffffff" stroke="#54aeff" stroke-width="1.5"/>
+  </g>
+  <rect x="890" y="290" width="3" height="324" rx="1.5" fill="#0969da"/>
+  <text x="904" y="305" font-size="14" font-weight="600" fill="#1f2328">PR This Extension (VS Code)</text>
+  <text x="904" y="324" font-size="11.5" fill="#57606a">Trusts keys in prThis.ci.publicKeys</text>
+
+  <!-- Step 1: Verified CI hit -->
+  <rect x="904" y="338" width="262" height="84" rx="6" fill="#dafbe1" stroke="#4ac26b"/>
+  <text x="916" y="358" font-size="12.5" font-weight="600" fill="#1a7f37">1. Verified CI bundle → instant display</text>
+  <text x="916" y="376" font-size="11.5" fill="#1f2328">Checks ed25519 signature + LogicDistillery</text>
+  <text x="916" y="393" font-size="11.5" fill="#1f2328">version; shows logic, callers &amp; metrics</text>
+  <text x="916" y="410" font-size="11.5" fill="#57606a">even for languages off locally (+ opt-in AI)</text>
+
+  <!-- Step 2: Fallback -->
+  <rect x="904" y="434" width="262" height="80" rx="6" fill="#fff8c5" stroke="#d4a72c"/>
+  <text x="916" y="454" font-size="12.5" font-weight="600" fill="#9a6700">2. Miss / untrusted → local fallback</text>
+  <text x="916" y="472" font-size="11.5" fill="#1f2328">Missing note, bad signature, or older pin?</text>
+  <text x="916" y="489" font-size="11.5" fill="#57606a">Runs LogicDistillery WASM &amp; your own AI</text>
+  <text x="916" y="505" font-size="11.5" fill="#57606a">locally—never worse than without CI</text>
+
+  <!-- Step 3: Always local -->
+  <rect x="904" y="526" width="262" height="84" rx="6" fill="#f6f8fa" stroke="#d0d7de"/>
+  <text x="916" y="546" font-size="12.5" font-weight="600" fill="#57606a">Always computed locally</text>
+  <text x="916" y="565" font-size="11.5" fill="#57606a">• Uncommitted working-tree changes</text>
+  <text x="916" y="582" font-size="11.5" fill="#57606a">• VS Code static analysis (linters / LSP)</text>
+  <text x="916" y="599" font-size="11.5" fill="#57606a">• Interactive Ask Q&amp;A &amp; "Run locally" AI</text>
+
+  <!-- ==================== LEGEND ==================== -->
+  <g font-size="12" fill="#57606a">
+    <rect x="28" y="661" width="12" height="12" rx="3" fill="#dafbe1" stroke="#1a7f37"/>
+    <text x="48" y="671">pr-this-ci runner (signs with ed25519 private key)</text>
+
+    <rect x="358" y="661" width="12" height="12" rx="3" fill="#ddf4ff" stroke="#0969da"/>
+    <text x="378" y="671">Signed git notes (refs/notes/pr-this)</text>
+
+    <line x1="620" y1="667" x2="650" y2="667" stroke="#0969da" stroke-width="1.6" stroke-dasharray="5 4"/>
+    <text x="658" y="671">Optional path (separate repo / mirrors / opt-in AI)</text>
+
+    <rect x="976" y="661" width="12" height="12" rx="3" fill="#fff8c5" stroke="#d4a72c"/>
+    <text x="996" y="671">Seamless local fallback</text>
+  </g>
+</svg>

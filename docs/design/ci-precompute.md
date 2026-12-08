@@ -28,6 +28,12 @@ process near the repository can compute them once per commit, and every reviewer
 PR This is free and open source, and so is this. It has to work for a team with modest resources: a self-hosted
 Forgejo or Gitea on one small machine, possibly mirroring GitHub, with no paid CI service and no AI key.
 
+## Topology
+
+![Where PR This CI runs relative to remote repositories, optional separate results repositories, and the developer's local clone and VS Code extension: CI workflows, container runners, or a self-hosted watch box sign bundles into refs/notes/pr-this; the extension fetches and verifies notes against prThis.ci.publicKeys and falls back locally when a bundle is missing or untrusted.](img/ci-topology.svg)
+
+<sub>Also as [PNG](img/ci-topology.png).</sub>
+
 ## Who writes results
 
 In a shared project, results are written by the CI/CD process, not by users. The design makes that checkable:
