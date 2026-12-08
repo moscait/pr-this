@@ -6,7 +6,7 @@ import { isSecretPath } from '../core/diff';
 import { DISTILLER_VERSION } from '../logic/modules';
 import { logicEligible } from '../logic/session';
 import type { CiAiBundle, CiBundle, CiFileResult } from '../shared/ciBundle';
-import { isLogicLanguage } from '../shared/logic';
+import { isLogicLanguage, isModuleFailureNote } from '../shared/logic';
 import type {
   ArchComponent,
   ArchFlow,
@@ -322,7 +322,8 @@ function bundleOrigin(bundle: CiBundle): CiOrigin {
  * Applies a verified CI bundle's exact results to `session.files` in place.
  *
  * Only `'ready'` and `'unavailable'` entries from CI are applied (and marked `source = 'ci'`), so files in languages
- * CI didn't run stay untouched for the extension's local fallback or suggestion banner. Reviewer secret/exclusion guards
+ * CI didn't run stay untouched for the extension's local fallback or suggestion banner. An `'unavailable'` entry that
+ * only says CI's module couldn't be downloaded or loaded (older runners filed those) is left for local fallback too. Reviewer secret/exclusion guards
  * are still respected.
  */
 export function applyBundle(session: ChangeSession, bundle: CiBundle): { appliedLogic: DiffFile[]; appliedMetrics: DiffFile[] } {
@@ -345,7 +346,7 @@ export function applyBundle(session: ChangeSession, bundle: CiBundle): { applied
         f.logicNote = undefined;
         f.logicSource = 'ci';
         appliedLogic.push(f);
-      } else if (cf.logicStatus === 'unavailable') {
+      } else if (cf.logicStatus === 'unavailable' && !isModuleFailureNote(cf.logicNote)) {
         f.logic = undefined;
         f.logicLanguage = isLogicLanguage(cf.logicLanguage) ? cf.logicLanguage : f.logicLanguage;
         f.logicStatus = 'unavailable';
@@ -363,7 +364,7 @@ export function applyBundle(session: ChangeSession, bundle: CiBundle): { applied
         f.metricsSource = 'ci';
         if (!f.logicLanguage && isLogicLanguage(cf.logicLanguage)) f.logicLanguage = cf.logicLanguage;
         appliedMetrics.push(f);
-      } else if (cf.metricsStatus === 'unavailable') {
+      } else if (cf.metricsStatus === 'unavailable' && !isModuleFailureNote(cf.metricsNote)) {
         f.metrics = undefined;
         f.metricsStatus = 'unavailable';
         f.metricsNote = isStr(cf.metricsNote) ? cf.metricsNote : undefined;

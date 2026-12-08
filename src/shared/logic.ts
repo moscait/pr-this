@@ -159,3 +159,22 @@ export function suggestedLanguages(files: Pick<DiffFile, 'path' | 'logicStatus' 
   const found = new Set(files.filter((f) => f.logicStatus === 'off').map((f) => fileLanguage(f)));
   return (Object.keys(LOGIC_LANGUAGE_LABELS) as LogicLanguage[]).filter((l) => found.has(l) && !dismissed.includes(l));
 }
+
+/**
+ * The note a file gets when its language's LogicDistillery module couldn't be downloaded, verified or loaded: a problem
+ * with the machine (network, proxy, cache), not with the file.
+ */
+export function moduleFailureNote(language: LogicLanguage, what: 'logic' | 'metrics', message: string): string {
+  return `${LOGIC_LANGUAGE_LABELS[language]} ${what} unavailable: ${message}`;
+}
+
+const MODULE_FAILURE = new RegExp(
+  `^(?:${Object.values(LOGIC_LANGUAGE_LABELS)
+    .map((l) => l.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    .join('|')}) (?:logic|metrics) unavailable: `,
+);
+
+/** Whether a note says a module failed (see `moduleFailureNote`), which a reviewer's own machine may not share. */
+export function isModuleFailureNote(note: string | undefined): boolean {
+  return !!note && MODULE_FAILURE.test(note);
+}

@@ -289,7 +289,9 @@ When a change has files in a supported language that is off, the Change Lens off
 - Results are cached by distiller version and the file content's git hash in `globalStorageUri/logic`. A version of a file is only ever distilled once.
 - The first time a language is used, its LogicDistillery module (1–11 MB) is downloaded once from LogicDistillery's GitHub releases and checked against a SHA-256 checksum pinned in PR This. A file that does not match is never loaded. Modules are stored in `globalStorageUri/logic-distillery`.
 - PR This does not include LogicDistillery. Its modules are free to use under LogicDistillery's own license, which does not allow redistributing them, so they are downloaded rather than bundled.
-- Files over 1 MB (20 MB for workbooks) and binary files other than workbooks are not distilled.
+- Files over 1 MB (20 MB for workbooks) and binary files other than workbooks are not distilled. A file in a language you turned on that is skipped (excluded from AI, a likely secrets file, binary, or a `.d.ts` declaration file) says why on its *Lines* level, and the header's tooltip counts skipped files.
+- A rule with no *Pseudocode* button shows *no pseudocode* instead: LogicDistillery found the rule but returned no pseudocode for it.
+- **Behind a proxy or firewall:** modules download with Node's `fetch`, which VS Code extends with its proxy settings (`http.proxy` or your system proxy) and your system's CA certificates while `http.fetchAdditionalSupport` is on (the default). The download needs `github.com` and `release-assets.githubusercontent.com`. If it fails, every file in that language says so, with the underlying reason (for example a refused connection or an untrusted proxy certificate).
 - Finding callers searches at most 200 files per change, keeping those that mention the most changed rules. Files excluded from AI and files that may hold secrets are never searched. Searched files are cached like changed ones, so the next change in the same repository is mostly cached.
 
 ### Excel workbooks

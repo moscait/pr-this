@@ -96,6 +96,8 @@ runs:
       env:
         PR_THIS_CI_SIGNING_KEY: ${{ inputs.signing-key }}
         PR_THIS_CI_CACHE: ${{ inputs.cache-dir || format('{0}/pr-this-ci-cache', runner.temp) }}
+        # Let Node's fetch use HTTPS_PROXY / NO_PROXY when the runner sets them (ignored otherwise).
+        NODE_USE_ENV_PROXY: '1'
         INPUT_MODE: ${{ inputs.mode }}
         INPUT_PUSH: ${{ inputs.push }}
         INPUT_COMMIT: ${{ inputs.commit }}

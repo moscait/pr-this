@@ -17,6 +17,7 @@ RUN chmod 0755 /opt/pr-this-ci/cli.js \
   && chown node:node /cache
 
 USER node
-ENV PR_THIS_CI_CACHE=/cache
+ENV PR_THIS_CI_CACHE=/cache \
+    NODE_USE_ENV_PROXY=1
 
 ENTRYPOINT ["pr-this-ci"]

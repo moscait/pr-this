@@ -4,6 +4,16 @@ All notable changes to PR This are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Fixed
+
+- **CI module failures no longer reach reviewers**: when `pr-this-ci` can't download or load a LogicDistillery module (for example behind a proxy or firewall), `run` exits non-zero and files no bundle, and `backfill` and `watch` stop at that commit so a rerun retries it. Previously the job passed and filed "unavailable" for every file in that language, which reviewers saw instead of computing the facts locally, and reruns skipped the commit. The extension now ignores such entries in bundles already filed and falls back to local computation.
+- **Download errors say why**: a failed module download now names the host and the underlying cause (DNS, refused connection, untrusted proxy certificate) instead of only "fetch failed".
+
+### Added
+
+- **Proxy support for `pr-this-ci`**: the Action and container image set `NODE_USE_ENV_PROXY=1`, so Node's `fetch` uses `HTTPS_PROXY` / `NO_PROXY`; `ci/README.md` documents proxies, TLS-inspecting proxies (`NODE_EXTRA_CA_CERTS`) and offline caches.
+- **Change Lens explains missing logic**: a file in a language you turned on that LogicDistillery skips (excluded from AI, a likely secrets file, binary, or `.d.ts`) says why, the LogicDistillery header counts skipped files, and a rule without pseudocode shows *no pseudocode* with an explanation instead of nothing.
+
 ## [1.8.2] - 2026-12-05
 
 ### Changed

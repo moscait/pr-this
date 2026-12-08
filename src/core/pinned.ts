@@ -13,6 +13,23 @@ export interface PinnedFile {
   bytes: number;
 }
 
+/**
+ * An error's message with its causes: Node's `fetch` only says "fetch failed" and keeps the reason (a refused
+ * connection, DNS, an untrusted proxy certificate) in `cause`.
+ */
+export function errorChain(e: unknown): string {
+  const parts: string[] = [];
+  let cur: unknown = e;
+  for (let i = 0; cur && i < 4; i++) {
+    const x = cur as { message?: unknown; code?: unknown; cause?: unknown };
+    const message = typeof x.message === 'string' ? x.message : String(cur);
+    const code = typeof x.code === 'string' && !message.includes(x.code) ? ` (${x.code})` : '';
+    if (message && !parts.some((p) => p.startsWith(message))) parts.push(message + code);
+    cur = x.cause;
+  }
+  return parts.join(': ') || 'unknown error';
+}
+
 export const sha256 = (buf: Uint8Array) => createHash('sha256').update(buf).digest('hex');
 
 /**
@@ -83,7 +100,8 @@ export class PinnedStore<Id extends string> {
     try {
       res = await this.fetchImpl(src.url, { signal: AbortSignal.timeout(60_000) });
     } catch (e) {
-      throw this.makeError(`Couldn't download the ${n} (${(e as Error).message}). Check your network connection.`);
+      const host = new URL(src.url).host;
+      throw this.makeError(`Couldn't download the ${n} from ${host} (${errorChain(e)}). Check your network connection, proxy or firewall.`);
     }
     if (!res.ok) throw this.makeError(`Couldn't download the ${n}: the server returned ${res.status}.`);
     const declared = Number(res.headers.get('content-length'));

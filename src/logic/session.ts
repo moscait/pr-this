@@ -5,7 +5,7 @@ import { isSecretPath } from '../core/diff';
 import { BlobTooLargeError, sessionSides, type Side } from '../core/sides';
 import type { ChangeSession, ChangedField, ChangedRule, DiffFile, FileLogic, LogicLanguage } from '../shared/types';
 import { formatBytes } from '../shared/format';
-import { fileLanguage, isSqlScript, isWorkbook, SQL_DIALECTS } from '../shared/logic';
+import { fileLanguage, isSqlScript, isWorkbook, moduleFailureNote, SQL_DIALECTS } from '../shared/logic';
 import { LOGIC_FILES, LOGIC_LANGUAGE_LABELS, LogicModuleError, logicLanguageOf } from './modules';
 import type { LdCells, LdChangedRules, LdSpan } from './protocol';
 import { NotTextError, type RuleIrSource } from './ruleIr';
@@ -44,6 +44,25 @@ export function logicEligible(f: DiffFile): boolean {
     !isSecretPath(f.path) &&
     !(f.oldPath && isSecretPath(f.oldPath))
   );
+}
+
+/**
+ * Why LogicDistillery skips a file it would otherwise read, for a file whose language is turned on, so the Change Lens
+ * can say so instead of showing nothing. Undefined for an eligible file or one in a language LogicDistillery never reads.
+ */
+export function logicSkipReason(f: DiffFile, enabled: ReadonlySet<LogicLanguage>): string | undefined {
+  if (logicEligible(f)) return undefined;
+  if (/\.d\.[cm]?ts$/i.test(f.path)) {
+    return enabled.has('typescript') ? 'A declaration file (.d.ts) holds no code, so LogicDistillery has nothing to describe.' : undefined;
+  }
+  const lang = logicLanguageOf(f.path);
+  if (!lang || !(enabled.has(lang) || (isSqlScript(f.path) && SQL_DIALECTS.some((d) => enabled.has(d))))) return undefined;
+  if (isSecretPath(f.path) || (f.oldPath && isSecretPath(f.oldPath))) return 'It looks like a secrets file, so PR This never reads it.';
+  if (f.binary && !f.encoding && !binaryWorkbook(f)) return 'Git treats it as binary, so there is no text to describe.';
+  if (f.excluded) {
+    return `It is excluded from analysis${f.excludedReason ? ` (${f.excludedReason})` : ''}, so LogicDistillery doesn't read it. See prThis.excludeFromAI.`;
+  }
+  return undefined;
 }
 
 /** True when logic facts apply: an eligible file in a language the user turned on. */
@@ -187,10 +206,13 @@ export class SessionLogic {
     const failOpts = { ...opts, release };
     for (const f of session.files) {
       if (files.includes(f) || f.logicSource === 'ci') continue;
-      // `off` lets the UI suggest turning the language on; files LogicDistillery can't describe show nothing.
+      // `off` lets the UI suggest turning the language on. A file in a language that is on but that LogicDistillery
+      // skips (excluded, secret, binary, .d.ts) gets no status but a note saying why; other files show nothing.
       const status = logicEligible(f) ? 'off' : undefined;
-      if (f.logicStatus === status) continue;
-      f.logic = f.logicNote = f.logicSource = undefined;
+      const note = status ? undefined : logicSkipReason(f, opts.enabled);
+      if (f.logicStatus === status && f.logicNote === note && !f.logic) continue;
+      f.logic = f.logicSource = undefined;
+      f.logicNote = note;
       f.logicStatus = status;
       opts.onChange(f);
     }
@@ -250,7 +272,7 @@ export class SessionLogic {
         if (err instanceof FileError || err instanceof NotTextError || err instanceof BlobTooLargeError) {
           this.fail(f, err instanceof BlobTooLargeError ? tooLarge(f.path) : err.message, failOpts);
         } else if (err instanceof LogicModuleError) {
-          const message = `${LOGIC_LANGUAGE_LABELS[lang]} logic unavailable: ${err.message}`;
+          const message = moduleFailureNote(lang, 'logic', err.message);
           failedLanguages.set(lang, message);
           this.fail(f, message, failOpts);
         } else {

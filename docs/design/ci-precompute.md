@@ -381,6 +381,9 @@ project):
   `publicKeys`, matches the session's target (`commit` sha+parent or `range` mergeBase+head) and the pinned
   `DISTILLER_VERSION`, validates every file's logic and metrics payload as untrusted data, and applies verified
   `ready` / `unavailable` entries onto `session.files` while still respecting the reviewer's secret and exclusion rules.
+  An `unavailable` entry whose note only says CI's LogicDistillery module couldn't be downloaded or loaded is not
+  applied, so the reviewer's machine computes that file instead. The runner no longer files such entries: a module
+  failure fails `run` (non-zero, no bundle) and stops `backfill` and `watch` at that commit, so a rerun retries it.
 - **Fallback and coexistence** (`src/panel.ts`, `src/logic/session.ts`, `src/logic/callers.ts`, `src/metrics/session.ts`):
   when a Change Lens opens, `prepareExact` runs the CI check first and awaits it before AI prompts settle. Verified CI
   results are shown at once—even for languages the reviewer has turned off—without downloading or loading modules.
