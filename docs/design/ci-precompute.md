@@ -223,7 +223,8 @@ For a team with no CI at all, or one that mirrors repositories it doesn't contro
 project):
 
 - `pr-this-ci watch` runs on a schedule (cron, a systemd timer, or a loop in the container). It fetches each configured
-  repository, computes bundles for new commits, and pushes the notes to the results repository.
+  repository, computes bundles for new commits, and pushes the notes to that repository's results target (default: the
+  repository it mirrors).
 - It needs no CI service, no host API and no AI key: git access, Node or the container image, and disk for the module
   cache. Step 1 measures what memory and CPU a typical change and a backfill need, so a project can size the machine
   before it starts.

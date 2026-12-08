@@ -130,14 +130,15 @@
   <text x="60" y="445" font-size="12" fill="#57606a">systemd timer · cron (--once) · Compose</text>
   <text x="60" y="464" font-size="12" fill="#57606a">Maintains bare mirrors (no checkout) of</text>
   <text x="60" y="481" font-size="12" fill="#57606a">upstream or read-only pull mirrors</text>
-  <text x="60" y="500" font-size="12" fill="#57606a">Pushes signed notes to a results repo</text>
-  <text x="60" y="520" font-size="11" fill="#1a7f37" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">local 0600 key file · runner config wins</text>
+  <text x="60" y="500" font-size="12" fill="#57606a">Pushes notes to a results repo (or the source)</text>
+  <text x="60" y="520" font-size="11" fill="#1a7f37" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">local 0600 key file · watch.json config</text>
 
   <!-- External runner inputs strip -->
-  <rect x="40" y="556" width="320" height="68" rx="8" fill="#fbf7ff" stroke="#8250df" stroke-dasharray="5 4"/>
-  <text x="54" y="576" font-size="12" font-weight="600" fill="#6639ba">External dependencies (never bundled)</text>
-  <text x="54" y="595" font-size="11.5" fill="#57606a">• LogicDistillery WASM: cached once, SHA-256</text>
-  <text x="54" y="613" font-size="11.5" fill="#57606a">• Opt-in AI (--ai): via PR_THIS_CI_AI_API_KEY</text>
+  <rect x="40" y="550" width="320" height="82" rx="8" fill="#fbf7ff" stroke="#8250df" stroke-dasharray="5 4"/>
+  <text x="54" y="569" font-size="12" font-weight="600" fill="#6639ba">Every runner</text>
+  <text x="54" y="587" font-size="11.5" fill="#57606a">• LogicDistillery WASM: never bundled, SHA-256</text>
+  <text x="54" y="604" font-size="11.5" fill="#57606a">• Opt-in AI (--ai): via PR_THIS_CI_AI_API_KEY</text>
+  <text x="54" y="621" font-size="11.5" fill="#57606a">• Runner config overrides .pr-this-ci.json</text>
 
   <!-- ==================== MIDDLE ZONE CARDS ==================== -->
 
@@ -216,7 +217,7 @@
   <!-- Step 2: Fallback -->
   <rect x="904" y="434" width="262" height="80" rx="6" fill="#fff8c5" stroke="#d4a72c"/>
   <text x="916" y="454" font-size="12.5" font-weight="600" fill="#9a6700">2. Miss / untrusted → local fallback</text>
-  <text x="916" y="472" font-size="11.5" fill="#1f2328">Missing note, bad signature, or older pin?</text>
+  <text x="916" y="472" font-size="11.5" fill="#1f2328">Missing, untrusted, or other LD version?</text>
   <text x="916" y="489" font-size="11.5" fill="#57606a">Runs LogicDistillery WASM &amp; your own AI</text>
   <text x="916" y="505" font-size="11.5" fill="#57606a">locally—never worse than without CI</text>
 
