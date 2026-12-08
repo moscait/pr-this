@@ -3,7 +3,7 @@
 What's done and what's left, at a glance. Each item links to the design doc that has the details and is the record;
 this page only collects their status. Update it in the same PR as the design doc.
 
-Last updated: 2026-12-05, for the 1.8.0 release.
+Last updated: 2026-12-08, adding local AI setup.
 
 ## Logic changes (LogicDistillery)
 
@@ -66,6 +66,16 @@ See [ci-precompute.md](design/ci-precompute.md). Steps 1–5 shipped in 1.7.0 an
 - [x] Step 4: a Forgejo/Gitea workflow, then GitHub; publish `pr-this-ci` (1.7.0)
 - [x] Step 5: scheduled mode for a self-hosted box, with no CI (mirrors) (1.7.0)
 - [x] Step 6: AI results computed in CI, opt-in (1.8.0)
+
+## Setting up local AI
+
+See [local-ai-setup.md](design/local-ai-setup.md).
+
+- [x] Design: guide the user through Ollama rather than shipping a model
+- [ ] Step 1: recommended models, checked against the pseudocode bar
+- [ ] Step 2: detect, pull with progress, configure, check
+- [ ] Step 3: install Ollama, with consent (macOS, Windows, Linux)
+- [ ] Step 4: walkthrough
 
 ## Other IDEs
 
