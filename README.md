@@ -26,6 +26,7 @@ Inspired by [PR Lens](https://github.com/coldteadotai/pr-lens), built natively b
 - **Static Analysis on Changed Lines**: problems your language extensions and linters report (TypeScript, ESLint, Pylance, …) on the lines a change adds, shown at every level and passed to the AI. See [Static analysis](#static-analysis).
 - **Opt-In Code Metrics**: deterministic before/after cyclomatic complexity, nesting depth, parameter count, function length, and line counts for Java, Python, JavaScript, TypeScript, C# and T-SQL, measured locally by LogicDistillery. See [Code metrics](#code-metrics).
 - **Opt-In Logic Changes (LogicDistillery)**: which functions and methods (rules) a change added, removed, changed the logic of, or only reformatted, with before/after pseudocode, for Java, Python, JavaScript, TypeScript, C# and T-SQL. Worked out locally, without an AI model, and given to the AI as facts. See [Logic changes](#logic-changes).
+- **Precomputed CI Results (`pr-this-ci`)**: compute LogicDistillery logic changes, repo-wide callers, code metrics (and opt-in AI explanations) once in CI or on a self-hosted mirror box and store them as ed25519-signed git notes (`refs/notes/pr-this`) so reviewers see verified facts immediately. See [Precomputed CI results (PR This CI)](#precomputed-ci-results-pr-this-ci).
 - **Commit History Filtering**: search the full git history in the Changes view by commit message, author, date range (`since` / `until`), include/exclude file patterns (globs, brace groups, or path substrings), and minimum/maximum files or lines changed, or by the AI's risk rating (see [Risk filter](#risk-filter)) — or right-click any file/folder in the Explorer or editor tab and choose **Show Commits Touching This Path**.
 - **Any Git Change Scope**:
   - Uncommitted working changes (staged + unstaged + untracked).
@@ -305,6 +306,23 @@ With `xlsx` in `prThis.logicDistillery.languages`, `.xlsx` and `.xlsm` files are
 
 ---
 
+## Precomputed CI results (PR This CI)
+
+Instead of every reviewer downloading LogicDistillery modules and computing logic changes, callers, and metrics locally for every commit, teams can run **`pr-this-ci`** once per commit or pull request and publish ed25519-signed bundles as git notes under `refs/notes/pr-this`.
+
+![Where PR This CI runs: CI workflows, container runners, or a self-hosted watch box compute signed git notes in refs/notes/pr-this on the remote code repository or a separate results repository; the PR This VS Code extension fetches and verifies notes against prThis.ci.publicKeys and falls back locally whenever a note is missing or untrusted.](media/pr-this-ci-topology.png)
+
+- **Where `pr-this-ci` can run:**
+  - **CI workflows (`moscait/pr-this/ci@v1`):** GitHub Actions, Forgejo Actions, or Gitea Actions on push (`--commit`) and same-repo pull requests (`--range base..head`), plus manual backfill and weekly pruning.
+  - **Container or any CI runner (`ghcr.io/moscait/pr-this-ci:v1` / `npx pr-this-ci`):** GitLab CI, Jenkins, or custom build hosts without requiring Node.js on the host.
+  - **Self-hosted box with no CI (`pr-this-ci watch`):** a systemd timer, cron job, or Docker Compose service maintaining bare mirrors of upstream or read-only pull mirrors and pushing signed notes to a results repository.
+- **Where signed notes live:** by default in `refs/notes/pr-this` on the same remote repository (`origin`). Point `prThis.ci.results` at a **separate results repository** for read-only pull mirrors, restricted CI permissions, or code-only main repositories.
+- **How the VS Code extension uses them:** list your team's ed25519 public key(s) in `prThis.ci.publicKeys` (in `.vscode/settings.json` or user settings). PR This fetches `refs/notes/pr-this`, verifies the signature and LogicDistillery version, and displays verified logic changes, repo-wide callers, code metrics, and opt-in CI AI explanations immediately—even for languages turned off locally. Missing, untrusted, or older-version bundles fall back seamlessly to local computation; uncommitted edits, VS Code static analysis, and Ask Q&A always run locally.
+
+See [`ci/README.md`](ci/README.md) for setup, commands, container usage, and self-hosted mirror templates, and [`docs/design/ci-precompute.md`](docs/design/ci-precompute.md) for the full design.
+
+---
+
 ## Keyboard Shortcuts
 
 | Shortcut | Action |
@@ -340,6 +358,10 @@ With `xlsx` in `prThis.logicDistillery.languages`, `.xlsx` and `.xlsm` files are
 | `prThis.backgroundPrewarm` | `"local"` | User (`machine`) | Pre-compute explanations in the background while idle: `local` only for providers that keep code on this machine, `always` for every provider (this spends cloud API calls on changes you may never open), or `off`. Can only be set in user settings. |
 | `prThis.logicDistillery.languages` | `[]` | User (`machine`) | Languages to analyse with LogicDistillery, for both [logic changes](#logic-changes) and [code metrics](#code-metrics): any of `java`, `python`, `javascript`, `typescript`, `csharp`, `tsql`. A language's module is downloaded the first time it is used. Replaces `prThis.logic.languages` and `prThis.metrics.languages`, which are moved here automatically. Can only be set in user settings. |
 | `prThis.staticAnalysis` | `"openFiles"` | Workspace | Show problems language extensions report on changed lines: `openFiles` opens changed files in the background so they get analysed, `reportedOnly` uses only what is already reported (usually just files open in an editor), `off` turns it off. |
+| `prThis.ci.publicKeys` | `[]` | Workspace | Ed25519 public keys (`ed25519:<base64>`, from `pr-this-ci keygen`) trusted to sign `refs/notes/pr-this` CI bundles. Listing one or more keys turns CI bundle reading on. |
+| `prThis.ci.results` | `"origin"` | Workspace | Git remote name or separate repository URL where PR This fetches `refs/notes/pr-this` notes. |
+| `prThis.ci.fetch` | `"auto"` | Workspace | Fetch `refs/notes/pr-this` automatically (`auto`, throttled) or read only notes already present locally (`off`). |
+| `prThis.ci.ai` | `"use"` | Workspace | Show verified opt-in AI overviews and file explanations from signed CI bundles (`use`), or ignore CI AI text and compute AI locally (`off`). |
 
 ---
 

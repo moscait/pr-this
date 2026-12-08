@@ -6,6 +6,20 @@ Reviewers using the [PR This](https://github.com/moscait/pr-this) VS Code extens
 
 ---
 
+## Where `pr-this-ci` Runs
+
+![Where PR This CI runs: CI workflows, container runners, or a self-hosted watch box compute signed git notes in refs/notes/pr-this on the remote code repository or a separate results repository; the PR This VS Code extension fetches and verifies notes against prThis.ci.publicKeys and falls back locally whenever a note is missing or untrusted.](https://raw.githubusercontent.com/moscait/pr-this/main/media/pr-this-ci-topology.png)
+
+| Mode | Where it runs | Reads code from | Writes `refs/notes/pr-this` to |
+| :--- | :--- | :--- | :--- |
+| **CI Workflows** (`moscait/pr-this/ci@v1`) | GitHub Actions, Forgejo Actions, Gitea Actions | Repo checkout (push & same-repo PR) | `origin` (or separate results repo) |
+| **Container / CLI** (`ghcr.io/moscait/pr-this-ci:v1` or `npx pr-this-ci`) | GitLab CI, Jenkins, or any build runner | Runner clone of the repository | `origin` (or separate results repo) |
+| **Scheduled / Mirror** (`pr-this-ci watch`) | Self-hosted box (systemd timer, cron, or Docker Compose) | Bare mirror fetched from upstream or read-only pull mirror | Separate results repo (`prThis.ci.results`) or writable repo |
+
+On each developer's machine, the **PR This** extension fetches `refs/notes/pr-this` from `origin` (or `prThis.ci.results`), checks the ed25519 signature against `prThis.ci.publicKeys` and the LogicDistillery version, and falls back seamlessly to local computation whenever a note is missing, untrusted, or from an older pin. Uncommitted edits, VS Code static analysis, and Ask Q&A always run locally.
+
+---
+
 ## Quick Start
 
 ### 1. Generate a signing key pair
