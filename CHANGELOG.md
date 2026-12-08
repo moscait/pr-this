@@ -2,7 +2,7 @@
 
 All notable changes to PR This are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+<!-- Add `## [Unreleased]` (and its compare link at the bottom) with the first change after a release; the release renames it, so no empty section ships in the extension's Changelog tab. -->
 
 ## [1.9.0] - 2026-12-08
 
@@ -261,7 +261,6 @@ All notable changes to PR This are listed here. The format follows [Keep a Chang
 
 - First release: explain uncommitted changes, a commit, or a branch comparison at four zoom levels (intent, architecture, files, lines), with review Q&A and Markdown export, using Ollama, LM Studio, OpenAI-compatible servers, OpenAI, Anthropic, or Gemini.
 
-[Unreleased]: https://github.com/moscait/pr-this/compare/v1.9.0...HEAD
 [1.9.0]: https://github.com/moscait/pr-this/compare/v1.8.2...v1.9.0
 [1.8.2]: https://github.com/moscait/pr-this/compare/v1.8.1...v1.8.2
 [1.8.1]: https://github.com/moscait/pr-this/compare/v1.8.0...v1.8.1
