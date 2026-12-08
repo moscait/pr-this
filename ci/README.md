@@ -14,9 +14,9 @@ Reviewers using the [PR This](https://github.com/moscait/pr-this) VS Code extens
 | :--- | :--- | :--- | :--- |
 | **CI Workflows** (`moscait/pr-this/ci@v1`) | GitHub Actions, Forgejo Actions, Gitea Actions | Repo checkout (push & same-repo PR) | `origin` (or separate results repo) |
 | **Container / CLI** (`ghcr.io/moscait/pr-this-ci:v1` or `npx pr-this-ci`) | GitLab CI, Jenkins, or any build runner | Runner clone of the repository | `origin` (or separate results repo) |
-| **Scheduled / Mirror** (`pr-this-ci watch`) | Self-hosted box (systemd timer, cron, or Docker Compose) | Bare mirror fetched from upstream or read-only pull mirror | Separate results repo (`prThis.ci.results`) or writable repo |
+| **Scheduled / Mirror** (`pr-this-ci watch`) | Self-hosted box (systemd timer, cron, or Docker Compose) | Bare mirror fetched from upstream or read-only pull mirror | Each repo's `results` target (a separate results repo), or the mirrored repo itself when unset |
 
-On each developer's machine, the **PR This** extension fetches `refs/notes/pr-this` from `origin` (or `prThis.ci.results`), checks the ed25519 signature against `prThis.ci.publicKeys` and the LogicDistillery version, and falls back seamlessly to local computation whenever a note is missing, untrusted, or from an older pin. Uncommitted edits, VS Code static analysis, and Ask Q&A always run locally.
+On each developer's machine, the **PR This** extension fetches `refs/notes/pr-this` from `origin` (or `prThis.ci.results`), checks the ed25519 signature against `prThis.ci.publicKeys` and the LogicDistillery version, and falls back seamlessly to local computation whenever a note is missing, untrusted, or made with a different LogicDistillery version. Uncommitted edits, VS Code static analysis, and Ask Q&A always run locally.
 
 ---
 
@@ -117,7 +117,7 @@ pr-this-ci settings                                    # print effective layered
 
 ## Scheduled / Mirror Mode (No CI Required)
 
-For a self-hosted box with no CI service—or for a read-only Forgejo pull mirror of an upstream repository—use `pr-this-ci watch`. It maintains bare mirrors (no checkout), fetches new commits on a schedule, signs commit bundles with a local `0600` key file, pushes `refs/notes/pr-this` to your results repository, and prunes expired bundles:
+For a self-hosted box with no CI service—or for a read-only Forgejo pull mirror of an upstream repository—use `pr-this-ci watch`. It maintains bare mirrors (no checkout), fetches new commits on a schedule, signs commit bundles with a local `0600` key file, pushes `refs/notes/pr-this` to each repository's `results` target (default: the repository it mirrors), and prunes expired bundles:
 
 - **Example config:** `ci/self-hosted/watch.example.json`
 - **systemd timer:** `ci/self-hosted/pr-this-ci.service` + `ci/self-hosted/pr-this-ci.timer` (runs `--once` every 10 minutes)
