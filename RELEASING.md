@@ -20,7 +20,7 @@ Pushing a tag `vX.Y.Z` runs [.github/workflows/release.yml](.github/workflows/re
    ```bash
    npm version 0.3.0 --no-git-tag-version   # updates package.json and package-lock.json
    ```
-3. In `CHANGELOG.md`, rename `## [Unreleased]` to `## [0.3.0] - YYYY-MM-DD`, add a new empty `## [Unreleased]` above it, and update the compare links at the bottom.
+3. In `CHANGELOG.md`, rename `## [Unreleased]` to `## [0.3.0] - YYYY-MM-DD` and, at the bottom, replace its `[Unreleased]` compare link with `[0.3.0]: …/compare/vPREVIOUS...v0.3.0`. Don't add a new empty `## [Unreleased]`: the file ships in the `.vsix`, and the Marketplace and VS Code Changelog tab would show an empty section linking to unreleased commits. The first change after the release adds `## [Unreleased]` and its `[Unreleased]: …/compare/v0.3.0...HEAD` link back.
 4. Commit and merge as usual (`chore(release): v0.3.0`).
 5. Tag the merged commit on `main` and push the tag:
    ```bash
