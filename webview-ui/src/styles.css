@@ -617,6 +617,7 @@ button.crumb:hover { background: var(--card-hover); color: var(--fg); }
 .rule-row:last-child { border-bottom: 0; }
 .rule-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .rule-head .rule-toggle { margin-left: auto; padding: 1px 8px; font-size: 11px; }
+.rule-head .rule-no-code { margin-left: auto; padding: 1px 8px; font-size: 11px; font-style: italic; cursor: help; }
 .logic-card .link { background: none; border: 0; padding: 0; color: var(--link); cursor: pointer; font: inherit; text-align: left; }
 .logic-card .link:hover { text-decoration: underline; }
 .rule-removed .rule-name { text-decoration: line-through; }

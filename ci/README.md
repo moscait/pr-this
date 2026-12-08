@@ -125,6 +125,14 @@ For a self-hosted box with no CI service—or for a read-only Forgejo pull mirro
 
 Reviewers keep cloning from upstream (or the mirror) and set `"prThis.ci.results"` in `.vscode/settings.json` to the results repository URL.
 
+## Behind a Proxy or Firewall
+
+`pr-this-ci` downloads each LogicDistillery module it needs once from `github.com` (GitHub release assets, which redirect to `release-assets.githubusercontent.com`) and caches it. If a module can't be downloaded or loaded, `run` exits non-zero and files no bundle, `backfill` and `watch` stop at that commit, and a rerun picks up where it left off. Nothing is filed as "unavailable" for reviewers.
+
+- **Proxy:** Node's `fetch` ignores `HTTPS_PROXY` unless `NODE_USE_ENV_PROXY=1` is set (Node 24 or later). The Action and the container image set it already; set it yourself for `npx pr-this-ci` or a systemd unit. `NO_PROXY` is honored too.
+- **TLS-inspecting proxy:** point `NODE_EXTRA_CA_CERTS` at your proxy's CA certificate (PEM).
+- **No outbound access at all:** pre-fill the cache (`PR_THIS_CI_CACHE`, or `--cache`) from a machine that has access. Modules are checked against pinned SHA-256 checksums on every load, so copied files are safe to use.
+
 ## Key Rotation
 
 Add the new public key to `prThis.ci.publicKeys` alongside the old one, switch `PR_THIS_CI_SIGNING_KEY` to the new private key, and remove the old public key once retention drops or backfill replaces older bundles.

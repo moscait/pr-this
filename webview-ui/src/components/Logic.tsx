@@ -34,6 +34,8 @@ export function ldStatus(files: DiffFile[], languages: LogicLanguage[] | undefin
   const ready = files.filter((f) => f.logicStatus === 'ready');
   const failed = files.filter((f) => f.logicStatus === 'unavailable');
   const off = files.filter((f) => f.logicStatus === 'off');
+  const skipped = files.filter((f) => !f.logicStatus && f.logicNote);
+  const skippedHint = skipped.length ? ` ${plural(skipped.length, 'file')} in those languages ${skipped.length === 1 ? 'was' : 'were'} skipped: ${skipped[0].logicNote}` : '';
   const local = 'It works locally, without an AI model.';
   if (pending.length) return { state: 'working', text: `LogicDistillery is describing ${plural(pending.length, 'file')} (${langs(pending)}). ${local}` };
   if (ready.length) {
@@ -45,12 +47,13 @@ export function ldStatus(files: DiffFile[], languages: LogicLanguage[] | undefin
         : fromCi.length > 0
           ? `${plural(fromCi.length, 'file')} computed in CI for ${scopeLabel(scopeKind)}; the rest locally without an AI model.`
           : local;
-    return { state: 'on', text: `LogicDistillery described the rules in ${plural(ready.length, 'file')} (${langs(ready)}).${extra} ${origin}` };
+    return { state: 'on', text: `LogicDistillery described the rules in ${plural(ready.length, 'file')} (${langs(ready)}).${extra} ${origin}${skippedHint}` };
   }
   if (failed.length) return { state: 'error', text: `LogicDistillery couldn't describe ${plural(failed.length, 'file')}: ${failed[0].logicNote ?? 'unknown error'}` };
   const on = languages?.map((l) => LOGIC_LANGUAGE_LABELS[l]).join(', ');
   if (on) {
     const hint = off.length ? ` It could also describe ${langs(off)} files here.` : '';
+    if (skipped.length) return { state: 'idle', text: `LogicDistillery is on for ${on}, but it skipped every file it could read here.${skippedHint}${hint}` };
     return { state: 'idle', text: `LogicDistillery is on for ${on}, but no file in this change is in those languages.${hint} Click to choose languages.` };
   }
   const could = off.length ? ` It could describe the ${langs(off)} files in this change.` : '';
@@ -248,6 +251,9 @@ function SheetRefsRow({ file, rule, fromCi }: { file: DiffFile; rule: ChangedRul
   );
 }
 
+const NO_PSEUDOCODE_TOOLTIP =
+  'LogicDistillery found this rule but returned no pseudocode for either side, so there is nothing to show. The diff still has the change. If this keeps happening for a language, it may be a LogicDistillery gap worth reporting.';
+
 function RuleRow({ file, rule, ci }: { file: DiffFile; rule: ChangedRule; ci?: CiOrigin }) {
   const [open, setOpen] = useState(false);
   const hunk = hunkForRule(file, rule);
@@ -292,10 +298,14 @@ function RuleRow({ file, rule, ci }: { file: DiffFile; rule: ChangedRule; ci?: C
           </span>
         )}
         <span className="muted small mono">{where}</span>
-        {hasCode && (
+        {hasCode ? (
           <button className="btn ghost small rule-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
             {open ? 'Hide pseudocode' : 'Pseudocode'}
           </button>
+        ) : (
+          <span className="muted small rule-no-code" title={NO_PSEUDOCODE_TOOLTIP}>
+            no pseudocode
+          </span>
         )}
         {rule.key && rule.change !== 'removed' && (
           <button
@@ -368,7 +378,8 @@ function FieldRow({ file, field }: { file: DiffFile; field: ChangedField }) {
 /** The Lines-level card of rules a file's change touches, or the file's logic state (downloading, unavailable, off). */
 export function FileLogicPanel({ file, ci, scopeKind }: { file: DiffFile; ci?: CiOrigin; scopeKind?: ChangeScope['kind'] }) {
   const status = file.logicStatus;
-  if (!status) return null;
+  // No status: LogicDistillery doesn't read the file. A note says why when its language is on (excluded, secret, …).
+  if (!status) return file.logicNote ? <div className="diag-status-note muted small stale">LogicDistillery skipped this file: {file.logicNote}</div> : null;
   // A language that is off is suggested once, for the whole change, by the banner (LogicSuggestBanner).
   if (status === 'off') return null;
   if (status !== 'ready' || !file.logic) {

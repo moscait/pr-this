@@ -9,7 +9,7 @@ import { DISTILLER_VERSION } from '../logic/modules';
 import type { RuleIrSource } from '../logic/session';
 import type { CiBundle, RunnerConfig } from '../shared/ciBundle';
 import { loadSettings } from './config';
-import { computeBundle } from './run';
+import { computeBundle, ModuleFailureError } from './run';
 
 export interface BackfillOptions {
   root: string;
@@ -70,6 +70,9 @@ export async function backfill(o: BackfillOptions): Promise<BackfillResult> {
       result.computed.push(sha);
     } catch (e) {
       result.failed.push({ sha, error: (e as Error).message });
+      // A module that can't be downloaded or loaded fails every commit the same way (each after up to a minute's
+      // timeout): stop, keep what was computed, and leave the rest for a rerun.
+      if (e instanceof ModuleFailureError) break;
     }
     if (pending.length >= (o.batch ?? 25)) await flush();
   }

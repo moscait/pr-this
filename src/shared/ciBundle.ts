@@ -156,6 +156,8 @@ export function fileResult(f: DiffFile): CiFileResult {
   for (const k of ['logicLanguage', 'logicStatus', 'logicNote', 'logic', 'metricsStatus', 'metricsNote', 'metrics'] as const) {
     if (f[k] !== undefined) (out as unknown as Record<string, unknown>)[k] = f[k];
   }
+  // A skipped file's note (no status) is for the local Change Lens only; the extension applies no status-less entry.
+  if (!f.logicStatus) delete out.logicNote;
   return out;
 }
 

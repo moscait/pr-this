@@ -6,6 +6,7 @@ import { LOGIC_FILES, LOGIC_RELEASE, DISTILLER_VERSION, COMMIT_LOGIC_SCHEMA } fr
 import { SessionLogic, type RuleIrSource } from '../logic/session';
 import { SessionMetrics } from '../metrics/session';
 import { CI_BUNDLE_FORMAT, fileResult, type CiAiBundle, type CiBundle, type CiTarget, type ResolvedSettings } from '../shared/ciBundle';
+import { isModuleFailureNote } from '../shared/logic';
 import type { ChangeSession } from '../shared/types';
 import { computeCiAi, type ChatFn } from './ai';
 
@@ -29,6 +30,17 @@ export interface RunOptions {
 
 const noop = () => undefined;
 
+/** A LogicDistillery module couldn't be downloaded, verified or loaded on this machine, so no bundle is made. */
+export class ModuleFailureError extends Error {}
+
+/** A hint for a download behind a proxy, which Node's `fetch` ignores unless told to use it. */
+export function proxyHint(env: Record<string, string | undefined> = process.env): string {
+  const proxy = env.HTTPS_PROXY ?? env.https_proxy ?? env.HTTP_PROXY ?? env.http_proxy;
+  if (proxy && !env.NODE_USE_ENV_PROXY) return ' A proxy is set, but Node only uses it with NODE_USE_ENV_PROXY=1.';
+  if (!proxy) return ' Behind a proxy, set HTTPS_PROXY and NODE_USE_ENV_PROXY=1 (and NODE_EXTRA_CA_CERTS for a TLS-inspecting proxy).';
+  return '';
+}
+
 /** Builds the change and computes its exact results; static analysis (VS Code's language servers) and AI are left out. */
 export async function computeBundle(opts: RunOptions): Promise<CiBundle> {
   const { settings } = opts;
@@ -47,6 +59,15 @@ export async function computeBundle(opts: RunOptions): Promise<CiBundle> {
     signal: opts.signal,
   });
   await new SessionMetrics(opts.source).measure(session, { enabled, onChange: noop, signal: opts.signal });
+  // A module that couldn't be downloaded or loaded is this machine's problem, not the commit's: filing "unavailable"
+  // would stop every reviewer from computing the facts locally, and reruns would skip the commit. Fail instead.
+  const broken = session.files.find(
+    (f) => (f.logicStatus === 'unavailable' && isModuleFailureNote(f.logicNote)) || (f.metricsStatus === 'unavailable' && isModuleFailureNote(f.metricsNote)),
+  );
+  if (broken) {
+    const note = broken.logicStatus === 'unavailable' && isModuleFailureNote(broken.logicNote) ? broken.logicNote : broken.metricsNote;
+    throw new ModuleFailureError(`${note?.replace(/\.$/, '')}; no bundle was made.${proxyHint()}`);
+  }
 
   let ai: CiAiBundle | undefined;
   if (settings.ai?.enabled) {

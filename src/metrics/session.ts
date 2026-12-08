@@ -8,7 +8,7 @@ import { settleSessionDialects } from '../logic/dialect';
 import { LOGIC_FILES, LOGIC_LANGUAGE_LABELS, LogicModuleError } from '../logic/modules';
 import { NotTextError, type RuleIrSource } from '../logic/ruleIr';
 import { formatBytes } from '../shared/format';
-import { fileLanguage } from '../shared/logic';
+import { fileLanguage, moduleFailureNote } from '../shared/logic';
 import type { ChangeSession, DiffFile, FileMetrics, FileMetricsResult, FunctionMetrics, MetricsLanguage } from '../shared/types';
 
 export { gitBlobSha } from '../core/sides';
@@ -138,7 +138,7 @@ export class SessionMetrics {
         if (err instanceof MetricsError || err instanceof NotTextError || err instanceof BlobTooLargeError) {
           this.fail(f, err instanceof BlobTooLargeError ? TOO_LARGE : err.message, opts);
         } else if (err instanceof LogicModuleError) {
-          const message = `${LOGIC_LANGUAGE_LABELS[lang]} metrics unavailable: ${err.message}`;
+          const message = moduleFailureNote(lang, 'metrics', err.message);
           failedLanguages.set(lang, message);
           this.fail(f, message, opts);
         } else {
