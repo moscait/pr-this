@@ -280,6 +280,11 @@ function parseLog(out: string): CommitInfo[] {
 
 /** Narrows a commit listing. Set fields must all match. */
 export interface CommitFilter {
+  /**
+   * Comma-separated commit hashes or parts of them (at least 4 hex digits each, case-insensitive), such as `26f6cff`;
+   * a commit whose full hash contains any of them matches. Searched across the whole history, not only recent commits.
+   */
+  hash?: string;
   /** Plain, case-insensitive substring the commit message (subject or body) contains. */
   message?: string;
   /** Plain, case-insensitive substring the commit author name or email contains. */
@@ -440,9 +445,29 @@ export function splitExcludeAuthors(value?: string): string[] {
     .filter(Boolean);
 }
 
+/** Shortest hash part the hash filter accepts, as for git's own abbreviations: shorter ones match too much. */
+export const MIN_HASH_PART = 4;
+
+/** True when `value` is a usable hash part: hex digits, at least `MIN_HASH_PART`, no longer than a SHA-256 hash. */
+export function isHashPart(value: string): boolean {
+  return new RegExp(`^[0-9a-f]{${MIN_HASH_PART},64}$`, 'i').test(value.trim());
+}
+
+/** The hash parts `hash` matches, lower-cased; anything that isn't one is ignored. */
+export function splitHashParts(value?: string): string[] {
+  return (value ?? '')
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(isHashPart);
+}
+
+/** At most this many commits matching the hash filter are read further, newest first. */
+const MAX_HASH_CANDIDATES = 2000;
+
 export function hasCommitFilter(filter?: CommitFilter): boolean {
   if (!filter) return false;
   return !!(
+    splitHashParts(filter.hash).length ||
     filter.message?.trim() ||
     filter.author?.trim() ||
     splitExcludeAuthors(filter.excludeAuthor).length ||
@@ -481,13 +506,15 @@ export async function listCommits(
     const hasBraceGlob = [...includes, ...excludes].some((p) => p.includes('{'));
     // git can't leave out an author (--invert-grep covers only --grep), so excluded authors are matched here.
     const excludeAuthors = splitExcludeAuthors(filter?.excludeAuthor);
+    const hashParts = splitHashParts(filter?.hash);
     const needsFileScan =
       minFiles !== undefined ||
       maxFiles !== undefined ||
       minLines !== undefined ||
       maxLines !== undefined ||
       hasBraceGlob ||
-      excludeAuthors.length > 0;
+      excludeAuthors.length > 0 ||
+      hashParts.length > 0;
 
     if (!needsFileScan) {
       const args = ['log', LOG_FORMAT, `-n${count}`];
@@ -501,11 +528,21 @@ export async function listCommits(
       return parseLog(await git(root, args));
     }
 
-    // Oldest first walks the whole history (git applies -n before --reverse), stopping at `count` matches.
-    const scanLimit = Math.max(count * 20, 1000);
-    const args = ['log', LOG_WITH_FILES_FORMAT, '--numstat', ...(order === 'oldest' ? ['--reverse'] : [`-n${scanLimit}`])];
-    if (range) args.push(range);
-    args.push(...commitMetaFilterArgs(filter));
+    let args: string[];
+    if (hashParts.length) {
+      // A hash can be anywhere in the history, so list every commit's hash (fast: no diffs), keep those containing a
+      // part, and read only those. Message, author and date filters are applied by git here; the rest below.
+      const all = (await git(root, ['rev-list', range ?? 'HEAD', ...commitMetaFilterArgs(filter)])).split('\n');
+      const candidates = all.filter((sha) => sha && hashParts.some((p) => sha.includes(p))).slice(0, MAX_HASH_CANDIDATES);
+      if (!candidates.length) return [];
+      args = ['log', LOG_WITH_FILES_FORMAT, '--numstat', '--no-walk=sorted', ...(order === 'oldest' ? ['--reverse'] : []), ...candidates];
+    } else {
+      // Oldest first walks the whole history (git applies -n before --reverse), stopping at `count` matches.
+      const scanLimit = Math.max(count * 20, 1000);
+      args = ['log', LOG_WITH_FILES_FORMAT, '--numstat', ...(order === 'oldest' ? ['--reverse'] : [`-n${scanLimit}`])];
+      if (range) args.push(range);
+      args.push(...commitMetaFilterArgs(filter));
+    }
 
     const out = await git(root, args);
     const includeMatchers = includes.map(compileFilePattern);

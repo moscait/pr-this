@@ -84,6 +84,7 @@ export function relTime(iso: string): string {
 /** One-line summary of an active filter, e.g. `author: "alice" · include: "*.ts" · files: 2–5`. */
 export function describeFilter(f: CommitFilter): string {
   const parts: string[] = [];
+  if (f.hash?.trim()) parts.push(`hash: "${f.hash.trim()}"`);
   if (f.message?.trim()) parts.push(`message: "${f.message.trim()}"`);
   if (f.author?.trim()) parts.push(`author: "${f.author.trim()}"`);
   if (f.excludeAuthor?.trim()) parts.push(`not author: "${f.excludeAuthor.trim()}"`);
@@ -141,6 +142,7 @@ export class ChangesView implements vscode.TreeDataProvider<Node> {
     const clean = (s?: string) => s?.trim() || undefined;
     const bound = (n?: number) => (typeof n === 'number' && Number.isFinite(n) && n >= 0 ? Math.floor(n) : undefined);
     this.commitFilter = {
+      hash: clean(filter.hash),
       message: clean(filter.message),
       author: clean(filter.author),
       excludeAuthor: clean(filter.excludeAuthor),

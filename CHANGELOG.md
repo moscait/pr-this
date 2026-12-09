@@ -8,6 +8,7 @@ All notable changes to PR This are listed here. The format follows [Keep a Chang
 
 ### Added
 
+- **Commit hash filter**: **Commit hash contains…** finds commits by a full or partial hash (at least 4 hex digits, case-insensitive), such as the short hash on a Lens tab (`Lens · 26f6cff`), or several separated by commas. It searches the whole history, not only recent commits, and combines with every other filter.
 - **Author does NOT contain filter**: the commit filter can leave out commits by one or more authors (comma-separated, case-insensitive substrings of name or email), for example `dependabot, renovate`. It combines with every other filter, including *Author contains*.
 
 ### Changed
