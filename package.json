@@ -2,7 +2,7 @@
   "name": "pr-this",
   "displayName": "PR This — AI Change Lens",
   "description": "Understand any commit, branch, or working change at a glance — from intent to line-level AI explanations, with static analysis, code metrics, deterministic logic changes (behavior vs. formatting) from LogicDistillery, commit filtering, and commit messages. How-to video: https://youtu.be/p0EruS_rgww",
-  "version": "1.9.0",
+  "version": "1.10.0",
   "publisher": "moscait",
   "author": "Mosca IT LLC",
   "license": "Apache-2.0",
