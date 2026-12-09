@@ -287,6 +287,16 @@ test('listCommits: filters by author, date range, and lines changed', async () =
   assert.deepEqual(await subjects({ maxLines: 5 }), ['feb medium', 'jan small']);
   assert.deepEqual(await subjects({ minLines: 3, maxLines: 10 }), ['feb medium']);
 
+  // Author does NOT contain: comma-separated, case-insensitive, name or email; combined with other filters.
+  assert.deepEqual(await subjects({ excludeAuthor: 'ALICE' }), ['feb medium']);
+  assert.deepEqual(await subjects({ excludeAuthor: 'bob@example.com' }), ['mar large', 'jan small']);
+  assert.deepEqual(await subjects({ excludeAuthor: 'nobody, bob' }), ['mar large', 'jan small']);
+  assert.deepEqual(await subjects({ excludeAuthor: 'alice, bob' }), []);
+  assert.deepEqual(await subjects({ excludeAuthor: ' , ' }), ['mar large', 'feb medium', 'jan small']);
+  assert.deepEqual(await subjects({ excludeAuthor: 'bob', since: '2026-02-01' }), ['mar large']);
+  assert.deepEqual(await subjects({ author: 'example.com', excludeAuthor: 'alice' }), ['feb medium']);
+  assert.deepEqual((await listCommits(dir, 50, undefined, { excludeAuthor: 'bob' }, 'oldest')).map((c) => c.subject), ['mar large', 'jan small']);
+
   // Combined: author + date + lines.
   assert.deepEqual(await subjects({ author: 'alice', minLines: 5 }), ['mar large']);
   assert.deepEqual(await subjects({ author: 'alice', since: '2026-01-01', until: '2026-01-31' }), ['jan small']);
@@ -297,6 +307,8 @@ test('commitFilterArgs: user text cannot become a git option', () => {
   assert.deepEqual(splitFilePatterns('*.ts, *.{js,jsx}, /src/ai/'), ['*.ts', '*.{js,jsx}', 'src/ai']);
   assert.equal(hasCommitFilter({ message: ' ', author: ' ', since: ' ', until: ' ', path: '/', excludePath: ' , ' }), false);
   assert.equal(hasCommitFilter({ author: 'alice' }), true);
+  assert.equal(hasCommitFilter({ excludeAuthor: ' , ' }), false);
+  assert.equal(hasCommitFilter({ excludeAuthor: 'bot' }), true);
   assert.equal(hasCommitFilter({ since: '2026-01-01' }), true);
   assert.equal(hasCommitFilter({ until: '2026-01-31' }), true);
   assert.equal(hasCommitFilter({ minFiles: 2 }), true);

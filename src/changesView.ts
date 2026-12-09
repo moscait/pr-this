@@ -86,6 +86,7 @@ export function describeFilter(f: CommitFilter): string {
   const parts: string[] = [];
   if (f.message?.trim()) parts.push(`message: "${f.message.trim()}"`);
   if (f.author?.trim()) parts.push(`author: "${f.author.trim()}"`);
+  if (f.excludeAuthor?.trim()) parts.push(`not author: "${f.excludeAuthor.trim()}"`);
   const since = f.since?.trim();
   const until = f.until?.trim();
   if (since && until) parts.push(`date: ${since}..${until}`);
@@ -142,6 +143,7 @@ export class ChangesView implements vscode.TreeDataProvider<Node> {
     this.commitFilter = {
       message: clean(filter.message),
       author: clean(filter.author),
+      excludeAuthor: clean(filter.excludeAuthor),
       since: clean(filter.since),
       until: clean(filter.until),
       path: clean(filter.path),

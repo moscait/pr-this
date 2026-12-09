@@ -284,6 +284,8 @@ export interface CommitFilter {
   message?: string;
   /** Plain, case-insensitive substring the commit author name or email contains. */
   author?: string;
+  /** Comma-separated, case-insensitive substrings; a commit whose author name or email contains any is left out. */
+  excludeAuthor?: string;
   /** Only commits on or after this date (e.g. `2026-01-01`, `7 days ago`, `yesterday`). */
   since?: string;
   /** Only commits on or before this date (e.g. `2026-01-31`, `yesterday`). */
@@ -430,11 +432,20 @@ export function commitFilterArgs(filter?: CommitFilter): string[] {
   return args;
 }
 
+/** The author substrings `excludeAuthor` leaves out, lower-cased. */
+export function splitExcludeAuthors(value?: string): string[] {
+  return (value ?? '')
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+}
+
 export function hasCommitFilter(filter?: CommitFilter): boolean {
   if (!filter) return false;
   return !!(
     filter.message?.trim() ||
     filter.author?.trim() ||
+    splitExcludeAuthors(filter.excludeAuthor).length ||
     filter.since?.trim() ||
     filter.until?.trim() ||
     splitFilePatterns(filter.path).length ||
@@ -468,8 +479,15 @@ export async function listCommits(
     const includes = splitFilePatterns(filter?.path);
     const excludes = splitFilePatterns(filter?.excludePath);
     const hasBraceGlob = [...includes, ...excludes].some((p) => p.includes('{'));
+    // git can't leave out an author (--invert-grep covers only --grep), so excluded authors are matched here.
+    const excludeAuthors = splitExcludeAuthors(filter?.excludeAuthor);
     const needsFileScan =
-      minFiles !== undefined || maxFiles !== undefined || minLines !== undefined || maxLines !== undefined || hasBraceGlob;
+      minFiles !== undefined ||
+      maxFiles !== undefined ||
+      minLines !== undefined ||
+      maxLines !== undefined ||
+      hasBraceGlob ||
+      excludeAuthors.length > 0;
 
     if (!needsFileScan) {
       const args = ['log', LOG_FORMAT, `-n${count}`];
@@ -499,6 +517,11 @@ export async function listCommits(
       if (!rec.trim()) continue;
       const [sha, shortSha, author, email, date, subject, body, statsBlock] = rec.split('\x1f');
       if (!sha) continue;
+      if (excludeAuthors.length) {
+        // The same "Name <email>" text git's --author matches.
+        const ident = `${author} <${email}>`.toLowerCase();
+        if (excludeAuthors.some((x) => ident.includes(x))) continue;
+      }
       const files: string[] = [];
       let linesChanged = 0;
       for (const line of (statsBlock ?? '').split('\n')) {

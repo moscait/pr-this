@@ -6,6 +6,10 @@ All notable changes to PR This are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+
+- **Author does NOT contain filter**: the commit filter can leave out commits by one or more authors (comma-separated, case-insensitive substrings of name or email), for example `dependabot, renovate`. It combines with every other filter, including *Author contains*.
+
 ### Changed
 
 - **Requires VS Code 1.101 or later** (was 1.90): VS Code 1.101 is the first release that runs extensions on Node 22. Node 20, which older versions use, reached end of life in April 2026. Editors based on an older VS Code, including some forks, keep the last version that supports them.
