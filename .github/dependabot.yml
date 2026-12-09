@@ -18,6 +18,11 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+    # Digest and minor updates only. A major would offer the newest Node, including odd-numbered releases that reach end
+    # of life within months (Node 25 did on 2026-06-01); move to the next LTS line by hand.
+    ignore:
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: npm
     directory: /
     schedule:

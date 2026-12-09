@@ -21,7 +21,7 @@ All notable changes to PR This are listed here. The format follows [Keep a Chang
 - **The floating `v1` tag moves only once `pr-this-ci` is on npm**: the release no longer moves it; the new **Promote Action tag** workflow does, after the staged npm release is approved, so `@v1` never points at a version npm doesn't have yet.
 - **Dependabot no longer auto-merges packages that ship to users**: updates to `react`, `react-dom`, `framer-motion`, `esbuild`, `vite` and `@vitejs/plugin-react`, whose code or output is bundled into the extension, now wait for a person's review, in their own Dependabot group.
 - **Dependabot auto-merges only npm updates**: GitHub Actions run in the release jobs, which can publish to the Marketplace, npm and GHCR, and the container's base image is published as `pr-this-ci`, so updates to either now wait for a person's review.
-- **The `pr-this-ci` container image is pinned and attested**: `ci/Dockerfile` pins `node:24-alpine` by digest, which Dependabot keeps current, and each release attaches signed SLSA build provenance to the GHCR image. Check it with `gh attestation verify oci://ghcr.io/moscait/pr-this-ci:<version> --owner moscait`.
+- **The `pr-this-ci` container image is pinned and attested**: `ci/Dockerfile` uses the Node 26 LTS line (`node:26-alpine`), pinned by digest, which Dependabot keeps current within that line, and each release attaches signed SLSA build provenance to the GHCR image. Check it with `gh attestation verify oci://ghcr.io/moscait/pr-this-ci:<version> --owner moscait`.
 
 ## [1.9.0] - 2026-12-08
 
