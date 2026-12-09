@@ -407,7 +407,7 @@ project):
   and prune, and module cache reuse.
 - **Packaging & container** (`scripts/stage-ci-package.mjs`, `npm run package:ci`, `ci/Dockerfile`): stages a
   zero-dependency `pr-this-ci` npm package (`dist-ci/`) sharing the extension's version, license, and metadata, plus a
-  minimal `node:24-alpine` + `git` container image running as `node` with `PR_THIS_CI_CACHE=/cache` and no bundled
+  minimal `node:26-alpine` (LTS) + `git` container image running as `node` with `PR_THIS_CI_CACHE=/cache` and no bundled
   LogicDistillery modules. Both `ci/**` and `dist-ci/**` are kept out of the VSIX via `.vscodeignore`.
 - **Release workflow** (`.github/workflows/release.yml`, `RELEASING.md`): pushing `vX.Y.Z` stages and packs
   `pr-this-ci-*.tgz` in `build`, attaches it to the GitHub Release alongside the `.vsix`, moves the floating major tag
