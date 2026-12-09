@@ -97,6 +97,71 @@ When `languages` is omitted, `pr-this-ci` automatically detects the LogicDistill
 
 ---
 
+## Try It Locally (Without Pushing)
+
+You can test `pr-this-ci` against any local git repository—including end-to-end verification in the VS Code extension—without configuring CI or pushing anything to a remote.
+
+### 1. Inspect detected settings and run an unsigned dry run
+
+```bash
+# See which languages and exclusions pr-this-ci will use for HEAD
+npx pr-this-ci settings
+
+# Compute a bundle for HEAD without signing or touching git notes
+npx pr-this-ci run --commit HEAD --out /tmp/bundle.json --stats
+
+# Or compute a branch / PR range (merge-base of main..HEAD)
+npx pr-this-ci run --range main..HEAD --out /tmp/bundle.json --stats
+```
+
+### 2. Sign, file a local git note, and verify it
+
+```bash
+# Generate a temporary signing key pair outside the repository (mode 0600)
+npx pr-this-ci keygen --out /tmp/pr-this-local.pem
+
+# Compute, sign, and store a local git note on HEAD (omit --push so nothing is pushed)
+npx pr-this-ci run --commit HEAD --sign /tmp/pr-this-local.pem --note --stats
+
+# Optional: include AI overview + top 5 file explanations using local Ollama (no API key needed)
+npx pr-this-ci run --commit HEAD --sign /tmp/pr-this-local.pem --note --stats \
+  --ai --ai-provider ollama --ai-model qwen2.5-coder:7b --ai-files 5
+
+# Optional: backfill the last 10 commits locally
+npx pr-this-ci backfill --branch main --limit 10 --sign /tmp/pr-this-local.pem
+
+# Verify the local note against the printed public key
+npx pr-this-ci verify --commit HEAD --key "ed25519:<paste-public-key-here>"
+```
+
+*(With `--ai --ai-provider ollama`, `--ai-model` is required because Ollama has no default model; the URL defaults to `http://localhost:11434`—use `--ai-base-url http://host.docker.internal:11434` if running inside Docker.)*
+
+### 3. Preview the local note in VS Code
+
+Add the temporary public key to `.vscode/settings.json` with `"prThis.ci.fetch": "off"` so the extension reads only your local `refs/notes/pr-this` without fetching from `origin`:
+
+```json
+{
+  "prThis.ci.publicKeys": [
+    "ed25519:<paste-public-key-here>"
+  ],
+  "prThis.ci.fetch": "off"
+}
+```
+
+Open `HEAD` in the PR This Change Lens—the LogicDistillery results will load immediately from your local signed note, even for languages turned off in `prThis.logicDistillery.languages`.
+
+### 4. Clean up
+
+Remove the temporary `.vscode/settings.json` entries, then delete the local notes ref and temp files:
+
+```bash
+git update-ref -d refs/notes/pr-this
+rm -f /tmp/pr-this-local.pem /tmp/bundle.json
+```
+
+---
+
 ## Container Image
 
 For CI runners without Node.js (or self-hosted boxes), use the container image published alongside each release:
@@ -158,9 +223,14 @@ To keep `refs/notes/pr-this` out of the main repository (or for read-only pull m
 By default `pr-this-ci` computes only deterministic LogicDistillery facts and code metrics (no AI key needed). Teams that also want a precomputed overview (and optionally top per-file explanations) signed into the bundle can opt in via `--ai` (or `ai.enabled: true` in `.pr-this-ci.json` / runner config):
 
 ```bash
+# Cloud provider (API key via PR_THIS_CI_AI_API_KEY)
 export PR_THIS_CI_AI_API_KEY="$ANTHROPIC_API_KEY"
 pr-this-ci run --commit HEAD --push origin --ai --ai-provider anthropic --ai-model claude-sonnet-5-5 --ai-files 5
+
+# Local Ollama (no API key required; defaults to http://localhost:11434)
+pr-this-ci run --commit HEAD --note --ai --ai-provider ollama --ai-model qwen2.5-coder:7b --ai-files 5
 ```
 
-- API keys are read strictly from `PR_THIS_CI_AI_API_KEY` (never stored in `.pr-this-ci.json` or passed as a CLI argument), and custom base URLs (`aiBaseUrl` / `--ai-base-url` / `PR_THIS_CI_AI_BASE_URL`) are runner-only so a repository commit can never redirect CI credentials.
+- Local providers (`ollama`, `lmstudio`) require no `PR_THIS_CI_AI_API_KEY`; specify `--ai-model` (or `PR_THIS_CI_AI_MODEL`) and optionally `--ai-base-url` / `PR_THIS_CI_AI_BASE_URL` (for example `http://host.docker.internal:11434` from a container).
+- API keys for cloud providers are read strictly from `PR_THIS_CI_AI_API_KEY` (never stored in `.pr-this-ci.json` or passed as a CLI argument), and custom base URLs (`aiBaseUrl` / `--ai-base-url` / `PR_THIS_CI_AI_BASE_URL`) are runner-only so a repository commit can never redirect CI credentials.
 - In VS Code, precomputed AI text is labelled with the model and date (`Precomputed in CI by …`), counted as AI in the determinism index, and can always be regenerated locally (or disabled via `"prThis.ci.ai": "off"`).
