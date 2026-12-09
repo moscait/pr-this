@@ -5,7 +5,8 @@
 # LogicDistillery modules are never bundled: they download once into /cache (mount a volume or CI cache there)
 # and are verified against pinned SHA-256 checksums on every load.
 
-FROM node:24-alpine
+# Pinned by digest (the multi-platform index) so a re-pushed tag cannot change what is built; Dependabot keeps it current.
+FROM node:24-alpine@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54
 
 RUN apk add --no-cache git ca-certificates
 

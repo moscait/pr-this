@@ -98,7 +98,7 @@ code --install-extension pr-this-<version>.vsix
 - **Node.js** (v18 or higher; v20+ recommended).
 - **npm** (v9 or higher).
 - **Git** installed and available on `PATH`.
-- VS Code 1.90.0 or higher.
+- VS Code 1.101.0 or higher.
 
 #### 1. Clone & Install Dependencies
 ```bash

@@ -3,7 +3,7 @@
 Pushing a tag `vX.Y.Z` runs [.github/workflows/release.yml](.github/workflows/release.yml) in four jobs:
 
 - **build** (read-only): checks that the tag matches `package.json` and has a `CHANGELOG.md` section, then type-checks, lints, tests, packages the `.vsix`, and stages & packs `pr-this-ci` (`dist-ci/` and `pr-this-ci-X.Y.Z.tgz`). Hands both artifacts to the publish jobs for one day.
-- **publish**: publishes the `.vsix` to the VS Code Marketplace (OIDC Trusted Publishing), attaches both the `.vsix` and `pr-this-ci-*.tgz` to the GitHub release, and moves the floating major tag (e.g. `v1`) for `uses: moscait/pr-this/ci@v1`.
+- **publish**: publishes the `.vsix` to the VS Code Marketplace (OIDC Trusted Publishing), and attaches both the `.vsix` and `pr-this-ci-*.tgz` to the GitHub release. It does not move the floating major tag (e.g. `v1`): see step 8.
 - **publish-npm**: stages `pr-this-ci` on npm via `npm stage publish --provenance` using npm Trusted Publishing (OIDC, no stored token), deferring final publish to maintainer 2FA approval (`npm stage approve`). Runs in parallel so Marketplace and GitHub Releases succeed independently.
 - **publish-container**: builds and pushes `ghcr.io/moscait/pr-this-ci` (`X.Y.Z`, `vX.Y`, `vX`, `latest`) from the staged `dist-ci/` artifact and `ci/Dockerfile`.
 
@@ -30,6 +30,7 @@ Pushing a tag `vX.Y.Z` runs [.github/workflows/release.yml](.github/workflows/re
    ```
 6. Watch the **Release** workflow. The new version appears on the Marketplace within a few minutes of the publish step, after Microsoft's automated scan.
 7. Approve the staged `pr-this-ci` npm release with 2FA (on npmjs.com or via `npm stage list pr-this-ci` and `npm stage approve <stage-id>`).
+8. Move the floating Action tag: run the **Promote Action tag** workflow ([promote-action-tag.yml](.github/workflows/promote-action-tag.yml)) from the Actions tab with the release tag (`v0.3.0`). It refuses until `pr-this-ci` 0.3.0 is live on npm. The action runs the `pr-this-ci` version released with it, so moving `v1` before the approval would break every workflow that uses `moscait/pr-this/ci@v1` until then. Prereleases don't move it.
 
 ## If something goes wrong
 

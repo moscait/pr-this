@@ -1,6 +1,7 @@
 version: 2
 updates:
   # Keeps the SHA-pinned actions in .github/workflows current (and the tag comments with them).
+  # Never auto-merged (dependabot-auto-merge.yml): these actions run in the jobs that publish releases.
   - package-ecosystem: github-actions
     directory: /
     schedule:
@@ -9,14 +10,22 @@ updates:
     # caught and pulled before it can be auto-merged.
     cooldown:
       default-days: 7
+  # Keeps the digest-pinned base image in ci/Dockerfile current. Like actions, never auto-merged
+  # (dependabot-auto-merge.yml): the image is published to GHCR as pr-this-ci.
+  - package-ecosystem: docker
+    directory: /ci
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
   - package-ecosystem: npm
     directory: /
     schedule:
       interval: weekly
     cooldown:
       default-days: 7
-    # @types/vscode must track engines.vscode (^1.90.0) so vsce package does not fail.
-    # @types/node must track the Node runtime bundled in VS Code (Node 20 for VS Code 1.90).
+    # @types/vscode must track engines.vscode (^1.101.0) so vsce package does not fail.
+    # @types/node must track the Node runtime bundled in VS Code (Node 22 for VS Code 1.101).
     ignore:
       - dependency-name: "@types/vscode"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
@@ -26,7 +35,21 @@ updates:
       # Remove this once typescript-eslint supports the new major.
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
+    # A dependency joins the first group it matches. Packages that ship in the .vsix get their own group, which
+    # dependabot-auto-merge.yml leaves for a person to review, so they don't hold back the tooling updates.
     groups:
+      shipped:
+        # Keep in step with SHIPPED in .github/workflows/dependabot-auto-merge.yml.
+        patterns:
+          - react
+          - react-dom
+          - framer-motion
+          - esbuild
+          - vite
+          - "@vitejs/plugin-react"
+        update-types:
+          - minor
+          - patch
       minor-and-patch:
         update-types:
           - minor

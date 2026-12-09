@@ -39,7 +39,7 @@ const ciPkg = {
   bugs: rootPkg.bugs,
   keywords: ['pr-this', 'code-review', 'git-notes', 'logic-distillery', 'ci', 'forgejo', 'gitea', 'github-actions'],
   engines: {
-    node: '>=18',
+    node: '>=22',
   },
   bin: {
     'pr-this-ci': 'cli.js',
