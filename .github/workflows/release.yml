@@ -82,7 +82,7 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     permissions:
-      contents: write # create the GitHub release and move floating v<major> action tag
+      contents: write # create the GitHub release
       id-token: write # Marketplace Trusted Publishing: GitHub's OIDC token proves this run is the one the publisher allows
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -120,19 +120,8 @@ jobs:
           gh release create "$TAG" release/*.vsix release-ci/pr-this-ci-*.tgz --title "$TAG" --generate-notes \
             || gh release upload "$TAG" release/*.vsix release-ci/pr-this-ci-*.tgz --clobber
 
-      # Move floating major tag (e.g. v1) for stable releases so `uses: moscait/pr-this/ci@v1` tracks latest v1.x.y.
-      - name: Update floating major Action tag
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
-          SHA: ${{ github.sha }}
-        run: |
-          if [[ "$TAG" =~ ^v([0-9]+)\.[0-9]+\.[0-9]+$ ]]; then
-            MAJOR="v${BASH_REMATCH[1]}"
-            gh api -X PATCH "repos/${GH_REPO}/git/refs/tags/${MAJOR}" -f sha="$SHA" -F force=true \
-              || gh api -X POST "repos/${GH_REPO}/git/refs" -f ref="refs/tags/${MAJOR}" -f sha="$SHA"
-          fi
+      # The floating major tag (e.g. v1) is not moved here: the action runs the pr-this-ci version released with it,
+      # which is only on npm once the staged release is approved. promote-action-tag.yml moves it after that.
 
   # Stages the zero-dependency pr-this-ci tarball on npm using npm Trusted Publishing (OIDC, no stored token)
   # with Sigstore provenance, leaving final publish approval protected by maintainer 2FA (`npm stage approve`).
@@ -166,6 +155,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       packages: write
+      id-token: write # sign the provenance attestation (Sigstore)
+      attestations: write # store it with the repository
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -177,6 +168,7 @@ jobs:
           path: .
 
       - name: Build and push GHCR image
+        id: push
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GHCR_USER: ${{ github.actor }}
@@ -196,3 +188,15 @@ jobs:
               docker push "$arg"
             fi
           done
+          # Every tag points at the same image; its registry digest is what the attestation is about.
+          DIGEST="$(docker inspect --format '{{index .RepoDigests 0}}' "${IMAGE}:${VERSION}")"
+          echo "image=${IMAGE}" >> "$GITHUB_OUTPUT"
+          echo "digest=${DIGEST#*@}" >> "$GITHUB_OUTPUT"
+
+      # SLSA build provenance, signed with this run's OIDC identity and pushed beside the image, so users can check
+      # an image came from this workflow: `gh attestation verify oci://ghcr.io/moscait/pr-this-ci:<version> --owner moscait`.
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.push.outputs.image }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true

@@ -61,6 +61,18 @@ You can also invoke the composite Action directly on Forgejo, Gitea, or GitHub:
     signing-key: ${{ secrets.PR_THIS_CI_SIGNING_KEY }}
 ```
 
+The action runs the `pr-this-ci` release that matches it: `@v1` runs the version the `v1` tag points at, and a commit
+SHA runs that commit's version. It never resolves "the newest 1.x" from npm at run time. Because the job holds your
+signing key (and an AI API key, if you set one), pin the action to a full commit SHA, with the tag in a comment, and let
+Dependabot or Renovate propose updates:
+
+```yaml
+- uses: moscait/pr-this/ci@<full commit SHA> # v1.10.0
+```
+
+Set the `version` input only to run a different exact release, such as `1.10.1`. Ranges and tags like `1` or
+`latest` are refused.
+
 ### 3. Optional: Repository configuration (`.pr-this-ci.json`)
 
 Add `.pr-this-ci.json` on your **default branch** (always read from the default branch so a PR cannot weaken its own analysis):

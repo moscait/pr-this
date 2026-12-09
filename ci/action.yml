@@ -56,9 +56,11 @@ inputs:
     required: false
     default: ''
   version:
-    description: 'pr-this-ci npm version/tag to run when pr-this-ci is not already on PATH'
+    description: >-
+      pr-this-ci npm version to run when pr-this-ci is not already on PATH. Leave empty (the default) to run the version
+      released with this action, so pinning the action to a tag or commit also pins the CLI.
     required: false
-    default: '1'
+    default: ''
   ai:
     description: 'Opt in to precomputing AI overview (and optional file explanations) in CI (true/false)'
     required: false
@@ -110,6 +112,7 @@ runs:
         INPUT_CONFIG: ${{ inputs.config }}
         INPUT_NOTES_REF: ${{ inputs.notes-ref }}
         INPUT_VERSION: ${{ inputs.version }}
+        ACTION_PATH: ${{ github.action_path }}
         INPUT_AI: ${{ inputs.ai }}
         INPUT_AI_PROVIDER: ${{ inputs.ai-provider }}
         INPUT_AI_MODEL: ${{ inputs.ai-model }}
@@ -127,7 +130,17 @@ runs:
         if command -v pr-this-ci >/dev/null 2>&1; then
           CLI=(pr-this-ci)
         else
-          CLI=(npx --yes "pr-this-ci@${INPUT_VERSION}")
+          # The CLI version released with this action, from the package.json beside it. Never a range such as "1":
+          # that would run whatever was published last, even when the action itself is pinned to a commit.
+          VERSION="$INPUT_VERSION"
+          if [ -z "$VERSION" ]; then
+            VERSION="$(node -p 'require(process.argv[1]).version' "${ACTION_PATH}/../package.json" 2>/dev/null || true)"
+          fi
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "pr-this-ci: couldn't determine an exact pr-this-ci version to run (got '${VERSION}'). Set the action's 'version' input to one, such as 1.9.0." >&2
+            exit 2
+          fi
+          CLI=(npx --yes "pr-this-ci@${VERSION}")
         fi
 
         MODE="$INPUT_MODE"

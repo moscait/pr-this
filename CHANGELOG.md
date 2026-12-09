@@ -4,6 +4,21 @@ All notable changes to PR This are listed here. The format follows [Keep a Chang
 
 <!-- Add `## [Unreleased]` (and its compare link at the bottom) with the first change after a release; the release renames it, so no empty section ships in the extension's Changelog tab. -->
 
+## [Unreleased]
+
+### Changed
+
+- **Requires VS Code 1.101 or later** (was 1.90): VS Code 1.101 is the first release that runs extensions on Node 22. Node 20, which older versions use, reached end of life in April 2026. Editors based on an older VS Code, including some forks, keep the last version that supports them.
+- **`pr-this-ci` requires Node 22 or later** (was 18), the oldest Node release still supported. The Action and container image already use Node 24.
+
+### Security
+
+- **The PR This CI Action runs the `pr-this-ci` release that matches it**: `ci/action.yml` ran `npx pr-this-ci@1`, which fetched whatever 1.x was newest on npm at run time, even when a workflow pinned the action to a commit. It now runs the exact version released with the action, so pinning the action pins the CLI. The `version` input accepts only an exact version; a workflow that set it to a range such as `1` must set an exact version or remove the input.
+- **The floating `v1` tag moves only once `pr-this-ci` is on npm**: the release no longer moves it; the new **Promote Action tag** workflow does, after the staged npm release is approved, so `@v1` never points at a version npm doesn't have yet.
+- **Dependabot no longer auto-merges packages that ship to users**: updates to `react`, `react-dom`, `framer-motion`, `esbuild`, `vite` and `@vitejs/plugin-react`, whose code or output is bundled into the extension, now wait for a person's review, in their own Dependabot group.
+- **Dependabot auto-merges only npm updates**: GitHub Actions run in the release jobs, which can publish to the Marketplace, npm and GHCR, and the container's base image is published as `pr-this-ci`, so updates to either now wait for a person's review.
+- **The `pr-this-ci` container image is pinned and attested**: `ci/Dockerfile` pins `node:24-alpine` by digest, which Dependabot keeps current, and each release attaches signed SLSA build provenance to the GHCR image. Check it with `gh attestation verify oci://ghcr.io/moscait/pr-this-ci:<version> --owner moscait`.
+
 ## [1.9.0] - 2026-12-08
 
 ### Fixed
@@ -261,6 +276,7 @@ All notable changes to PR This are listed here. The format follows [Keep a Chang
 
 - First release: explain uncommitted changes, a commit, or a branch comparison at four zoom levels (intent, architecture, files, lines), with review Q&A and Markdown export, using Ollama, LM Studio, OpenAI-compatible servers, OpenAI, Anthropic, or Gemini.
 
+[Unreleased]: https://github.com/moscait/pr-this/compare/v1.9.0...HEAD
 [1.9.0]: https://github.com/moscait/pr-this/compare/v1.8.2...v1.9.0
 [1.8.2]: https://github.com/moscait/pr-this/compare/v1.8.1...v1.8.2
 [1.8.1]: https://github.com/moscait/pr-this/compare/v1.8.0...v1.8.1

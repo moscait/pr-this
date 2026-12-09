@@ -1,0 +1,54 @@
+name: Promote Action tag
+
+# Moves the floating major tag (e.g. v1) that `uses: moscait/pr-this/ci@v1` follows to a release, once that release's
+# pr-this-ci is live on npm. The action runs the pr-this-ci version released with it, so moving the tag before
+# `npm stage approve` would break every workflow on v1 until the approval. Run it by hand after approving. See RELEASING.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to promote, such as v1.10.0'
+        required: true
+
+# Nothing by default; the job asks for only what it needs.
+permissions: {}
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # move the floating tag
+    steps:
+      - name: Check the tag and that its pr-this-ci is on npm
+        id: check
+        env:
+          TAG: ${{ inputs.tag }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if ! [[ "$TAG" =~ ^v([0-9]+)\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::$TAG is not a stable release tag (vX.Y.Z); prereleases don't move the floating tag."
+            exit 1
+          fi
+          MAJOR="v${BASH_REMATCH[1]}"
+          VERSION="${TAG#v}"
+          # Peel an annotated tag to its commit.
+          SHA="$(gh api "repos/${GH_REPO}/commits/${TAG}" --jq .sha)"
+          if [ "$(npm view "pr-this-ci@${VERSION}" version 2>/dev/null)" != "$VERSION" ]; then
+            echo "::error::pr-this-ci ${VERSION} is not on npm yet. Approve the staged release (npm stage approve), then run this again."
+            exit 1
+          fi
+          echo "major=$MAJOR" >> "$GITHUB_OUTPUT"
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Move the floating tag
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          MAJOR: ${{ steps.check.outputs.major }}
+          SHA: ${{ steps.check.outputs.sha }}
+        run: |
+          gh api -X PATCH "repos/${GH_REPO}/git/refs/tags/${MAJOR}" -f sha="$SHA" -F force=true \
+            || gh api -X POST "repos/${GH_REPO}/git/refs" -f ref="refs/tags/${MAJOR}" -f sha="$SHA"
+          echo "Moved ${MAJOR} to ${SHA}."

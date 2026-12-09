@@ -2,7 +2,8 @@ name: Dependabot auto-merge
 
 # Turns on auto-merge for Dependabot's patch and minor updates. GitHub merges them only after the
 # required CI check (`build`) passes on main's branch protection. Major updates and prereleases
-# wait for a person.
+# wait for a person, and so do updates to GitHub Actions (they run in the jobs that publish releases), to the
+# container's base image (published as pr-this-ci), and to any package whose code ships to users (see SHIPPED).
 
 on: pull_request
 
@@ -21,9 +22,31 @@ jobs:
         uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Enable auto-merge
-        if: steps.meta.outputs.update-type == 'version-update:semver-patch' || steps.meta.outputs.update-type == 'version-update:semver-minor'
-        run: gh pr merge --auto --merge "$PR_URL"
+      - name: Leave GitHub Actions and base image updates for review
+        if: steps.meta.outputs.package-ecosystem != 'npm_and_yarn'
+        run: echo "::notice::${ECOSYSTEM} updates reach the release jobs or the published image, so this one waits for a person's review."
         env:
+          ECOSYSTEM: ${{ steps.meta.outputs.package-ecosystem }}
+      - name: Enable auto-merge
+        if: >-
+          steps.meta.outputs.package-ecosystem == 'npm_and_yarn' &&
+          (steps.meta.outputs.update-type == 'version-update:semver-patch' || steps.meta.outputs.update-type == 'version-update:semver-minor')
+        run: |
+          # Every dependency is a devDependency because everything is bundled, so "dev" doesn't mean "not shipped".
+          # These end up in the .vsix: the webview's runtime libraries, and the tools that write the bundles.
+          # Their updates are reviewed by a person. Keep in step with the `shipped` group in .github/dependabot.yml.
+          SHIPPED=(react react-dom framer-motion esbuild vite @vitejs/plugin-react)
+          IFS=', ' read -ra NAMES <<< "$DEPENDENCY_NAMES"
+          for name in "${NAMES[@]}"; do
+            for shipped in "${SHIPPED[@]}"; do
+              if [ "$name" = "$shipped" ]; then
+                echo "::notice::$name ships in the extension, so this update waits for a person's review."
+                exit 0
+              fi
+            done
+          done
+          gh pr merge --auto --merge "$PR_URL"
+        env:
+          DEPENDENCY_NAMES: ${{ steps.meta.outputs.dependency-names }}
           PR_URL: ${{ github.event.pull_request.html_url }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
