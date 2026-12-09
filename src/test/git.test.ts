@@ -4,7 +4,7 @@ import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { commitFilterArgs, commitSession, gitBuffer, hasCommitFilter, listCommits, MAX_UNTRACKED, MAX_UNTRACKED_BYTES, rangeSession, splitFilePatterns, workingSession, workingTreeMatchesRef } from '../core/git';
+import { commitFilterArgs, commitSession, gitBuffer, hasCommitFilter, isHashPart, listCommits, MAX_UNTRACKED, MAX_UNTRACKED_BYTES, rangeSession, splitFilePatterns, splitHashParts, workingSession, workingTreeMatchesRef } from '../core/git';
 import { fileTable, overviewMessages } from '../ai/prompts';
 import type { ChangeSession, DiffFile } from '../shared/types';
 
@@ -297,9 +297,49 @@ test('listCommits: filters by author, date range, and lines changed', async () =
   assert.deepEqual(await subjects({ author: 'example.com', excludeAuthor: 'alice' }), ['feb medium']);
   assert.deepEqual((await listCommits(dir, 50, undefined, { excludeAuthor: 'bob' }, 'oldest')).map((c) => c.subject), ['mar large', 'jan small']);
 
+  // Commit hash contains: full, a prefix (as on the Lens tab) or any part; case-insensitive; combined with the rest.
+  const sha = (subject: string) => git('log', '--format=%H', `--grep=^${subject}$`).trim();
+  const [jan, feb, mar] = [sha('jan small'), sha('feb medium'), sha('mar large')];
+  assert.deepEqual(await subjects({ hash: jan }), ['jan small']);
+  assert.deepEqual(await subjects({ hash: jan.slice(0, 7) }), ['jan small']);
+  assert.deepEqual(await subjects({ hash: feb.slice(15, 23) }), ['feb medium']);
+  assert.deepEqual(await subjects({ hash: mar.slice(0, 7).toUpperCase() }), ['mar large']);
+  assert.deepEqual(await subjects({ hash: `${jan.slice(0, 7)}, ${mar.slice(0, 7)}` }), ['mar large', 'jan small']);
+  assert.deepEqual(await subjects({ hash: `${feb.slice(0, 7)}`, author: 'alice' }), []);
+  assert.deepEqual(await subjects({ hash: `${jan.slice(0, 7)},${feb.slice(0, 7)}`, excludeAuthor: 'bob' }), ['jan small']);
+  assert.deepEqual(await subjects({ hash: `${jan.slice(0, 7)},${mar.slice(0, 7)}`, minLines: 5 }), ['mar large']);
+  assert.deepEqual(await subjects({ hash: `${jan.slice(0, 7)},${mar.slice(0, 7)}`, path: 'c.ts' }), ['mar large']);
+  assert.deepEqual(await subjects({ hash: '0000000' }), []);
+  // Too short or not hex: ignored, so no hash filter at all.
+  assert.deepEqual(await subjects({ hash: 'abc, xyz1234' }), ['mar large', 'feb medium', 'jan small']);
+  const both = { hash: `${jan.slice(0, 7)},${mar.slice(0, 7)}` };
+  assert.deepEqual((await listCommits(dir, 1, undefined, both)).map((c) => c.subject), ['mar large']);
+  assert.deepEqual((await listCommits(dir, 1, undefined, both, 'oldest')).map((c) => c.subject), ['jan small']);
+  assert.deepEqual((await listCommits(dir, 50, undefined, both, 'oldest')).map((c) => c.subject), ['mar large', 'jan small']);
+  assert.deepEqual((await listCommits(dir, 50, `${jan}..HEAD`, both)).map((c) => c.subject), ['mar large']);
+
   // Combined: author + date + lines.
   assert.deepEqual(await subjects({ author: 'alice', minLines: 5 }), ['mar large']);
   assert.deepEqual(await subjects({ author: 'alice', since: '2026-01-01', until: '2026-01-31' }), ['jan small']);
+});
+
+test('listCommits: a hash is found anywhere in the history, past the newest commits other filters scan', async () => {
+  const { dir, git } = repo('filter-hash-deep');
+  // 1,500 commits in one go (each continues the branch); the size and author filters read only the newest 1,000 for
+  // a 50-commit page.
+  const n = 1500;
+  let stream = '';
+  for (let i = 1; i <= n; i++) {
+    stream += `commit refs/heads/main\ncommitter Test <test@example.com> ${1_700_000_000 + i} +0000\ndata ${`c${i}`.length}\nc${i}\n`;
+    stream += `M 644 inline f.txt\ndata ${String(i).length}\n${i}\n\n`;
+  }
+  execFileSync('git', ['fast-import', '--quiet'], { cwd: dir, input: stream });
+  git('checkout', '-q', 'main');
+  const first = git('rev-list', '--max-parents=0', 'HEAD').trim();
+  const found = await listCommits(dir, 50, undefined, { hash: first.slice(0, 8) });
+  assert.deepEqual(found.map((c) => c.subject), ['c1']);
+  // Combined with a size filter, which on its own would stop at the newest 1,000.
+  assert.deepEqual((await listCommits(dir, 50, undefined, { hash: first.slice(0, 8), maxLines: 5 })).map((c) => c.subject), ['c1']);
 });
 
 test('commitFilterArgs: user text cannot become a git option', () => {
@@ -308,6 +348,13 @@ test('commitFilterArgs: user text cannot become a git option', () => {
   assert.equal(hasCommitFilter({ message: ' ', author: ' ', since: ' ', until: ' ', path: '/', excludePath: ' , ' }), false);
   assert.equal(hasCommitFilter({ author: 'alice' }), true);
   assert.equal(hasCommitFilter({ excludeAuthor: ' , ' }), false);
+  assert.equal(hasCommitFilter({ hash: '26f6cff' }), true);
+  assert.equal(hasCommitFilter({ hash: 'abc, not-hex' }), false);
+  assert.deepEqual(splitHashParts(' 26F6CFF , abc, 4e937fc, g123456 '), ['26f6cff', '4e937fc']);
+  assert.equal(isHashPart('abcd'), true);
+  assert.equal(isHashPart('a'.repeat(64)), true);
+  assert.equal(isHashPart('a'.repeat(65)), false);
+  assert.equal(isHashPart('--all'), false);
   assert.equal(hasCommitFilter({ excludeAuthor: 'bot' }), true);
   assert.equal(hasCommitFilter({ since: '2026-01-01' }), true);
   assert.equal(hasCommitFilter({ until: '2026-01-31' }), true);

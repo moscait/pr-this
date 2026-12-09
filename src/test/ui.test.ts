@@ -199,6 +199,24 @@ test('filter picker: Rule changed asks for a pattern', async () => {
   assert.match(input.prompt, /LogicDistillery reads the newest 50 matching commits locally/);
 });
 
+test('filter picker: Commit hash contains takes hash parts and rejects anything else', async () => {
+  const { applied } = await pick({ author: 'ann' }, [choose(/Commit hash contains/), () => '26f6cff, 4E937FC']);
+  assert.deepEqual(applied, [{ author: 'ann', hash: '26f6cff, 4E937FC' }]);
+  const input = ui.shown.find((s) => s.kind === 'inputBox')!.args[0] as {
+    title: string;
+    prompt: string;
+    validateInput: (v: string) => string | undefined;
+  };
+  assert.equal(input.title, 'Commit hash contains');
+  assert.match(input.prompt, /whole history/);
+  assert.equal(input.validateInput(''), undefined);
+  assert.equal(input.validateInput('26f6cff'), undefined);
+  assert.equal(input.validateInput('26f6cff, 4e937fc'), undefined);
+  assert.match(input.validateInput('26f')!, /Not a commit hash part: 26f/);
+  assert.match(input.validateInput('26f6cff, Lens')!, /Not a commit hash part: Lens/);
+  assert.equal(describeFilter({ hash: '26f6cff', author: 'ann' }), 'hash: "26f6cff" · author: "ann"');
+});
+
 test('filter picker: Author does NOT contain asks for authors to leave out', async () => {
   const { applied } = await pick({ author: 'ann' }, [choose(/Author does NOT contain/), () => 'dependabot, renovate']);
   assert.deepEqual(applied, [{ author: 'ann', excludeAuthor: 'dependabot, renovate' }]);

@@ -3,7 +3,7 @@
 
 import * as vscode from 'vscode';
 import { settings } from './ai/config';
-import type { CommitFilter } from './core/git';
+import { isHashPart, MIN_HASH_PART, type CommitFilter } from './core/git';
 import { RISK_LEVELS, type RiskLevel } from './risk/index';
 
 export interface FilterPickerDeps {
@@ -23,6 +23,7 @@ export async function editCommitFilter(deps: FilterPickerDeps): Promise<void> {
   const riskLabel = (min?: RiskLevel, max?: RiskLevel) =>
     min && max ? (min === max ? min : `${min}–${max}`) : min ? `≥ ${min}` : max ? `≤ ${max}` : '';
   const items: Item[] = [
+    { label: '$(git-commit) Commit hash contains…', description: current.hash ?? '', field: 'hash' },
     { label: '$(comment) Commit message contains…', description: current.message ?? '', field: 'message' },
     { label: '$(person) Author contains…', description: current.author ?? '', field: 'author' },
     { label: '$(person) Author does NOT contain…', description: current.excludeAuthor ?? '', field: 'excludeAuthor' },
@@ -116,7 +117,22 @@ export async function editCommitFilter(deps: FilterPickerDeps): Promise<void> {
     await deps.apply({ ...current, [field]: trimmed ? Number(trimmed) : undefined });
     return;
   }
-  const prompts: Record<'message' | 'author' | 'excludeAuthor' | 'since' | 'until' | 'path' | 'excludePath' | 'rule', { title: string; prompt: string; placeHolder: string }> = {
+  const prompts: Record<
+    'hash' | 'message' | 'author' | 'excludeAuthor' | 'since' | 'until' | 'path' | 'excludePath' | 'rule',
+    { title: string; prompt: string; placeHolder: string; validateInput?: (v: string) => string | undefined }
+  > = {
+    hash: {
+      title: 'Commit hash contains',
+      prompt: `A full or partial commit hash (at least ${MIN_HASH_PART} characters), or several separated by commas. The whole history is searched. Leave empty to stop filtering by hash.`,
+      placeHolder: 'e.g. 26f6cff, 4e937fc',
+      validateInput: (v) => {
+        const bad = v
+          .split(',')
+          .map((s) => s.trim())
+          .filter((s) => s && !isHashPart(s));
+        return bad.length ? `Not a commit hash part: ${bad.join(', ')}. Use ${MIN_HASH_PART} to 64 hex digits (0-9, a-f).` : undefined;
+      },
+    },
     rule: {
       title: 'Rule changed',
       prompt:
