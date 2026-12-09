@@ -25,6 +25,7 @@ export async function editCommitFilter(deps: FilterPickerDeps): Promise<void> {
   const items: Item[] = [
     { label: '$(comment) Commit message contains…', description: current.message ?? '', field: 'message' },
     { label: '$(person) Author contains…', description: current.author ?? '', field: 'author' },
+    { label: '$(person) Author does NOT contain…', description: current.excludeAuthor ?? '', field: 'excludeAuthor' },
     { label: '$(calendar) Since date…', description: current.since ?? '', field: 'since' },
     { label: '$(calendar) Until date…', description: current.until ?? '', field: 'until' },
     { label: '$(file) Include file patterns…', description: current.path ?? '', field: 'path' },
@@ -115,7 +116,7 @@ export async function editCommitFilter(deps: FilterPickerDeps): Promise<void> {
     await deps.apply({ ...current, [field]: trimmed ? Number(trimmed) : undefined });
     return;
   }
-  const prompts: Record<'message' | 'author' | 'since' | 'until' | 'path' | 'excludePath' | 'rule', { title: string; prompt: string; placeHolder: string }> = {
+  const prompts: Record<'message' | 'author' | 'excludeAuthor' | 'since' | 'until' | 'path' | 'excludePath' | 'rule', { title: string; prompt: string; placeHolder: string }> = {
     rule: {
       title: 'Rule changed',
       prompt:
@@ -131,6 +132,11 @@ export async function editCommitFilter(deps: FilterPickerDeps): Promise<void> {
       title: 'Author contains',
       prompt: 'Case-insensitive substring of author name or email. Leave empty to stop filtering by author.',
       placeHolder: 'e.g. Jane, jane@example.com',
+    },
+    excludeAuthor: {
+      title: 'Author does NOT contain',
+      prompt: 'Comma-separated, case-insensitive substrings of author name or email; commits by any of them are left out. Leave empty to stop excluding authors.',
+      placeHolder: 'e.g. dependabot, renovate[bot], jane@example.com',
     },
     since: {
       title: 'Commits on or after date',

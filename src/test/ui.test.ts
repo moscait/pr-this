@@ -199,6 +199,15 @@ test('filter picker: Rule changed asks for a pattern', async () => {
   assert.match(input.prompt, /LogicDistillery reads the newest 50 matching commits locally/);
 });
 
+test('filter picker: Author does NOT contain asks for authors to leave out', async () => {
+  const { applied } = await pick({ author: 'ann' }, [choose(/Author does NOT contain/), () => 'dependabot, renovate']);
+  assert.deepEqual(applied, [{ author: 'ann', excludeAuthor: 'dependabot, renovate' }]);
+  const input = ui.shown.find((s) => s.kind === 'inputBox')!.args[0] as { title: string; prompt: string };
+  assert.equal(input.title, 'Author does NOT contain');
+  assert.match(input.prompt, /Comma-separated/);
+  assert.equal(describeFilter({ author: 'ann', excludeAuthor: 'dependabot, renovate' }), 'author: "ann" · not author: "dependabot, renovate"');
+});
+
 test('filter picker: a logic filter needs a language turned on', async () => {
   const rule = await pick({}, [choose(/Rule changed/)], false);
   assert.deepEqual(rule.applied, []);
