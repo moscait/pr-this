@@ -1,0 +1,48 @@
+name: Security scan
+
+# Checks the locked dependencies every week, even when nothing is pushed, so a vulnerability or malware report published
+# after the lockfile last changed still fails a run (GitHub emails the maintainers). Code scanning is separate: CodeQL
+# default setup (repository settings → Code security) analyses JavaScript/TypeScript and these workflows weekly.
+
+on:
+  schedule:
+    - cron: '17 6 * * 1' # Mondays, 06:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dependencies:
+    name: Dependency scan
+    runs-on: ubuntu-latest
+    steps:
+      # Actions are pinned to commit SHAs (tag in the comment); Dependabot keeps them current.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # No npm cache: a cached tarball is installed without a download, so Socket Firewall would never see it.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      # Socket Firewall Free (no account or key): blocks packages Socket has flagged as malware while they download.
+      # The action checks the sfw binary against a pinned checksum.
+      - uses: SocketDev/action@9ba0dc64cc8718a5e775c1cbcad779f4788bf6a6 # v1.4.0
+        with:
+          mode: firewall-free
+          shims: false
+
+      # Scripts off: this job only checks the packages, so none of their code runs.
+      - name: Install every locked package through Socket Firewall
+        run: sfw npm ci --ignore-scripts
+
+      - name: Check for known vulnerabilities
+        run: npm audit --audit-level=moderate
+
+      # Registry signatures and provenance attestations of what was installed, so a package that didn't come from
+      # the npm registry as published fails.
+      - name: Verify package signatures
+        run: npm audit signatures

@@ -24,7 +24,14 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      # Socket Firewall Free blocks packages flagged as malware while npm downloads them, before their install scripts
+      # run. That matters most for Dependabot's auto-merged updates. Packages restored from the npm cache aren't
+      # downloaded, so it sees only new or changed ones; security.yml checks every package weekly without the cache.
+      - uses: SocketDev/action@9ba0dc64cc8718a5e775c1cbcad779f4788bf6a6 # v1.4.0
+        with:
+          mode: firewall-free
+          shims: false
+      - run: sfw npm ci
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test
