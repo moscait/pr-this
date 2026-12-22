@@ -148,7 +148,8 @@ jobs:
       - name: Stage pr-this-ci tarball
         run: npm stage publish ./release-ci/pr-this-ci-*.tgz --provenance --access public
 
-  # Builds and pushes the small pr-this-ci container image to GHCR from the prebuilt dist-ci artifact (no project code run).
+  # Builds the small pr-this-ci container image from the prebuilt dist-ci artifact, scans it for CVEs, and
+  # pushes it to GHCR. It runs no project code or dependency installs: only ci/Dockerfile and scripts/install-grype.sh.
   publish-container:
     name: Publish pr-this-ci Container Image
     needs: build
@@ -167,26 +168,42 @@ jobs:
           name: pr-this-ci
           path: .
 
-      - name: Build and push GHCR image
-        id: push
+      - name: Build the image
         env:
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GHCR_USER: ${{ github.actor }}
           OWNER: ${{ github.repository_owner }}
           TAG: ${{ github.ref_name }}
         run: |
           IMAGE="ghcr.io/$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')/pr-this-ci"
           VERSION="${TAG#v}"
-          TAGS=(-t "${IMAGE}:${VERSION}" -t "${IMAGE}:${TAG}")
+          docker build -f ci/Dockerfile -t "${IMAGE}:${VERSION}" .
+          echo "IMAGE=${IMAGE}" >> "$GITHUB_ENV"
+          echo "VERSION=${VERSION}" >> "$GITHUB_ENV"
+
+      # Before anything is pushed: a known high or critical CVE that already has a fix (in the base image, Alpine's
+      # packages or git) stops the release here. Update the base image digest in ci/Dockerfile and tag again.
+      - name: Install Grype
+        run: scripts/install-grype.sh "$RUNNER_TEMP/grype"
+
+      - name: Scan the image
+        run: |
+          "$RUNNER_TEMP/grype/grype" "docker:${IMAGE}:${VERSION}" --only-fixed --fail-on high
+
+      - name: Push to GHCR
+        id: push
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_USER: ${{ github.actor }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          TAGS=("${IMAGE}:${TAG}")
           if [[ "$VERSION" =~ ^([0-9]+)\.([0-9]+)\.[0-9]+$ ]]; then
-            TAGS+=(-t "${IMAGE}:v${BASH_REMATCH[1]}.${BASH_REMATCH[2]}" -t "${IMAGE}:v${BASH_REMATCH[1]}" -t "${IMAGE}:latest")
+            TAGS+=("${IMAGE}:v${BASH_REMATCH[1]}.${BASH_REMATCH[2]}" "${IMAGE}:v${BASH_REMATCH[1]}" "${IMAGE}:latest")
           fi
           echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
-          docker build -f ci/Dockerfile "${TAGS[@]}" .
-          for arg in "${TAGS[@]}"; do
-            if [ "$arg" != "-t" ]; then
-              docker push "$arg"
-            fi
+          docker push "${IMAGE}:${VERSION}"
+          for t in "${TAGS[@]}"; do
+            docker tag "${IMAGE}:${VERSION}" "$t"
+            docker push "$t"
           done
           # Every tag points at the same image; its registry digest is what the attestation is about.
           DIGEST="$(docker inspect --format '{{index .RepoDigests 0}}' "${IMAGE}:${VERSION}")"
