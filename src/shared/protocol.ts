@@ -5,6 +5,8 @@ import { VULN_ID } from './deps';
 const MAX_ASK_TURNS = 20;
 const MAX_ASK_CHARS = 20000;
 const MAX_PATH_CHARS = 4096;
+const MAX_RULE_KEY_CHARS = 1024;
+const MAX_RULE_NAME_CHARS = 512;
 
 /** Runtime boundary guard for messages posted from the webview; returns `undefined` if malformed. */
 export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
@@ -71,6 +73,11 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
       if (!m.languages.every(isLogicLanguage)) return undefined;
       return { type: m.type, languages: [...new Set(m.languages)] };
     }
+    case 'logic:history':
+      if (typeof m.path !== 'string' || !m.path || m.path.length > MAX_PATH_CHARS) return undefined;
+      if (typeof m.key !== 'string' || !m.key || m.key.length > MAX_RULE_KEY_CHARS) return undefined;
+      if (typeof m.name !== 'string') return undefined;
+      return { type: 'logic:history', path: m.path, key: m.key, name: m.name.slice(0, MAX_RULE_NAME_CHARS) };
     default:
       return undefined;
   }
