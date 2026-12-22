@@ -29,17 +29,34 @@ export function modelSignature(cfg: { id: string; baseUrl?: string; model?: stri
  */
 export const LOGIC_SIGNATURE = JSON.stringify(['logicdistillery', '', '']);
 
+/**
+ * A minimum from known vulnerabilities in the package versions a commit brings in (OSV.dev, only with the user's
+ * consent). Never stale, like LogicDistillery's: it doesn't come from the AI model.
+ */
+export const DEPS_SIGNATURE = JSON.stringify(['osv', '', '']);
+
+/**
+ * A rating raised to the minimum that known vulnerabilities set, with their reasons first. Applied when ratings are
+ * shown or filtered, never stored, so it follows new advisories and the check being turned off.
+ */
+export function withRiskFloor(r: RiskRecord | undefined, floor?: { level?: 'medium' | 'high'; reasons: string[] }): RiskRecord | undefined {
+  if (!floor?.level) return r;
+  if (!r) return { level: floor.level, reasons: floor.reasons, model: DEPS_SIGNATURE, at: 0 };
+  return { ...r, level: RANK[r.level] >= RANK[floor.level] ? r.level : floor.level, reasons: [...floor.reasons, ...r.reasons] };
+}
+
 /** Why a cosmetic-only commit is rated low. */
 export const COSMETIC_REASON = "Cosmetic only: every change is to layout or comments, or to a workbook's data or formatting (found by LogicDistillery, without an AI model).";
 
 /** Whether a rating came from a model other than `current` (and so may differ from what it would say now). */
 export function isStaleRating(r: Pick<RiskRecord, 'model'>, current: string | undefined): boolean {
-  return !!current && r.model !== current && r.model !== LOGIC_SIGNATURE;
+  return !!current && r.model !== current && r.model !== LOGIC_SIGNATURE && r.model !== DEPS_SIGNATURE;
 }
 
 /** A readable name for a signature, e.g. `ollama · qwen2.5-coder`. */
 export function modelLabel(signature: string): string {
   if (signature === LOGIC_SIGNATURE) return 'LogicDistillery';
+  if (signature === DEPS_SIGNATURE) return 'known vulnerabilities (OSV.dev)';
   try {
     const [id, , model] = JSON.parse(signature) as string[];
     return model ? `${id} · ${model}` : id;

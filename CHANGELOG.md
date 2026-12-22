@@ -4,6 +4,14 @@ All notable changes to PR This are listed here. The format follows [Keep a Chang
 
 <!-- Add `## [Unreleased]` (and its compare link at the bottom) with the first change after a release; the release renames it, so no empty section ships in the extension's Changelog tab. -->
 
+## [Unreleased]
+
+### Added
+
+- **Dependencies card**: the Change Lens lists the packages a change adds, updates or removes, read on this computer from npm, PyPI (requirements files, Poetry, uv), Go, Cargo and NuGet lock files and manifests. It marks direct dependencies and major updates, flags version ranges that aren't pinned, and, for an older commit, says whether HEAD still has that version. Nothing leaves the computer.
+- **Vulnerability check** (off until you turn it on): checks the package versions a change brings in against OSV.dev. Before it is on, **Show what would be sent** lists exactly which names and versions would go and which would stay. Only public packages are sent by default; packages from other registries, git or local paths stay on the computer unless you set `prThis.vulnerabilityCheck.privatePackages` to `send` and confirm it, and names matching `prThis.vulnerabilityCheck.privatePatterns` are never sent. Every setting is read from user settings only, so a workspace can't turn the check on or widen it. Turn it off from the card, for one repository, or with **PR This: Manage Vulnerability Check…**; turning it off also forgets earlier results.
+- **Risk from known vulnerabilities**: with the check on, a version with a known critical or high advisory makes the commit's risk at least high (medium: at least medium), in the Change Lens and the risk filter, without an AI request.
+
 ## [1.10.1] - 2026-12-22
 
 ### Security
@@ -288,6 +296,7 @@ All notable changes to PR This are listed here. The format follows [Keep a Chang
 
 - First release: explain uncommitted changes, a commit, or a branch comparison at four zoom levels (intent, architecture, files, lines), with review Q&A and Markdown export, using Ollama, LM Studio, OpenAI-compatible servers, OpenAI, Anthropic, or Gemini.
 
+[Unreleased]: https://github.com/moscait/pr-this/compare/v1.10.1...HEAD
 [1.10.1]: https://github.com/moscait/pr-this/compare/v1.10.0...v1.10.1
 [1.10.0]: https://github.com/moscait/pr-this/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/moscait/pr-this/compare/v1.8.2...v1.9.0

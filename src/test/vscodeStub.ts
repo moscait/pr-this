@@ -80,7 +80,20 @@ export const config = {
 
 const scopeOf = (target: number) => (target === ConfigurationTarget.Global ? config.global : config.workspace);
 
+type ConfigListener = (e: { affectsConfiguration: (section: string) => boolean }) => unknown;
+const configListeners = new Set<ConfigListener>();
+
+/** Tells every `onDidChangeConfiguration` listener that `changed` (full keys, e.g. `prThis.scan.count`) changed. */
+export async function fireConfigChange(...changed: string[]): Promise<void> {
+  const e = { affectsConfiguration: (section: string) => changed.some((k) => k === section || k.startsWith(`${section}.`)) };
+  for (const l of [...configListeners]) await l(e);
+}
+
 export const workspace = {
+  onDidChangeConfiguration(listener: ConfigListener) {
+    configListeners.add(listener);
+    return { dispose: () => configListeners.delete(listener) };
+  },
   getConfiguration(_section?: string) {
     return {
       get<T>(key: string, fallback?: T): T {

@@ -20,6 +20,9 @@ import { SETTLE_TIMEOUT_MS } from './logic/session';
 import { clearCiResults } from './ci/load';
 import { ciBundles, ciReaderConfig } from './ciConfig';
 import { dismissSuggestions, enableLanguages, enabledLanguages, LANGUAGES_SETTING, logicSuggest } from './codeLogic';
+import type { DependencyCheck } from './deps/service';
+import { dependencyReport } from './deps/session';
+import { VULN_ID, type DependencyReport } from './shared/deps';
 
 /** A webview panel showing one change session at all zoom levels. */
 export class LensPanel {
@@ -38,6 +41,19 @@ export class LensPanel {
   private ciCtl?: AbortController;
   private ciAi?: CiAiBundle;
   private ciReady: Promise<void> = Promise.resolve();
+  private depsCtl?: AbortController;
+  /** The open change's dependency changes, before any vulnerability check. */
+  private depsReport?: { session: ChangeSession; report: DependencyReport };
+  private lastDeps?: HostMessage;
+  /** The vulnerability check, shared by every panel; set once at activation. */
+  private static deps?: DependencyCheck;
+
+  static useDependencyCheck(deps: DependencyCheck): vscode.Disposable {
+    LensPanel.deps = deps;
+    return deps.onDidChange(() => {
+      for (const p of LensPanel.panels.values()) void p.prepareDeps(true);
+    });
+  }
 
   static show(
     ctx: vscode.ExtensionContext,
@@ -110,6 +126,7 @@ export class LensPanel {
     panel.webview.onDidReceiveMessage((raw: unknown) => this.onMessage(raw), null, this.disposables);
     void this.prepareDiagnostics();
     void this.prepareExact(false);
+    void this.prepareDeps(false);
     vscode.languages.onDidChangeDiagnostics(
       (e) => {
         if (this.disposed) return;
@@ -264,6 +281,48 @@ export class LensPanel {
     }
   }
 
+  /**
+   * The change's dependency changes (read locally), then, only when the vulnerability check is on for this
+   * repository, their known vulnerabilities. `again` reuses the dependency changes and only checks again.
+   */
+  private async prepareDeps(again: boolean): Promise<void> {
+    const deps = LensPanel.deps;
+    if (!deps) return;
+    this.depsCtl?.abort();
+    const ctl = (this.depsCtl = new AbortController());
+    const session = this.session;
+    const root = session.repoRoot;
+    let report: DependencyReport;
+    try {
+      report = again && this.depsReport?.session === session ? this.depsReport.report : await dependencyReport(session);
+    } catch {
+      report = { files: [], changes: [], unpinned: [] };
+    }
+    if (ctl.signal.aborted || this.session !== session) return;
+    this.depsReport = { session, report };
+    const privateSent = deps.settings().privatePackages === 'send';
+    if (!report.files.length) {
+      this.postDeps({ type: 'deps', report, check: { status: 'off', reason: 'setting', offer: false }, preview: { send: [], keep: [] }, privateSent });
+      return;
+    }
+    if (deps.enabled && !deps.isRepoOff(root) && report.changes.some((c) => c.to)) {
+      this.postDeps({ type: 'deps', report, check: { status: 'pending' }, preview: deps.preview(report), privateSent });
+    }
+    try {
+      const sha = session.scope.kind === 'commit' ? session.scope.sha : undefined;
+      const r = await deps.check(root, report, ctl.signal, sha);
+      if (ctl.signal.aborted || this.session !== session) return;
+      this.postDeps({ type: 'deps', report: { ...report, changes: r.changes }, check: r.check, preview: r.preview, privateSent });
+    } catch {
+      /* aborted: a newer check is on its way */
+    }
+  }
+
+  private postDeps(m: HostMessage): void {
+    this.lastDeps = m;
+    this.post(m);
+  }
+
   /** The languages turned on, and what the suggestion banner may offer. */
   private async sendLogicConfig(): Promise<void> {
     const languages = [...enabledLanguages()];
@@ -291,6 +350,8 @@ export class LensPanel {
     this.overviewCiAi = undefined;
     void this.prepareDiagnostics();
     void this.prepareExact(false);
+    this.lastDeps = undefined;
+    void this.prepareDeps(false);
     this.overview = undefined;
     this.post({ type: 'session', session: s });
     void this.runOverview(false);
@@ -308,6 +369,7 @@ export class LensPanel {
         this.post({ type: 'session', session: this.session });
         void this.sendLogicConfig();
         void this.sendProvider(this.ctx.secrets);
+        if (this.lastDeps) this.post(this.lastDeps);
         // 'ready' can arrive more than once (handshake retry, webview reload). Never abort an
         // in-flight run for it: local models can spend minutes on prompt processing.
         if (this.overview) this.post({ type: 'overview', overview: this.overview, cached: true, ...(this.overviewCiAi ? { ciAi: this.overviewCiAi } : {}) });
@@ -358,6 +420,29 @@ export class LensPanel {
       case 'logic:dismiss':
         await dismissSuggestions(this.ctx, m.languages);
         LensPanel.sendLogicConfigAll();
+        break;
+      case 'deps:enable':
+        // Changing the setting checks every open change again (DependencyCheck.onDidChange).
+        await LensPanel.deps?.enable(this.session.repoRoot);
+        break;
+      case 'deps:dismiss':
+        await LensPanel.deps?.dismiss();
+        break;
+      case 'deps:turnOff':
+        await LensPanel.deps?.turnOff();
+        break;
+      case 'deps:repoOff':
+        await LensPanel.deps?.setRepoOff(this.session.repoRoot, true);
+        break;
+      case 'deps:retry':
+        void this.prepareDeps(true);
+        break;
+      case 'deps:manage':
+        await LensPanel.deps?.manage(this.session.repoRoot);
+        break;
+      case 'deps:advisory':
+        // Built from the id, never from a link in OSV's answer.
+        if (VULN_ID.test(m.id)) await vscode.env.openExternal(vscode.Uri.parse(`https://osv.dev/vulnerability/${encodeURIComponent(m.id)}`));
         break;
       case 'copyMarkdown':
         if (this.overview) {
@@ -664,6 +749,7 @@ export class LensPanel {
     this.ciCtl?.abort();
     this.metricsCtl?.abort();
     this.logicCtl?.abort();
+    this.depsCtl?.abort();
     for (const c of this.fileCtl.values()) c.abort();
     for (const c of this.askCtl.values()) c.abort();
     this.disposables.forEach((d) => d.dispose());

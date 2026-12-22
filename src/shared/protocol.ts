@@ -1,5 +1,6 @@
 import type { ChatTurn, WebviewMessage } from './types';
 import { isLogicLanguage } from './logic';
+import { VULN_ID } from './deps';
 
 const MAX_ASK_TURNS = 20;
 const MAX_ASK_CHARS = 20000;
@@ -15,7 +16,16 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
     case 'configureProvider':
     case 'copyMarkdown':
     case 'openLogicSettings':
+    case 'deps:enable':
+    case 'deps:dismiss':
+    case 'deps:turnOff':
+    case 'deps:repoOff':
+    case 'deps:retry':
+    case 'deps:manage':
       return { type: m.type };
+    case 'deps:advisory':
+      if (typeof m.id !== 'string' || !VULN_ID.test(m.id)) return undefined;
+      return { type: 'deps:advisory', id: m.id };
     case 'explainFile':
       if (typeof m.path !== 'string' || !m.path || m.path.length > MAX_PATH_CHARS) return undefined;
       if (m.force !== undefined && typeof m.force !== 'boolean') return undefined;

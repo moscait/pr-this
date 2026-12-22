@@ -1,4 +1,5 @@
 // Types shared between the extension host and the webview UI.
+import type { DependencyReport, VulnCheck, VulnPreview } from './deps';
 
 export type FileStatus = 'added' | 'modified' | 'deleted' | 'renamed' | 'copied';
 
@@ -404,6 +405,8 @@ export type HostMessage =
   | { type: 'session:ci'; ci?: CiOrigin }
   /** Languages the user turned LogicDistillery on for (`prThis.logicDistillery.languages`), and what to suggest. */
   | { type: 'logic:config'; languages: LogicLanguage[]; suggest: LogicSuggest }
+  /** The change's dependency changes and the state of the vulnerability check (docs/design/dependency-vulnerabilities.md). */
+  | { type: 'deps'; report: DependencyReport; check: VulnCheck; preview: VulnPreview; privateSent: boolean }
   | { type: 'ask:chunk'; id: string; text: string }
   | { type: 'ask:done'; id: string }
   | { type: 'ask:error'; id: string; message: string };
@@ -426,7 +429,19 @@ export type WebviewMessage =
   /** Stop suggesting these languages on this computer. */
   | { type: 'logic:dismiss'; languages: LogicLanguage[] }
   /** Show the commits that changed a rule's logic, from a rule card. */
-  | { type: 'logic:history'; path: string; key: string; name: string };
+  | { type: 'logic:history'; path: string; key: string; name: string }
+  /** Vulnerability check: turn it on (public packages only by default), from the Dependencies card. */
+  | { type: 'deps:enable' }
+  /** Don't offer the check again on this computer. */
+  | { type: 'deps:dismiss' }
+  /** Turn the check off everywhere and forget earlier results. */
+  | { type: 'deps:turnOff' }
+  /** Turn the check off for this change's repository. */
+  | { type: 'deps:repoOff' }
+  | { type: 'deps:retry' }
+  | { type: 'deps:manage' }
+  /** Open an advisory on osv.dev; `id` is checked against VULN_ID. */
+  | { type: 'deps:advisory'; id: string };
 
 /** What the Change Lens needs to suggest turning LogicDistillery on for the languages in a change. */
 export interface LogicSuggest {

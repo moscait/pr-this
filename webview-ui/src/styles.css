@@ -666,3 +666,34 @@ body.vscode-dark .ld-mark, body.vscode-high-contrast:not(.vscode-high-contrast-l
 .ci-ai-chip { gap: 6px; }
 .ci-ai-rerun { font-size: inherit; }
 .ci-ai-note { margin-bottom: 6px; padding-right: 28px; }
+
+/* Dependencies card (docs/design/dependency-vulnerabilities.md) */
+.deps .card-title { display: flex; align-items: center; gap: 8px; }
+.deps-vuln-count { display: inline-flex; align-items: center; gap: 3px; text-transform: none; letter-spacing: 0; font-weight: 600; }
+.deps-summary { margin: 0 0 8px; font-size: 12px; }
+.deps .link { background: none; border: 0; padding: 0; color: var(--link); cursor: pointer; font: inherit; }
+.deps .link:hover { text-decoration: underline; }
+.deps-offer { margin: 0 0 10px; padding: 10px 12px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--link) 35%, transparent); background: color-mix(in srgb, var(--link) 7%, transparent); font-size: 12.5px; line-height: 1.5; }
+.deps-offer p { margin: 0 0 8px; }
+.deps-offer-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.deps-preview { display: grid; gap: 8px; margin: 0 0 10px; max-height: 220px; overflow: auto; font-size: 12px; }
+.deps-preview ul { margin: 4px 0 0; padding-left: 16px; }
+.deps-status { margin: 0 0 8px; font-size: 12px; }
+.deps-list { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 4px; }
+.deps-row { padding: 4px 8px; border-left: 2px solid transparent; border-radius: var(--radius-sm); background: var(--card); }
+.deps-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; font-size: 12px; }
+.deps-kind { font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; min-width: 52px; }
+.deps-kind.kind-added { color: var(--c-add); }
+.deps-kind.kind-updated { color: var(--c-mod); }
+.deps-kind.kind-removed { color: var(--c-del); }
+.deps-name { font-family: var(--mono); font-size: var(--mono-size); overflow-wrap: anywhere; }
+.deps-version { color: var(--muted); font-family: var(--mono); font-size: var(--mono-size); }
+.deps-tag { font-size: 10.5px; padding: 0 6px; border-radius: 999px; background: color-mix(in srgb, var(--c-warn) 16%, transparent); color: var(--c-warn); }
+.deps-tag.subtle { background: var(--card-hover); color: var(--muted); }
+.deps-tag.ok { background: color-mix(in srgb, var(--c-add) 14%, transparent); color: var(--c-add); }
+.deps-why { font-size: 11.5px; margin-top: 2px; }
+.deps-advisory { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; margin-top: 3px; font-size: 12px; line-height: 1.45; }
+.deps-sev { font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 700; }
+.deps-id { font-family: var(--mono); font-size: var(--mono-size); }
+.deps-summary-text { overflow-wrap: anywhere; }
+.deps-note, .deps-footer { margin: 6px 0 0; font-size: 11.5px; }

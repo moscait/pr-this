@@ -37,6 +37,10 @@ export interface State {
   logicSuggest?: LogicSuggest;
   /** The session whose suggestion banner the user closed with "Not now". */
   logicSuggestHiddenFor?: string;
+  /** Dependency changes and the vulnerability check, for the open session; undefined until the host says. */
+  deps?: Extract<HostMessage, { type: 'deps' }>;
+  /** The session whose vulnerability check offer the user closed with "Not now". */
+  depsOfferHiddenFor?: string;
 }
 
 export const initialState: State = {
@@ -56,7 +60,8 @@ export type Action =
   | { type: 'askOpen'; open: boolean }
   | { type: 'askStart'; id: string; question: string }
   | { type: 'askClear' }
-  | { type: 'hideLogicSuggest' };
+  | { type: 'hideLogicSuggest' }
+  | { type: 'hideDepsOffer' };
 
 export function reducer(s: State, a: Action): State {
   switch (a.type) {
@@ -67,6 +72,7 @@ export function reducer(s: State, a: Action): State {
         session: a.session,
         files: keep ? s.files : {},
         images: keep ? s.images : {},
+        deps: keep ? s.deps : undefined,
         selectedFile: keep && s.selectedFile && a.session.files.some((f) => f.path === s.selectedFile) ? s.selectedFile : a.session.files[0]?.path,
       };
     }
@@ -128,6 +134,10 @@ export function reducer(s: State, a: Action): State {
       return { ...s, logicLanguages: a.languages, logicSuggest: a.suggest };
     case 'hideLogicSuggest':
       return { ...s, logicSuggestHiddenFor: s.session?.id };
+    case 'deps':
+      return { ...s, deps: a };
+    case 'hideDepsOffer':
+      return { ...s, depsOfferHiddenFor: s.session?.id };
     case 'selectFile':
       return { ...s, selectedFile: a.path };
     case 'setComponentFilter':
