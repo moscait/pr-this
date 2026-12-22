@@ -6,7 +6,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { commitSession, workingSession } from '../core/git';
 import { dependencyReport } from '../deps/session';
-import { goPrivatePatterns, nugetOtherSource, pipOtherIndex, type ContextEnv } from '../deps/context';
+import { goPrivatePatterns, nugetOtherSource, nugetSourceValues, pipOtherIndex, type ContextEnv } from '../deps/context';
 import type { SourceContext } from '../deps/parse';
 
 const CTX: SourceContext = { pipOtherIndex: false, goPrivate: [], nugetOtherSource: false };
@@ -142,4 +142,19 @@ test('nugetOtherSource: nuget.org alone is public; another source in any NuGet.C
     false,
     'a commented-out source does not count',
   );
+});
+
+test('nugetSourceValues reads comments as XML does, and an unclosed comment counts as another source', async () => {
+  const wrap = (inner: string) => `<configuration>${inner}</configuration>`;
+  assert.deepEqual(nugetSourceValues(wrap(`<packageSources><add key="a" value='https://a.dev/' /><add key="b" value="https://b.dev/" /></packageSources>`)), ['https://a.dev/', 'https://b.dev/']);
+  // After a comment, what is left is read as XML reads it: the stray "--" and "-->" are text, the source is real.
+  assert.deepEqual(nugetSourceValues(wrap(`<packageSources><!<!-- x -->-- <add key="p" value="https://private.acme.dev/" /> --></packageSources>`)), ['https://private.acme.dev/']);
+  // Everything up to the first --> is one comment, as in XML.
+  assert.deepEqual(nugetSourceValues(wrap(`<packageSources><!-- <!-- --> <add key="p" value="https://private.acme.dev/" /> --></packageSources>`)), ['https://private.acme.dev/']);
+  assert.deepEqual(nugetSourceValues(wrap(`<!-- <packageSources> --><add key="x" value="https://not-a-source.dev/" />`)), []);
+  assert.deepEqual(nugetSourceValues(wrap(`<packageSources /><add key="x" value="https://elsewhere.dev/" />`)), []);
+  assert.equal(nugetSourceValues(wrap(`<packageSources><!-- <add key="p" value="https://private.acme.dev/" /></packageSources>`)), undefined);
+  assert.equal(await nugetOtherSource(fakeEnv({ '/r/NuGet.Config': wrap('<packageSources><!-- never closed') }), '/r', []), true);
+  const many = wrap(`<packageSources>${'<!-- c -->'.repeat(100_000)}<add key="a" value="https://api.nuget.org/v3/index.json" /></packageSources>`);
+  assert.deepEqual(nugetSourceValues(many), ['https://api.nuget.org/v3/index.json']);
 });
