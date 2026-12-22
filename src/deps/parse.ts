@@ -428,6 +428,23 @@ function nugetExact(spec: string): string | undefined {
   return m[1];
 }
 
+/**
+ * XML text with its comments taken out, scanned once from left to right as an XML parser would: each comment ends at
+ * its first `-->`, and nothing outside one is removed (a regex replace can join leftovers into new comments or tags).
+ * `unclosed` when a comment never ends; the rest of the text is then dropped.
+ */
+export function withoutXmlComments(text: string): { text: string; unclosed: boolean } {
+  let out = '';
+  let at = 0;
+  for (let start = text.indexOf('<!--'); start >= 0; start = text.indexOf('<!--', at)) {
+    out += text.slice(at, start);
+    const end = text.indexOf('-->', start + 4);
+    if (end < 0) return { text: out, unclosed: true };
+    at = end + 3;
+  }
+  return { text: out + text.slice(at), unclosed: false };
+}
+
 export function parseNugetProject(text: string, ctx: SourceContext): ParsedDeps {
   const packages: LockedPackage[] = [];
   const unpinned: ParsedDeps['unpinned'] = [];
@@ -438,7 +455,7 @@ export function parseNugetProject(text: string, ctx: SourceContext): ParsedDeps 
     if (version) packages.push({ name, version, direct, source });
     else unpinned.push({ name, spec });
   };
-  const body = text.replace(/<!--[\s\S]*?-->/g, '');
+  const body = withoutXmlComments(text).text; // an unclosed comment hides the rest, as XML would
   for (const m of body.matchAll(/<(PackageReference|PackageVersion)\b([^>]*?)(\/>|>([\s\S]*?)<\/\1\s*>)/g)) {
     const attrs = m[2];
     const name = xmlAttr(attrs, 'Include');
