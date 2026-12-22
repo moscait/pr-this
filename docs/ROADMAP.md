@@ -3,7 +3,7 @@
 What's done and what's left, at a glance. Each item links to the design doc that has the details and is the record;
 this page only collects their status. Update it in the same PR as the design doc.
 
-Last updated: 2026-12-08, adding local AI setup.
+Last updated: 2026-12-22, adding dependency changes and known vulnerabilities.
 
 ## Logic changes (LogicDistillery)
 
@@ -76,6 +76,17 @@ See [local-ai-setup.md](design/local-ai-setup.md).
 - [ ] Step 2: detect, pull with progress, configure, check
 - [ ] Step 3: install Ollama, with consent (macOS, Windows, Linux)
 - [ ] Step 4: walkthrough
+
+## Dependency changes and known vulnerabilities
+
+See [dependency-vulnerabilities.md](design/dependency-vulnerabilities.md).
+
+- [x] Design: dependency changes on this machine; vulnerability check on OSV.dev only with consent, public packages only
+      by default
+- [ ] Step 1: dependency changes, no network (npm, PyPI, Go, Cargo, NuGet)
+- [ ] Step 2: vulnerability check on OSV.dev, with consent, granular settings and easy turn-off
+- [ ] Step 3: more lock files (Maven, Gradle, yarn, pnpm)
+- [ ] Step 4: local vulnerability database, so no package names leave the machine
 
 ## Other IDEs
 
