@@ -93,6 +93,31 @@ export async function goPrivatePatterns(c: ContextEnv): Promise<string[] | undef
 
 const NUGET_ORG = /^https:\/\/(api|www)\.nuget\.org(\/|$)/i;
 
+/**
+ * The `value` of each `<add>` in a NuGet.Config's `<packageSources>`, read in one pass from left to right as an XML
+ * parser would, so a comment hides exactly what it hides there (stripping comments with a regex first can join pieces
+ * into new ones). `undefined` for a comment that never ends: the caller then treats the file as listing another source.
+ */
+export function nugetSourceValues(text: string): string[] | undefined {
+  const out: string[] = [];
+  let inSources = false;
+  const tag = /<!--|<(\/?)packageSources\b[^>]*>|<add\b[^>]*>/gi;
+  for (let m = tag.exec(text); m; m = tag.exec(text)) {
+    const t = m[0];
+    if (t === '<!--') {
+      const end = text.indexOf('-->', tag.lastIndex);
+      if (end < 0) return undefined;
+      tag.lastIndex = end + 3;
+    } else if (m[1] !== undefined) {
+      inSources = !m[1] && !t.endsWith('/>');
+    } else if (inSources) {
+      const v = /\bvalue\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(t);
+      if (v) out.push(v[1] ?? v[2]);
+    }
+  }
+  return out;
+}
+
 /** Whether any of the NuGet.Config files lists a package source other than nuget.org. Unreadable counts as yes. */
 export async function nugetOtherSource(c: ContextEnv, repoRoot: string, projectDirs: string[]): Promise<boolean> {
   const dirs = new Set<string>([repoRoot]);
@@ -117,10 +142,8 @@ export async function nugetOtherSource(c: ContextEnv, repoRoot: string, projectD
       return true;
     }
     if (!text) continue;
-    const sources = /<packageSources\b[^>]*>([\s\S]*?)<\/packageSources>/i.exec(text.replace(/<!--[\s\S]*?-->/g, ''))?.[1] ?? '';
-    for (const m of sources.matchAll(/<add\b[^>]*\bvalue\s*=\s*["']([^"']*)["']/gi)) {
-      if (!NUGET_ORG.test(m[1])) return true;
-    }
+    const values = nugetSourceValues(text);
+    if (!values || values.some((v) => !NUGET_ORG.test(v))) return true;
   }
   return false;
 }
