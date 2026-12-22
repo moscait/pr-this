@@ -12,6 +12,10 @@ All notable changes to PR This are listed here. The format follows [Keep a Chang
 - **Vulnerability check** (off until you turn it on): checks the package versions a change brings in against OSV.dev. Before it is on, **Show what would be sent** lists exactly which names and versions would go and which would stay. Only public packages are sent by default; packages from other registries, git or local paths stay on the computer unless you set `prThis.vulnerabilityCheck.privatePackages` to `send` and confirm it, and names matching `prThis.vulnerabilityCheck.privatePatterns` are never sent. Every setting is read from user settings only, so a workspace can't turn the check on or widen it. Turn it off from the card, for one repository, or with **PR This: Manage Vulnerability Check…**; turning it off also forgets earlier results.
 - **Risk from known vulnerabilities**: with the check on, a version with a known critical or high advisory makes the commit's risk at least high (medium: at least medium), in the Change Lens and the risk filter, without an AI request.
 
+### Fixed
+
+- **Rule history from a rule card**: the history button on a rule card in the Change Lens now opens the rule's history. Before, the click was dropped and nothing happened; **Show Logic History** from the editor was not affected.
+
 ## [1.10.1] - 2026-12-22
 
 ### Security

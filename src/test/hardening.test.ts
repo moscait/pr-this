@@ -357,6 +357,19 @@ test('parseWebviewMessage validates webview messages and caps ask history and qu
   assert.equal(parsed.question.length, 20000);
 });
 
+test('parseWebviewMessage passes a rule history request from a rule card, and rejects malformed ones', () => {
+  const ok = { type: 'logic:history', path: 'src/billing.ts', key: 'function:charge', name: 'charge' };
+  assert.deepEqual(parseWebviewMessage({ ...ok, extra: 1 }), ok);
+  assert.equal(parseWebviewMessage({ ...ok, path: '' }), undefined);
+  assert.equal(parseWebviewMessage({ ...ok, path: 'x'.repeat(5000) }), undefined);
+  assert.equal(parseWebviewMessage({ ...ok, key: '' }), undefined);
+  assert.equal(parseWebviewMessage({ ...ok, key: 42 }), undefined);
+  assert.equal(parseWebviewMessage({ ...ok, key: 'k'.repeat(2000) }), undefined);
+  assert.equal(parseWebviewMessage({ ...ok, name: undefined }), undefined);
+  const long = parseWebviewMessage({ ...ok, name: 'n'.repeat(2000) });
+  assert.equal(long?.type === 'logic:history' && long.name.length, 512);
+});
+
 test('image helpers parse PNG/SVG dimensions and format image diff metadata for AI prompts', () => {
   // Minimal 24-byte PNG header for a 256x128 image
   const png = Buffer.alloc(24);
