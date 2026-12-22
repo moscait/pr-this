@@ -8,9 +8,16 @@
 # An LTS line only: odd-numbered Node releases are supported for months, not years. Pinned by digest (the multi-platform
 # index) so a re-pushed tag cannot change what is built; Dependabot keeps the digest current within the line, and moving
 # to the next LTS is done by hand (see .github/dependabot.yml).
-FROM node:26-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33
 
-RUN apk add --no-cache git ca-certificates
+# apk upgrade: Alpine fixes (busybox, libcurl, …) published after the base digest are picked up at build time, so a
+# release's image is current even between Dependabot's digest updates.
+# pr-this-ci needs only node and git. The base image's package managers (npm and, where present, corepack and yarn)
+# are removed: nothing here runs them, and their bundled dependencies (tar, glob, minimatch) carry CVEs of their own.
+RUN apk upgrade --no-cache \
+  && apk add --no-cache git ca-certificates \
+  && rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+    /usr/local/bin/yarn /usr/local/bin/yarnpkg /opt/yarn-*
 
 WORKDIR /opt/pr-this-ci
 COPY dist-ci/cli.js dist-ci/logicWorker.js dist-ci/package.json dist-ci/LICENSE ./

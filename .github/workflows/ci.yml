@@ -45,3 +45,37 @@ jobs:
           node-version: 22
       - name: Test on Node 22
         run: node --test 'dist-test/**/*.js'
+
+  # Builds the pr-this-ci container image the way release.yml does, checks it still runs, and scans it, so a change to
+  # ci/Dockerfile (or a new CVE in its base image) shows up here rather than when a release tries to push it.
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - uses: SocketDev/action@9ba0dc64cc8718a5e775c1cbcad779f4788bf6a6 # v1.4.0
+        with:
+          mode: firewall-free
+          shims: false
+      - run: sfw npm ci
+      - run: npm run package:ci
+      - name: Build the image
+        run: docker build -f ci/Dockerfile -t pr-this-ci:ci .
+      - name: Check the image runs
+        run: |
+          docker run --rm pr-this-ci:ci --version
+          docker run --rm --entrypoint git pr-this-ci:ci --version
+          if docker run --rm --entrypoint sh pr-this-ci:ci -c 'command -v npm || command -v npx'; then
+            echo "::error::npm is back in the image; ci/Dockerfile removes it."
+            exit 1
+          fi
+      - name: Install Grype
+        run: scripts/install-grype.sh "$RUNNER_TEMP/grype"
+      - name: Scan the image
+        run: |
+          "$RUNNER_TEMP/grype/grype" docker:pr-this-ci:ci --only-fixed --fail-on high
