@@ -1,7 +1,7 @@
 name: Security scan
 
-# Checks the locked dependencies every week, even when nothing is pushed, so a vulnerability or malware report published
-# after the lockfile last changed still fails a run (GitHub emails the maintainers). Code scanning is separate: CodeQL
+# Checks the locked dependencies and the published pr-this-ci image every week, even when nothing is pushed, so a
+# vulnerability or malware report published since still fails a run (GitHub emails the maintainers). Code scanning is separate: CodeQL
 # default setup (repository settings → Code security) analyses JavaScript/TypeScript and these workflows weekly.
 
 on:
@@ -46,3 +46,23 @@ jobs:
       # the npm registry as published fails.
       - name: Verify package signatures
         run: npm audit signatures
+
+  # The published image (Node, Alpine's packages and git, which runs on whatever repository CI hands it). Only CVEs with
+  # a fix fail the run: an update to the base image digest, from Dependabot, or a new Alpine package release, picks it up.
+  image:
+    name: Container image scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Grype
+        run: scripts/install-grype.sh "$RUNNER_TEMP/grype"
+
+      - name: Scan ghcr.io/moscait/pr-this-ci:latest
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          IMAGE="ghcr.io/$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')/pr-this-ci:latest"
+          "$RUNNER_TEMP/grype/grype" "registry:${IMAGE}" --only-fixed --fail-on high
