@@ -6,6 +6,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { commitSession, workingSession } from '../core/git';
 import { dependencyReport } from '../deps/session';
+import { withoutXmlComments } from '../deps/parse';
 import { goPrivatePatterns, nugetOtherSource, nugetSourceValues, pipOtherIndex, type ContextEnv } from '../deps/context';
 import type { SourceContext } from '../deps/parse';
 
@@ -157,4 +158,12 @@ test('nugetSourceValues reads comments as XML does, and an unclosed comment coun
   assert.equal(await nugetOtherSource(fakeEnv({ '/r/NuGet.Config': wrap('<packageSources><!-- never closed') }), '/r', []), true);
   const many = wrap(`<packageSources>${'<!-- c -->'.repeat(100_000)}<add key="a" value="https://api.nuget.org/v3/index.json" /></packageSources>`);
   assert.deepEqual(nugetSourceValues(many), ['https://api.nuget.org/v3/index.json']);
+});
+
+test('withoutXmlComments takes out each comment up to its first -->, once, and reports one left open', () => {
+  assert.deepEqual(withoutXmlComments('a<!-- x -->b<!-- y -->c'), { text: 'abc', unclosed: false });
+  assert.deepEqual(withoutXmlComments('<!<!-- x -->-- y -->'), { text: '<!-- y -->', unclosed: false }, 'leftovers stay text');
+  assert.deepEqual(withoutXmlComments('a<!-- <!-- -->b-->'), { text: 'ab-->', unclosed: false });
+  assert.deepEqual(withoutXmlComments('a<!-- open'), { text: 'a', unclosed: true });
+  assert.equal(withoutXmlComments('<!---->'.repeat(100_000) + 'z').text, 'z');
 });
