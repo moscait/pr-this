@@ -1,0 +1,145 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'child_process';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import { commitSession, workingSession } from '../core/git';
+import { dependencyReport } from '../deps/session';
+import { goPrivatePatterns, nugetOtherSource, pipOtherIndex, type ContextEnv } from '../deps/context';
+import type { SourceContext } from '../deps/parse';
+
+const CTX: SourceContext = { pipOtherIndex: false, goPrivate: [], nugetOtherSource: false };
+const context = async () => CTX;
+
+let dir: string;
+const run = (...args: string[]) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim();
+const write = (rel: string, text: string) => {
+  fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+  fs.writeFileSync(path.join(dir, rel), text);
+};
+const commit = (msg: string) => {
+  run('add', '-A');
+  run('commit', '-q', '-m', msg);
+  return run('rev-parse', 'HEAD');
+};
+
+const npmLock = (deps: Record<string, string>, direct: string[]) =>
+  JSON.stringify({
+    lockfileVersion: 3,
+    packages: {
+      '': { dependencies: Object.fromEntries(direct.map((d) => [d, '*'])) },
+      ...Object.fromEntries(Object.entries(deps).map(([n, v]) => [`node_modules/${n}`, { version: v, resolved: `https://registry.npmjs.org/${n}/-/${n}-${v}.tgz` }])),
+    },
+  });
+
+let c2: string;
+
+before(() => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-this-deps-'));
+  run('init', '-q');
+  run('config', 'user.email', 't@example.com');
+  run('config', 'user.name', 'T');
+  run('config', 'commit.gpgsign', 'false');
+  write('package-lock.json', npmLock({ lodash: '4.17.20', debug: '4.3.4' }, ['lodash']));
+  write('svc/go.mod', 'module example.com/svc\n\ngo 1.22\n\nrequire github.com/pkg/errors v0.9.0\n');
+  write('README.md', 'x\n');
+  commit('one');
+  write('package-lock.json', npmLock({ lodash: '4.17.21', debug: '4.3.4', ms: '2.1.3' }, ['lodash']));
+  write('svc/go.mod', 'module example.com/svc\n\ngo 1.22\n\nrequire github.com/pkg/errors v0.9.1\n');
+  write('requirements.txt', 'flask>=2\nDjango==4.2.7\n');
+  c2 = commit('two');
+  write('package-lock.json', npmLock({ lodash: '4.17.21', debug: '4.3.5', ms: '2.1.3' }, ['lodash']));
+  commit('three');
+});
+after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+test('dependencyReport: a commit, from its lock files and manifests, with whether HEAD still has each version', async () => {
+  const s = await commitSession(dir, c2, []);
+  const r = await dependencyReport(s, { context });
+  assert.deepEqual(r.files.map((f) => [f.path, f.ecosystem]).sort(), [
+    ['package-lock.json', 'npm'],
+    ['requirements.txt', 'PyPI'],
+    ['svc/go.mod', 'Go'],
+  ]);
+  const by = (n: string) => r.changes.find((c) => c.name === n)!;
+  assert.deepEqual([by('lodash').kind, by('lodash').from, by('lodash').to, by('lodash').direct], ['updated', ['4.17.20'], '4.17.21', true]);
+  assert.equal(by('ms').kind, 'added');
+  assert.equal(by('github.com/pkg/errors').to, '0.9.1');
+  assert.equal(by('django').to, '4.2.7');
+  assert.ok(!r.changes.some((c) => c.name === 'debug'), 'unchanged in this commit');
+  assert.deepEqual(r.unpinned, [{ name: 'flask', spec: '>=2', ecosystem: 'PyPI', file: 'requirements.txt' }]);
+  // HEAD (commit three) still has lodash 4.17.21 and ms, and the go.mod is unchanged since.
+  assert.equal(by('lodash').inHead, true);
+  assert.equal(by('ms').inHead, true);
+  assert.equal(by('github.com/pkg/errors').inHead, true);
+});
+
+test('dependencyReport: HEAD itself has no "still in HEAD" mark; uncommitted changes are read from disk', async () => {
+  const head = await commitSession(dir, run('rev-parse', 'HEAD'), []);
+  const r = await dependencyReport(head, { context });
+  assert.deepEqual(r.changes.map((c) => [c.name, c.to, c.inHead]), [['debug', '4.3.5', undefined]]);
+
+  write('package-lock.json', npmLock({ lodash: '4.17.21', debug: '4.3.5', ms: '2.1.3', chalk: '5.3.0' }, ['lodash', 'chalk']));
+  try {
+    const w = await dependencyReport(await workingSession(dir, []), { context });
+    assert.deepEqual(w.changes.map((c) => [c.name, c.kind, c.direct]), [['chalk', 'added', true]]);
+  } finally {
+    run('checkout', '--', 'package-lock.json');
+  }
+});
+
+test('dependencyReport: a change with no dependency files reads nothing', async () => {
+  write('README.md', 'y\n');
+  const sha = commit('docs');
+  let asked = false;
+  const r = await dependencyReport(await commitSession(dir, sha, []), {
+    context: async () => {
+      asked = true;
+      return CTX;
+    },
+  });
+  assert.deepEqual(r, { files: [], changes: [], unpinned: [] });
+  assert.equal(asked, false, 'no configuration is read either');
+});
+
+const fakeEnv = (files: Record<string, string>, env: NodeJS.ProcessEnv = {}, platform: NodeJS.Platform = 'linux'): ContextEnv => ({
+  env,
+  home: '/home/u',
+  platform,
+  readFile: async (f) => {
+    if (f in files) return files[f];
+    throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+  },
+});
+
+test('pipOtherIndex: PyPI alone is public; another index from the environment or pip.conf is not', async () => {
+  assert.equal(await pipOtherIndex(fakeEnv({})), false);
+  assert.equal(await pipOtherIndex(fakeEnv({}, { PIP_INDEX_URL: 'https://pypi.org/simple' })), false);
+  assert.equal(await pipOtherIndex(fakeEnv({}, { PIP_EXTRA_INDEX_URL: 'https://pkgs.acme.dev/simple' })), true);
+  assert.equal(await pipOtherIndex(fakeEnv({ '/home/u/.config/pip/pip.conf': '[global]\nindex-url = https://pkgs.acme.dev/simple\n' })), true);
+  const unreadable: ContextEnv = { ...fakeEnv({}), readFile: async () => Promise.reject(Object.assign(new Error('denied'), { code: 'EACCES' })) };
+  assert.equal(await pipOtherIndex(unreadable), true, "configuration that can't be read counts as another index");
+});
+
+test("goPrivatePatterns: the environment wins over Go's env file; unreadable is unknown", async () => {
+  assert.deepEqual(await goPrivatePatterns(fakeEnv({})), []);
+  assert.deepEqual(await goPrivatePatterns(fakeEnv({ '/home/u/.config/go/env': 'GOPRIVATE=github.com/acme,*.corp.dev\n' })), ['github.com/acme', '*.corp.dev']);
+  assert.deepEqual(await goPrivatePatterns(fakeEnv({ '/home/u/.config/go/env': 'GOPRIVATE=github.com/acme\n' }, { GOPRIVATE: '', GONOSUMDB: 'x.dev' })), ['x.dev']);
+  assert.deepEqual(await goPrivatePatterns(fakeEnv({ '/home/u/Library/Application Support/go/env': 'GONOPROXY=a.dev\n' }, {}, 'darwin')), ['a.dev']);
+  const unreadable: ContextEnv = { ...fakeEnv({}), readFile: async () => Promise.reject(Object.assign(new Error('denied'), { code: 'EACCES' })) };
+  assert.equal(await goPrivatePatterns(unreadable), undefined);
+});
+
+test('nugetOtherSource: nuget.org alone is public; another source in any NuGet.Config on the way is not', async () => {
+  const cfg = (url: string) => `<configuration><packageSources><clear /><add key="a" value="${url}" /></packageSources></configuration>`;
+  assert.equal(await nugetOtherSource(fakeEnv({}), '/r', ['src/App']), false);
+  assert.equal(await nugetOtherSource(fakeEnv({ '/r/NuGet.Config': cfg('https://api.nuget.org/v3/index.json') }), '/r', []), false);
+  assert.equal(await nugetOtherSource(fakeEnv({ '/r/src/nuget.config': cfg('https://pkgs.acme.dev/nuget/v3/index.json') }), '/r', ['src/App']), true);
+  assert.equal(await nugetOtherSource(fakeEnv({ '/home/u/.nuget/NuGet/NuGet.Config': cfg('https://feed.acme.dev/') }), '/r', []), true);
+  assert.equal(
+    await nugetOtherSource(fakeEnv({ '/r/NuGet.Config': `<configuration><packageSources><!-- <add key="x" value="https://acme.dev" /> --></packageSources></configuration>` }), '/r', []),
+    false,
+    'a commented-out source does not count',
+  );
+});

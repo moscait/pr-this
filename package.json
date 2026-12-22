@@ -212,6 +212,12 @@
         "title": "Close Logic History",
         "category": "PR This",
         "icon": "$(close)"
+      },
+      {
+        "command": "prThis.manageVulnerabilityCheck",
+        "title": "Manage Vulnerability Check…",
+        "category": "PR This",
+        "icon": "$(shield)"
       }
     ],
     "menus": {
@@ -735,6 +741,88 @@
             "Ignore AI results in CI bundles and always compute AI explanations with your own provider"
           ],
           "markdownDescription": "Whether PR This uses opt-in AI results included in signed PR This CI bundles when `#prThis.ci.publicKeys#` is configured. Exact LogicDistillery results from CI are still used either way."
+        },
+        "prThis.vulnerabilityCheck": {
+          "type": "string",
+          "default": "off",
+          "enum": [
+            "off",
+            "on"
+          ],
+          "enumDescriptions": [
+            "Never send anything. The Change Lens still lists the package versions a change adds, updates or removes, worked out on this machine.",
+            "Check the package versions a change brings in for known vulnerabilities on OSV.dev (a free database run by Google). Only package names and versions are sent, never code, file names or the repository's name; which packages are sent is set by the settings below."
+          ],
+          "scope": "machine",
+          "markdownDescription": "Check the package versions a change adds or updates for known vulnerabilities on [OSV.dev](https://osv.dev), a free database run by Google. **Off by default: nothing is sent until you turn it on**, from here or from the Change Lens. Only the name and version of each package are sent, and by default only packages whose lock file shows they come from the public registry (`#prThis.vulnerabilityCheck.privatePackages#`). Turning it off stops every lookup at once and forgets earlier results. Turn it off for one repository with **PR This: Manage Vulnerability Check…**. Can only be set in user settings."
+        },
+        "prThis.vulnerabilityCheck.publicPackages": {
+          "type": "string",
+          "default": "send",
+          "enum": [
+            "send",
+            "skip"
+          ],
+          "enumDescriptions": [
+            "Send packages that come from the public registry (npmjs.org, PyPI, proxy.golang.org, crates.io, nuget.org)",
+            "Check no public packages"
+          ],
+          "scope": "machine",
+          "markdownDescription": "Whether public packages are checked when `#prThis.vulnerabilityCheck#` is on. A package counts as public only when its lock file shows it came from the public registry. Can only be set in user settings."
+        },
+        "prThis.vulnerabilityCheck.privatePackages": {
+          "type": "string",
+          "default": "skip",
+          "enum": [
+            "skip",
+            "send"
+          ],
+          "enumDescriptions": [
+            "Keep packages that may be private on this computer: they are listed but not checked",
+            "Send them to OSV.dev too. PR This asks you to confirm first, on each computer"
+          ],
+          "scope": "machine",
+          "markdownDescription": "Packages that may be private: from another registry, git, a local path, or anything the lock file doesn't show to be public. Their names can reveal internal projects, so **by default they are never sent**. Choosing `send` takes effect only after you confirm it. Names matching `#prThis.vulnerabilityCheck.privatePatterns#` are never sent either way. Can only be set in user settings."
+        },
+        "prThis.vulnerabilityCheck.privatePatterns": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 200,
+          "scope": "machine",
+          "markdownDescription": "Package names that are always treated as private and never sent, whatever their lock file shows. `*` matches anything; case is ignored. For example `@acme/*`, `com.acme.*`, `github.com/acme/*`. Can only be set in user settings."
+        },
+        "prThis.vulnerabilityCheck.ecosystems": {
+          "type": "array",
+          "default": [
+            "npm",
+            "PyPI",
+            "Go",
+            "crates.io",
+            "NuGet"
+          ],
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "npm",
+              "PyPI",
+              "Go",
+              "crates.io",
+              "NuGet"
+            ],
+            "enumDescriptions": [
+              "npm (package-lock.json, npm-shrinkwrap.json)",
+              "Python (poetry.lock, uv.lock, requirements*.txt)",
+              "Go (go.mod)",
+              "Rust (Cargo.lock)",
+              "NuGet (packages.lock.json, project files, Directory.Packages.props)"
+            ]
+          },
+          "scope": "machine",
+          "markdownDescription": "Which ecosystems the vulnerability check looks at. The Change Lens lists dependency changes in all of them either way. Can only be set in user settings."
         }
       }
     }

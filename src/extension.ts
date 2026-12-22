@@ -15,7 +15,7 @@ import { commitSession, type CommitFilter, defaultBaseBranch, hasRiskFilter, exa
 import { LensPanel } from './panel';
 import { allowExternalRoot, RefContentProvider, REF_SCHEME } from './refContent';
 import type { ChangeSession, CommitInfo, Overview } from './shared/types';
-import { modelLabel, modelSignature, RiskIndex } from './risk/index';
+import { modelLabel, modelSignature, RiskIndex, withRiskFloor } from './risk/index';
 import { RiskScanner } from './risk/scan';
 import { cosmeticOnly } from './risk/cosmetic';
 import { editCommitFilter as editCommitFilter_ } from './filterPicker';
@@ -27,6 +27,7 @@ import { isSqlScript } from './shared/logic';
 import { LogicHistoryView } from './logicHistoryView';
 import { globToRegExp, isSecretPath } from './core/diff';
 import { gitBlobSha } from './core/sides';
+import { DependencyCheck } from './deps/service';
 
 let lastRoot: string | undefined;
 
@@ -159,6 +160,9 @@ export function activate(ctx: vscode.ExtensionContext): PrThisApi {
   const commitMessages = new CommitMessages(ctx.secrets, analyzer, bg, () => view.refresh());
 
   const riskIndex = new RiskIndex(vscode.Uri.joinPath(ctx.globalStorageUri, 'risk', 'index.json').fsPath);
+  // Known vulnerabilities in what a change brings in: off until the user turns it on (docs/design/dependency-vulnerabilities.md).
+  const depsCheck = new DependencyCheck(ctx);
+  ctx.subscriptions.push(depsCheck, LensPanel.useDependencyCheck(depsCheck), depsCheck.onDidChange(() => view.refresh()));
 
   // Commit logic summaries for the logic filters: local and free, so the scan never asks first.
   const logicIndex = new LogicIndex(vscode.Uri.joinPath(ctx.globalStorageUri, 'logic-history', 'index.json').fsPath);
@@ -227,16 +231,25 @@ export function activate(ctx: vscode.ExtensionContext): PrThisApi {
     onCommitsListed,
     commitMessages,
     {
-      get: (root, sha) => riskIndex.get(root, sha),
+      // A commit that brings in a known-vulnerable version is rated at least that high (shown and filtered, not stored).
+      get: (root, sha) => withRiskFloor(riskIndex.get(root, sha), depsCheck.floor(root, sha)),
       model: () => currentModel,
       state: (sha) => riskScanner.state(sha),
       progress: () => riskScanner.progress(),
       window: (root, commits) => {
         if (!commits) {
           if (riskScanner.active) riskScanner.stop();
+          bg.cancelPrefix('deps:');
           return;
         }
         riskScanner.sync(root, settings().scanOrder === 'oldest' ? [...commits].reverse() : commits);
+        depsCheck.syncWindow(
+          bg,
+          root,
+          commits.map((c) => c.sha),
+          (r, sha) => commitSession(r, sha, settings().exclude, settings().sendSecretFiles, { images: false }),
+          () => view.refresh(),
+        );
       },
       summary: (matches) => {
         // Only called while listing commits, after `treeView` below exists.
@@ -636,6 +649,7 @@ export function activate(ctx: vscode.ExtensionContext): PrThisApi {
       historyView.set(undefined);
       await vscode.commands.executeCommand('setContext', 'prThis.logicHistoryShown', false);
     }),
+    vscode.commands.registerCommand('prThis.manageVulnerabilityCheck', async () => depsCheck.manage(await currentRoot(false))),
     vscode.commands.registerCommand('prThis.clearCache', async () => {
       cachedCommits.clear();
       probedCommits.clear();

@@ -8,6 +8,8 @@ import { send } from '../vscode';
 import { formatCiAiOrigin } from '../../../src/shared/format';
 import { StaticAnalysisCard } from './Diagnostics';
 import { MetricsCard } from './Metrics';
+import { DependenciesCard } from './Dependencies';
+import { riskFloor } from '../../../src/shared/deps';
 
 const stagger: Variants = { animate: { transition: { staggerChildren: 0.05 } } };
 const rise: Variants = { initial: { opacity: 0, y: 10 }, animate: { opacity: 1, y: 0, transition: { type: 'spring', stiffness: 260, damping: 26 } } };
@@ -30,20 +32,26 @@ export function OverviewLevel({ state, dispatch }: { state: State; dispatch: Dis
   const s = state.session!;
   const ov = state.overview;
   const o = ov.status === 'ready' ? ov.value : ov.status === 'loading' ? ov.partial : undefined;
+  // Known vulnerabilities in what the change brings in raise the AI's rating to a minimum, worked out here.
+  const floor = state.deps?.check.status === 'done' ? riskFloor(state.deps.report.changes) : undefined;
+  const RANKS = ['low', 'medium', 'high'] as const;
+  const riskLevel = o && floor && RANKS.indexOf(floor.level) > RANKS.indexOf(o.risk.level) ? floor.level : o?.risk.level;
+  const riskReasons = o ? [...(floor?.reasons ?? []), ...o.risk.reasons] : [];
 
   return (
     <motion.div className="level overview" variants={stagger} initial="initial" animate="animate">
       <motion.section className="hero" variants={rise}>
         <div className="hero-chips">
           {o && <span className={`chip type-${o.changeType}`}>{TYPE_LABEL[o.changeType] ?? o.changeType}</span>}
-          {o && (
-            <span className={`chip risk risk-${o.risk.level}`} title={o.risk.reasons.join('\n')}>
+          {o && riskLevel && (
+            <span className={`chip risk risk-${riskLevel}`} title={riskReasons.join('\n')}>
               <span className="risk-meter">
                 {[0, 1, 2].map((i) => (
-                  <i key={i} className={i <= ['low', 'medium', 'high'].indexOf(o.risk.level) ? 'on' : ''} />
+                  <i key={i} className={i <= RANKS.indexOf(riskLevel) ? 'on' : ''} />
                 ))}
               </span>
-              {o.risk.level} risk
+              {riskLevel} risk
+              {riskLevel !== o.risk.level && <Icon.risk size={11} />}
             </span>
           )}
           {ov.status === 'ready' && ov.ciAi ? (
@@ -113,6 +121,7 @@ export function OverviewLevel({ state, dispatch }: { state: State; dispatch: Dis
         <div className="overview-side">
           <StaticAnalysisCard state={state} dispatch={dispatch} variants={rise} />
           <MetricsCard state={state} dispatch={dispatch} variants={rise} />
+          <DependenciesCard state={state} dispatch={dispatch} variants={rise} />
           <motion.section className="card" variants={rise}>
             <h2 className="card-title">Review focus</h2>
             {o && (ov.status === 'ready' || o.reviewFocus.length > 0) ? (

@@ -8,8 +8,8 @@ user's consent, whether any of those versions has a known vulnerability.
 | Milestone | Status | Notes |
 | --- | --- | --- |
 | Design (this page) | Done | Waiting on review |
-| Step 1: dependency changes, on this machine only | Not started | No network; npm, PyPI, Go, Cargo, NuGet |
-| Step 2: vulnerability check on OSV.dev, with consent | Not started | Off by default; public packages only until the user widens it |
+| Step 1: dependency changes, on this machine only | Built (unreleased) | No network; npm, PyPI, Go, Cargo, NuGet. Not given to the AI yet (see Results) |
+| Step 2: vulnerability check on OSV.dev, with consent | Built (unreleased) | Off by default; public packages only until the user widens it; `localDatabase` values wait for step 4 |
 | Step 3: more lock files | Not started | Maven `pom.xml`, Gradle lockfile, `yarn.lock`, `pnpm-lock.yaml` |
 | Step 4: local vulnerability database | Not started | Checks packages without sending their names anywhere |
 
@@ -146,7 +146,7 @@ Turning it off also removes the cached results, so nothing about earlier lookups
 
 - Each affected package in the Dependencies card shows its advisories: ID, severity, a one-line summary, and the
   first fixed version. The link to each advisory is built from its ID (`https://osv.dev/vulnerability/<ID>`, ID
-  checked against `^[A-Z0-9][A-Z0-9-]{2,40}$`), never taken from the response.
+  checked against `^[A-Z][A-Z0-9]*-[A-Za-z0-9._:-]{2,60}$`), never taken from the response.
 - **Known today:** results describe what is known now, not when the commit was made. For an older commit the card says
   "now known vulnerable" and whether HEAD still has that version (read locally from HEAD's lock file).
 - **Risk:** a known critical or high advisory in a version the change brings in makes the commit's risk at least high;
@@ -155,6 +155,11 @@ Turning it off also removes the cached results, so nothing about earlier lookups
   filter then finds commits that brought in a vulnerable version.
 - **The AI** gets the findings only for packages it was already allowed to see (step 1's rule). The risk minimum
   doesn't need the AI.
+- **Deferred:** the first build gives the AI neither the dependency list nor the findings. The overview cache is keyed
+  by its prompt, so facts that change when OSV.dev publishes an advisory, or when the check is turned on or off, would
+  make new (possibly paid) AI requests for overviews already cached. The risk minimum, applied locally, covers the risk
+  rating without that cost. Adding them needs the facts kept out of the cache key, or a key that only changes when
+  the list itself does.
 
 #### Security
 
