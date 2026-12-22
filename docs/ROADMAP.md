@@ -21,7 +21,7 @@ See [logic-distillery.md](design/logic-distillery.md).
 - [x] Workbook calculations; PostgreSQL and MySQL data statements (LogicDistillery v0.1.12, 1.5.0)
 - [x] LogicDistillery v0.1.13: TypeScript calls resolved through types (1.6.0)
 - [x] LogicDistillery v0.1.14: a local name or parameter shadowing an import is no longer taken for the import (1.7.0)
-- [x] LogicDistillery v0.1.15: deeply nested source is refused instead of crashing the module (unreleased)
+- [x] LogicDistillery v0.1.15: deeply nested source is refused instead of crashing the module (1.10.1)
 - [x] Excel: code that reads or writes a cell, linked to its formula
       ([spreadsheets.md, step 2](design/spreadsheets.md#step-2-code-that-reads-or-writes-cells), 1.8.0)
 - [ ] Excel templates (`.xltx`, `.xltm`): asked LogicDistillery, no answer yet

@@ -4,11 +4,12 @@ All notable changes to PR This are listed here. The format follows [Keep a Chang
 
 <!-- Add `## [Unreleased]` (and its compare link at the bottom) with the first change after a release; the release renames it, so no empty section ships in the extension's Changelog tab. -->
 
-## [Unreleased]
+## [1.10.1] - 2026-12-22
 
 ### Security
 
 - **LogicDistillery v0.1.15**: a source file nested more than 1,000 levels deep is now refused, and shown as not described, instead of crashing LogicDistillery's module. Before, one such file (a few kilobytes is enough) left every file of its language in the change without logic changes, in the Change Lens and in `pr-this-ci`. The distiller version is unchanged (1.10.0), so nothing is described again.
+- **`pr-this-ci` container image**: rebuilt on Node 26.15.1 with current Alpine packages, which fixes a critical and several high Node.js CVEs and high CVEs in busybox and libcurl. npm is no longer in the image (`pr-this-ci` never used it), which also removes the CVEs in its bundled `tar`, `glob` and `minimatch`. Each image is now scanned before it is published, and a known high or critical CVE with a fix stops the release.
 
 ## [1.10.0] - 2026-12-09
 
@@ -287,7 +288,7 @@ All notable changes to PR This are listed here. The format follows [Keep a Chang
 
 - First release: explain uncommitted changes, a commit, or a branch comparison at four zoom levels (intent, architecture, files, lines), with review Q&A and Markdown export, using Ollama, LM Studio, OpenAI-compatible servers, OpenAI, Anthropic, or Gemini.
 
-[Unreleased]: https://github.com/moscait/pr-this/compare/v1.10.0...HEAD
+[1.10.1]: https://github.com/moscait/pr-this/compare/v1.10.0...v1.10.1
 [1.10.0]: https://github.com/moscait/pr-this/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/moscait/pr-this/compare/v1.8.2...v1.9.0
 [1.8.2]: https://github.com/moscait/pr-this/compare/v1.8.1...v1.8.2
