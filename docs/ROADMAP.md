@@ -3,7 +3,7 @@
 What's done and what's left, at a glance. Each item links to the design doc that has the details and is the record;
 this page only collects their status. Update it in the same PR as the design doc.
 
-Last updated: 2026-12-22, building dependency changes and the vulnerability check (steps 1 and 2).
+Last updated: 2026-12-22, releasing dependency changes and the vulnerability check (1.11.0).
 
 ## Logic changes (LogicDistillery)
 
@@ -84,8 +84,8 @@ See [dependency-vulnerabilities.md](design/dependency-vulnerabilities.md).
 
 - [x] Design: dependency changes on this machine; vulnerability check on OSV.dev only with consent, public packages only
       by default
-- [x] Step 1: dependency changes, no network (npm, PyPI, Go, Cargo, NuGet) (unreleased)
-- [x] Step 2: vulnerability check on OSV.dev, with consent, granular settings and easy turn-off (unreleased)
+- [x] Step 1: dependency changes, no network (npm, PyPI, Go, Cargo, NuGet) (1.11.0)
+- [x] Step 2: vulnerability check on OSV.dev, with consent, granular settings and easy turn-off (1.11.0)
 - [ ] Give the AI the dependency list and findings without changing the overview cache key
 - [ ] Step 3: more lock files (Maven, Gradle, yarn, pnpm)
 - [ ] Step 4: local vulnerability database, so no package names leave the machine

@@ -8,8 +8,8 @@ user's consent, whether any of those versions has a known vulnerability.
 | Milestone | Status | Notes |
 | --- | --- | --- |
 | Design (this page) | Done | Waiting on review |
-| Step 1: dependency changes, on this machine only | Built (unreleased) | No network; npm, PyPI, Go, Cargo, NuGet. Not given to the AI yet (see Results) |
-| Step 2: vulnerability check on OSV.dev, with consent | Built (unreleased) | Off by default; public packages only until the user widens it; `localDatabase` values wait for step 4 |
+| Step 1: dependency changes, on this machine only | Released (1.11.0) | No network; npm, PyPI, Go, Cargo, NuGet. Not given to the AI yet (see Results) |
+| Step 2: vulnerability check on OSV.dev, with consent | Released (1.11.0) | Off by default; public packages only until the user widens it; `localDatabase` values wait for step 4 |
 | Step 3: more lock files | Not started | Maven `pom.xml`, Gradle lockfile, `yarn.lock`, `pnpm-lock.yaml` |
 | Step 4: local vulnerability database | Not started | Checks packages without sending their names anywhere |
 
