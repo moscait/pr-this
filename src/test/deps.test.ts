@@ -17,7 +17,7 @@ import {
 import { diffPackages, isMajorChange, mergeChanges, newUnpinned } from '../deps/diff';
 import { riskFloor, type DepChange } from '../shared/deps';
 
-const CTX: SourceContext = { pipOtherIndex: false, goPrivate: [], nugetOtherSource: false };
+const CTX: SourceContext = { pipOtherIndex: false, goPrivate: [], nugetOtherSource: false, npmRegistries: { defaultPublic: true, privateScopes: [] }, mavenOtherRepo: false };
 
 test('depFileKind: the files PR This reads, by name', () => {
   assert.equal(depFileKind('package-lock.json'), 'npm-lock');
@@ -35,6 +35,13 @@ test('depFileKind: the files PR This reads, by name', () => {
   assert.equal(depFileKind('src/App/packages.lock.json'), 'nuget-lock');
   assert.equal(depFileKind('src/App/App.csproj'), 'nuget-project');
   assert.equal(depFileKind('Directory.Packages.props'), 'nuget-project');
+  assert.equal(depFileKind('web/yarn.lock'), 'yarn-lock');
+  assert.equal(depFileKind('pnpm-lock.yaml'), 'pnpm-lock');
+  assert.equal(depFileKind('svc/pom.xml'), 'maven-pom');
+  assert.equal(depFileKind('app/gradle.lockfile'), 'gradle-lock');
+  assert.equal(depFileKind('buildscript-gradle.lockfile'), 'gradle-lock');
+  assert.equal(depFileKind('gradle/dependency-locks/compileClasspath.lockfile'), 'gradle-lock');
+  assert.equal(depFileKind('other.lockfile'), undefined);
 });
 
 test('npm lockfile v3: versions, direct dependencies, nesting, aliases, and where each came from', () => {

@@ -4,6 +4,18 @@ All notable changes to PR This are listed here. The format follows [Keep a Chang
 
 <!-- Add `## [Unreleased]` (and its compare link at the bottom) with the first change after a release; the release renames it, so no empty section ships in the extension's Changelog tab. -->
 
+## [Unreleased]
+
+### Added
+
+- **Dependencies card: more files.** It now also reads `yarn.lock` (Yarn 1 and later), `pnpm-lock.yaml`, Maven's `pom.xml` and Gradle's lock files. In a `pom.xml`, versions set by a parent POM or a BOM are listed as not pinned, because that file doesn't say what they are.
+- **Vulnerability check for Maven and Gradle.** If you have the check on, public Maven packages are now sent to OSV.dev too, unless you set `prThis.vulnerabilityCheck.ecosystems` yourself; leave out `Maven` there to stop that. Yarn, pnpm, Maven and Gradle files often don't say which registry a package came from, so PR This reads your registry settings on this computer and keeps packages private when those name another registry or aren't clear. Maven packages in your project's own group also stay private.
+- **Private patterns match Maven groups**: `com.acme` or `com.acme.*` in `prThis.vulnerabilityCheck.privatePatterns` covers `com.acme:any-artifact`.
+
+### Security
+
+- **NuGet sources above the repository**: a `NuGet.Config` in a folder above the repository that names another package source now makes NuGet packages private, as NuGet itself reads it. Before, with the vulnerability check on, their names could be sent as public.
+
 ## [1.12.0] - 2026-12-23
 
 ### Added
@@ -316,6 +328,7 @@ All notable changes to PR This are listed here. The format follows [Keep a Chang
 
 - First release: explain uncommitted changes, a commit, or a branch comparison at four zoom levels (intent, architecture, files, lines), with review Q&A and Markdown export, using Ollama, LM Studio, OpenAI-compatible servers, OpenAI, Anthropic, or Gemini.
 
+[Unreleased]: https://github.com/moscait/pr-this/compare/v1.12.0...HEAD
 [1.12.0]: https://github.com/moscait/pr-this/compare/v1.11.0...v1.12.0
 [1.11.0]: https://github.com/moscait/pr-this/compare/v1.10.1...v1.11.0
 [1.10.1]: https://github.com/moscait/pr-this/compare/v1.10.0...v1.10.1

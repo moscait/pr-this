@@ -3,6 +3,9 @@
 // read gives no packages rather than an error. Nothing here touches the network or the file system.
 
 import type { Ecosystem, PackageSource, UnpinnedDep } from '../shared/deps';
+import { parseGradleLock, parseMavenPom } from './jvm';
+import { parsePnpmLock, parseYarnLock } from './npmLocks';
+import { describeOrigin, npmSource, priv, PUBLIC, type NpmRegistries } from './source';
 
 /** Larger file versions are not read (lock files of very large monorepos); the file is listed with a note. */
 export const MAX_DEP_FILE_BYTES = 20 * 1024 * 1024;
@@ -18,6 +21,8 @@ export interface LockedPackage {
 export interface ParsedDeps {
   packages: LockedPackage[];
   unpinned: Omit<UnpinnedDep, 'file' | 'ecosystem'>[];
+  /** Why some of the file wasn't read, for a format this reader doesn't know. */
+  note?: string;
 }
 
 /** What a lock file alone can't show about where packages come from: read from the environment and config files. */
@@ -28,16 +33,23 @@ export interface SourceContext {
   goPrivate?: string[];
   /** A NuGet.Config (the repository's or the user's) lists a package source other than nuget.org. */
   nugetOtherSource: boolean;
+  /** The registries Yarn 2+ and pnpm use, which their lock files leave out; undefined when they couldn't be read. */
+  npmRegistries?: NpmRegistries;
+  /** Maven's settings, or a POM above the one in the change, name a repository other than the public ones. */
+  mavenOtherRepo: boolean;
+  /** Why Gradle packages may be private; undefined when its build files name only public repositories. */
+  gradleOther?: string;
 }
 
-const PUBLIC: PackageSource = { kind: 'public' };
-const priv = (why: string): PackageSource => ({ kind: 'private', why });
-
 /** The dependency file kinds PR This reads, by file name. */
-export type DepFileKind = 'npm-lock' | 'poetry-lock' | 'uv-lock' | 'requirements' | 'go-mod' | 'cargo-lock' | 'nuget-lock' | 'nuget-project';
+export type DepFileKind = 'npm-lock' | 'yarn-lock' | 'pnpm-lock' | 'maven-pom' | 'gradle-lock' | 'poetry-lock' | 'uv-lock' | 'requirements' | 'go-mod' | 'cargo-lock' | 'nuget-lock' | 'nuget-project';
 
 export const DEP_FILE_ECOSYSTEM: Record<DepFileKind, Ecosystem> = {
   'npm-lock': 'npm',
+  'yarn-lock': 'npm',
+  'pnpm-lock': 'npm',
+  'maven-pom': 'Maven',
+  'gradle-lock': 'Maven',
   'poetry-lock': 'PyPI',
   'uv-lock': 'PyPI',
   requirements: 'PyPI',
@@ -53,6 +65,10 @@ export function depFileKind(path: string): DepFileKind | undefined {
   const base = parts[parts.length - 1];
   const lower = base.toLowerCase();
   if (lower === 'package-lock.json' || lower === 'npm-shrinkwrap.json') return 'npm-lock';
+  if (lower === 'yarn.lock') return 'yarn-lock';
+  if (lower === 'pnpm-lock.yaml') return 'pnpm-lock';
+  if (base === 'pom.xml') return 'maven-pom';
+  if (lower.endsWith('gradle.lockfile') || (lower.endsWith('.lockfile') && parts[parts.length - 2] === 'dependency-locks')) return 'gradle-lock';
   if (lower === 'poetry.lock') return 'poetry-lock';
   if (lower === 'uv.lock') return 'uv-lock';
   if (/^requirements.*\.txt$/.test(lower) || (lower.endsWith('.txt') && parts[parts.length - 2]?.toLowerCase() === 'requirements')) return 'requirements';
@@ -67,6 +83,14 @@ export function parseDepFile(kind: DepFileKind, text: string, ctx: SourceContext
   switch (kind) {
     case 'npm-lock':
       return parseNpmLock(text);
+    case 'yarn-lock':
+      return parseYarnLock(text, ctx);
+    case 'pnpm-lock':
+      return parsePnpmLock(text, ctx);
+    case 'maven-pom':
+      return parseMavenPom(text, ctx);
+    case 'gradle-lock':
+      return parseGradleLock(text, ctx);
     case 'poetry-lock':
       return parsePoetryLock(text);
     case 'uv-lock':
@@ -85,25 +109,6 @@ export function parseDepFile(kind: DepFileKind, text: string, ctx: SourceContext
 }
 
 // --- npm ---------------------------------------------------------------------------------------------------------
-
-const NPM_REGISTRY = 'https://registry.npmjs.org/';
-
-function npmSource(resolved: unknown): PackageSource {
-  if (typeof resolved !== 'string' || !resolved) return priv('the lock file gives no registry address for it');
-  if (resolved.startsWith(NPM_REGISTRY)) return PUBLIC;
-  return priv(`resolved from ${describeOrigin(resolved)}`);
-}
-
-/** The host (or kind) of an address, never its path or credentials. */
-function describeOrigin(url: string): string {
-  if (/^(file|link):/.test(url)) return 'a local path';
-  if (/^git(\+|:)|^github:|\.git(#|$)/.test(url)) return 'git';
-  try {
-    return new URL(url).host || 'another source';
-  } catch {
-    return 'another source';
-  }
-}
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 

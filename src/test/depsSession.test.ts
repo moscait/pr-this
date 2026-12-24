@@ -10,7 +10,7 @@ import { withoutXmlComments } from '../deps/parse';
 import { goPrivatePatterns, nugetOtherSource, nugetSourceValues, pipOtherIndex, type ContextEnv } from '../deps/context';
 import type { SourceContext } from '../deps/parse';
 
-const CTX: SourceContext = { pipOtherIndex: false, goPrivate: [], nugetOtherSource: false };
+const CTX: SourceContext = { pipOtherIndex: false, goPrivate: [], nugetOtherSource: false, npmRegistries: { defaultPublic: true, privateScopes: [] }, mavenOtherRepo: false };
 const context = async () => CTX;
 
 let dir: string;
@@ -112,6 +112,31 @@ const fakeEnv = (files: Record<string, string>, env: NodeJS.ProcessEnv = {}, pla
     if (f in files) return files[f];
     throw Object.assign(new Error('missing'), { code: 'ENOENT' });
   },
+});
+
+test('dependencyReport: yarn, pnpm, Maven and Gradle files, and which settings each needs', async () => {
+  const pom = (v: string) => `<project><groupId>com.acme</groupId><artifactId>a</artifactId><dependencies><dependency><groupId>org.slf4j</groupId><artifactId>slf4j-api</artifactId><version>${v}</version></dependency></dependencies></project>`;
+  const yarn = (v: string) => `__metadata:\n  version: 8\n\n"ms@npm:^2":\n  version: ${v}\n  resolution: "ms@npm:${v}"\n`;
+  const pnpm = (v: string) => `lockfileVersion: '9.0'\npackages:\n  debug@${v}:\n    resolution: {integrity: sha512-x}\n`;
+  const all = (v: string) => {
+    write('web/yarn.lock', yarn(v));
+    write('site/pnpm-lock.yaml', pnpm(v));
+    write('svc/pom.xml', pom(v));
+    write('app/gradle.lockfile', `com.google.guava:guava:${v}=compileClasspath\n`);
+  };
+  all('1.0.0');
+  commit('more locks');
+  all('2.0.0');
+  const sha = commit('more locks updated');
+  let needs: Parameters<NonNullable<Parameters<typeof dependencyReport>[1]>['context'] & object>[0] | undefined;
+  const r = await dependencyReport(await commitSession(dir, sha, []), { context: async (n) => ((needs = n), CTX) });
+  assert.deepEqual(r.changes.map((c) => `${c.ecosystem} ${c.name} ${c.from} ${c.to} ${c.major} ${c.source.kind}`).sort(), [
+    'Maven com.google.guava:guava 1.0.0 2.0.0 true public',
+    'Maven org.slf4j:slf4j-api 1.0.0 2.0.0 true public',
+    'npm debug 1.0.0 2.0.0 true public',
+    'npm ms 1.0.0 2.0.0 true public',
+  ]);
+  assert.deepEqual([needs!.npmDirs.sort(), needs!.mavenDirs, needs!.gradleDirs, needs!.pip, needs!.nugetDirs], [['site', 'web'], ['svc'], ['app'], false, []]);
 });
 
 test('pipOtherIndex: PyPI alone is public; another index from the environment or pip.conf is not', async () => {

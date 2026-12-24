@@ -13,13 +13,18 @@ export interface CheckSettings {
   ecosystems: readonly Ecosystem[];
 }
 
-/** Whether `name` matches one of the user's private name patterns (`*` matches anything; case is ignored). */
+/**
+ * Whether `name` matches one of the user's private name patterns (`*` matches anything; case is ignored). A Maven
+ * name (`com.acme:lib`) also matches by its group alone, so `com.acme` and `com.acme.*` both cover it.
+ */
 export function matchesPrivatePattern(name: string, patterns: readonly string[]): boolean {
+  const group = name.includes(':') ? name.slice(0, name.indexOf(':')) : undefined;
+  const names = group ? [name, group, `${group}.`] : [name];
   return patterns.some((p) => {
     const pat = p.trim();
     if (!pat) return false;
     const re = new RegExp(`^${pat.replace(/[.+^${}()|[\]\\?]/g, '\\$&').replace(/\*/g, '.*')}$`, 'i');
-    return re.test(name);
+    return names.some((n) => re.test(n));
   });
 }
 

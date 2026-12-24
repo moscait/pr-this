@@ -2,13 +2,13 @@
 // host and the webview, so nothing here may import Node or VS Code.
 
 /** OSV.dev's ecosystem names, exactly as its API spells them. */
-export type Ecosystem = 'npm' | 'PyPI' | 'Go' | 'crates.io' | 'NuGet';
+export type Ecosystem = 'npm' | 'PyPI' | 'Go' | 'crates.io' | 'NuGet' | 'Maven';
 
-export const ECOSYSTEMS: readonly Ecosystem[] = ['npm', 'PyPI', 'Go', 'crates.io', 'NuGet'];
+export const ECOSYSTEMS: readonly Ecosystem[] = ['npm', 'PyPI', 'Go', 'crates.io', 'NuGet', 'Maven'];
 
 export const isEcosystem = (v: unknown): v is Ecosystem => typeof v === 'string' && (ECOSYSTEMS as readonly string[]).includes(v);
 
-export const ECOSYSTEM_LABELS: Record<Ecosystem, string> = { npm: 'npm', PyPI: 'PyPI', Go: 'Go', 'crates.io': 'Cargo', NuGet: 'NuGet' };
+export const ECOSYSTEM_LABELS: Record<Ecosystem, string> = { npm: 'npm', PyPI: 'PyPI', Go: 'Go', 'crates.io': 'Cargo', NuGet: 'NuGet', Maven: 'Maven' };
 
 /**
  * Where a package comes from, as far as its lock file shows. Only `public` packages are sent to OSV.dev by default:
