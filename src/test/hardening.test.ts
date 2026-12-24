@@ -7,7 +7,7 @@ import { buildImagePreview, buildImageSide, describeImageMeta, MAX_PREVIEW_IMAGE
 import { extractJson } from '../core/json';
 import { askMessages, fileMessages, overviewMessages, sanitizeLanguage, untrusted } from '../ai/prompts';
 import { formatBytes } from '../shared/format';
-import { isInsecureRemoteUrl, isLoopbackUrl, secretKeyForProvider, staysLocal } from '../ai/providers';
+import { chat, isInsecureRemoteUrl, isLoopbackUrl, listModels, secretKeyForProvider, staysLocal } from '../ai/providers';
 import { MAX_IMAGE_FILES } from '../core/git';
 import type { ChangeSession, DiffFile } from '../shared/types';
 import { parseWebviewMessage } from '../shared/protocol';
@@ -92,8 +92,23 @@ test('secret files are kept from the AI even with an empty excludeFromAI', () =>
     'gcp/service-account-prod.json',
     'home/.docker/config.json',
     'home/.pgpass',
+    'openziti/client.ziti.json',
+    'openziti/enroll.jwt',
+    'home/.zrok/environment.json',
+    'deploy/zrok.yml',
+    'deploy/llm-gateway.yaml',
   ];
-  const harmless = ['src/env.ts', 'src/keyboard.ts', '.env.example', 'config/.env.sample', 'home/.ssh/id_rsa.pub', 'home/.ssh/id_ed25519.pub', 'infra/prod.tfvars.example'];
+  const harmless = [
+    'src/env.ts',
+    'src/keyboard.ts',
+    '.env.example',
+    'config/.env.sample',
+    'home/.ssh/id_rsa.pub',
+    'home/.ssh/id_ed25519.pub',
+    'infra/prod.tfvars.example',
+    'deploy/llm-gateway.yaml.example',
+    'openziti/client.ziti.json.template',
+  ];
   const files = [...secret, ...harmless].map((p) => file(p));
   markExcluded(files, []);
   assert.deepEqual(files.filter((f) => f.excluded).map((f) => f.path), secret);
@@ -115,6 +130,12 @@ test('redactSecrets scrubs credential patterns and leaves normal code alone', ()
     `const gitlab = "${['glpat', 'a'.repeat(22)].join('-')}";`,
     `const npmTok = "${['npm', 'a'.repeat(36)].join('_')}";`,
     `const generic = 'password = "superSecretValue123"';`,
+    `const gwKey = "${['vk', 'a1'.repeat(10)].join('-')}";`,
+    `const zrokQuoted = 'zrok_share_token = "${['abcd', '1234', 'efgh'].join('')}"';`,
+    `zrok_share_token: ${['k9x2', 'm8p4', 'q1w7', 'z3'].join('')}`,
+    `  api_key: ${['vk', '1234567890'].join('-')}`,
+    `DB_PASSWORD=${['hunter', 'hunterhunter'].join('2')}`,
+    `export GATEWAY_API_KEY=${['abcdefgh', 'ijkl'].join('9')} # prod`,
     `const jwt = "${['eyJ', 'a'.repeat(12)].join('')}.${['eyJ', 'b'.repeat(12)].join('')}.${'c'.repeat(16)}";`,
   ];
   for (const s of samples) {
@@ -122,8 +143,36 @@ test('redactSecrets scrubs credential patterns and leaves normal code alone', ()
     assert.equal(r.count, 1, `should redact: ${s}`);
     assert.ok(r.text.includes('[REDACTED]'));
   }
+  const truncPemBody = 'MHcCAQEEI0123456789abcdef';
+  const truncPem = `"key": "pem:-----${['BEGIN', 'EC', 'PRIVATE', 'KEY'].join(' ')}-----\\n${truncPemBody}"`;
+  const truncResult = redactSecrets(truncPem);
+  assert.equal(truncResult.count, 1);
+  assert.ok(!truncResult.text.includes(truncPemBody), 'truncated JSON-escaped PEM key material must be redacted');
+  assert.ok(truncResult.text.includes('[REDACTED]'));
+
   const clean = 'function validatePassword(passwordInput: string, isPasswordValid: boolean) { return passwordInput.length * 42; }';
   assert.deepEqual(redactSecrets(clean), { text: clean, count: 0 });
+  for (const codeLine of [
+    'secret: SecretStorage',
+    'token: myAccessToken',
+    'password: PasswordValidator;',
+    'password = user_password_v2',
+    'token = generateToken2Value',
+    'max_token: 1234567890123',
+    "import bridge from 'vk-mini-apps-bridge-react'",
+    '.vk-button-group-container { color: red }',
+  ]) {
+    assert.deepEqual(redactSecrets(codeLine), { text: codeLine, count: 0 }, `should not redact code: ${codeLine}`);
+  }
+});
+
+test('redactSecrets stops at the end of a truncated key and stays fast on long lines', () => {
+  const begin = `-----${['BEGIN', 'PRIVATE', 'KEY'].join(' ')}-----`;
+  assert.equal(redactSecrets(`${begin}\nMHcCAQEEI0123456789abcdef\nThis is prose`).text, '[REDACTED]\nThis is prose');
+  const started = performance.now();
+  for (const unit of ['a-', 'vk-', 'token-', 'token', '1a', `${begin}\n`]) redactSecrets(unit.repeat(Math.ceil(80_000 / unit.length)));
+  const ms = performance.now() - started;
+  assert.ok(ms < 2000, `took ${ms.toFixed(0)} ms; an unbounded prefix takes over 10 s`);
 });
 
 test('deleted lines containing credentials are redacted in renderFileDiff and buildDiffDigest', () => {
@@ -326,6 +375,35 @@ test('secretKeyForProvider scopes openaiCompatible keys by origin and flags inse
   assert.equal(isInsecureRemoteUrl('http://localhost:8000/v1'), false);
   assert.equal(isInsecureRemoteUrl('https://openrouter.ai/api/v1'), false);
   assert.equal(isInsecureRemoteUrl('http://remote-llm.example.com:8000/v1'), true);
+});
+
+test('prThis.allowInsecureHttp is machine-scoped and defaults to false; runtime rejects remote HTTP unless opted in', async () => {
+  const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../package.json'), 'utf8'));
+  const prop = pkg.contributes.configuration.properties['prThis.allowInsecureHttp'];
+  assert.equal(prop.default, false);
+  assert.equal(prop.scope, 'machine');
+
+  const realFetch = globalThis.fetch;
+  let called = 0;
+  globalThis.fetch = (async () => {
+    called++;
+    return new Response(JSON.stringify({ data: [{ id: 'qwen3' }] }), { status: 200 });
+  }) as typeof fetch;
+  try {
+    const remote = { id: 'llmGateway' as const, baseUrl: 'http://remote.example:8080/v1', model: 'qwen3', temperature: 0.2, ollamaContextLength: 8192 };
+    await assert.rejects(chat(remote, [{ role: 'user', content: 'hi' }]), /unencrypted HTTP/);
+    await assert.rejects(listModels(remote), /unencrypted HTTP/);
+    assert.equal(called, 0, 'fetch must not run when remote HTTP is refused');
+
+    assert.deepEqual(await listModels({ ...remote, allowInsecureHttp: true }), ['qwen3']);
+    assert.equal(called, 1);
+
+    globalThis.fetch = (async () =>
+      new Response('data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]\n\n', { status: 200 })) as typeof fetch;
+    assert.equal(await chat({ ...remote, allowInsecureHttp: true }, [{ role: 'user', content: 'hi' }]), 'ok');
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });
 
 test('parseWebviewMessage validates webview messages and caps ask history and question lengths', () => {

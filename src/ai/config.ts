@@ -4,6 +4,7 @@ import type { ProviderInfo } from '../shared/types';
 import { sanitizeLanguage } from './prompts';
 import {
   isInsecureRemoteUrl,
+  isLoopbackUrl,
   isUserServer,
   listModels,
   PROVIDERS,
@@ -67,6 +68,7 @@ export function settings() {
     provider: c.get<ProviderId>('provider', 'ollama'),
     model: c.get<string>('model', ''),
     baseUrl: c.get<string>('baseUrl', ''),
+    allowInsecureHttp: c.get<boolean>('allowInsecureHttp', false),
     temperature: c.get<number>('temperature', 0.2),
     maxDiffChars: Math.min(rawMax, userCap),
     hasCustomMaxDiffChars: globalMax !== undefined,
@@ -162,6 +164,7 @@ export async function resolveProvider(secrets: vscode.SecretStorage): Promise<Pr
     temperature: s.temperature,
     ollamaContextLength: s.ollamaContextLength,
     reasoningEffort: s.reasoningEffort,
+    allowInsecureHttp: s.allowInsecureHttp,
   };
   if (!cfg.model && meta.id === 'llmGateway') {
     cfg.model = await gatewayAutoModel(cfg);
@@ -300,6 +303,7 @@ export async function configureProvider(secrets: vscode.SecretStorage): Promise<
   const keyId = secretKeyForProvider(meta.id, effectiveBaseUrl);
   let newKey: string | undefined;
   let insecureConfirmed = false;
+  let noKeyConfirmed = false;
   /** Set when the provider rejected the key just tried, so the prompt says so. */
   let rejected: string | undefined;
   let models: string[];
@@ -336,6 +340,19 @@ export async function configureProvider(secrets: vscode.SecretStorage): Promise<
       if (rejected && !newKey) continue; // the rejected key again: ask once more
     }
 
+    if (pick.id === 'llmGateway' && !hasKey && !isLoopbackUrl(effectiveBaseUrl) && !noKeyConfirmed) {
+      const proceed = await vscode.window.showWarningMessage(
+        'No API key set for remote OpenZiti LLM Gateway.',
+        {
+          modal: true,
+          detail: `${effectiveBaseUrl} is not on this machine and has no virtual API key configured. Unless the gateway or share restricts access externally, anyone who can reach that URL may be able to use your upstream AI providers.`,
+        },
+        'Use Without Key',
+      );
+      if (proceed !== 'Use Without Key') return false;
+      noKeyConfirmed = true;
+    }
+
     if (!insecureConfirmed && isInsecureRemoteUrl(effectiveBaseUrl)) {
       const detail = hasKey
         ? `${effectiveBaseUrl} uses unencrypted HTTP on a remote host. Your diffs and API key will be sent in cleartext over the network.`
@@ -352,6 +369,7 @@ export async function configureProvider(secrets: vscode.SecretStorage): Promise<
       apiKey: newKey ?? existing,
       temperature: current.temperature,
       ollamaContextLength: current.ollamaContextLength,
+      allowInsecureHttp: insecureConfirmed || current.allowInsecureHttp,
     };
     let authError: string | undefined;
     listError = undefined;
@@ -423,6 +441,7 @@ export async function configureProvider(secrets: vscode.SecretStorage): Promise<
   await conf.update('provider', meta.id, cfgTarget);
   await conf.update('baseUrl', baseUrl, cfgTarget);
   await conf.update('model', model, cfgTarget);
+  if (insecureConfirmed) await conf.update('allowInsecureHttp', true, cfgTarget);
   autoModel.clear();
   vscode.window.showInformationMessage(`PR This will use ${meta.label}${model ? ` · ${model}` : ''}.`);
   return true;

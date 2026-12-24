@@ -176,10 +176,10 @@ After opening the extension:
 
 ### Using the OpenZiti LLM Gateway
 
-[openziti/llm-gateway](https://github.com/openziti/llm-gateway) puts OpenAI, Anthropic, and self-hosted models behind one OpenAI-compatible endpoint. PR This talks to it like any OpenAI-compatible server.
+[openziti/llm-gateway](https://github.com/openziti/llm-gateway) puts OpenAI, Anthropic, and self-hosted models behind one OpenAI-compatible endpoint. PR This connects to it over standard OpenAI-compatible HTTP(S) (it does not embed the OpenZiti SDK).
 
 - **Address**: the gateway's `listen` address plus `/v1`, e.g. `http://localhost:8080/v1`.
-- **API key**: optional. If the gateway has `api_keys` enabled, paste a virtual key from `llm-gateway genkey`. It is stored in SecretStorage for that gateway address only.
+- **API key**: optional. If the gateway has `api_keys` enabled, paste a virtual key from `llm-gateway genkey`. It is stored in SecretStorage for that gateway address only. When using `zrok access private` or a local OpenZiti tunneler, enabling `api_keys` on the gateway is recommended so other processes on the same machine cannot use the loopback listener unauthenticated.
 - **Model**: the gateway routes by model name: `gpt-*`, `o1-*`, `o3-*` go to OpenAI, `claude-*` goes to Anthropic, and everything else goes to the gateway's self-hosted backends (Ollama, vLLM, llama-server, …). Leave the model empty to use the gateway's `auto` model, which exists only when semantic routing is enabled.
 
 **zrok is optional.** You don't need zrok or OpenZiti on your machine to use the gateway. zrok matters in only two cases:
@@ -191,7 +191,7 @@ After opening the extension:
 > **The gateway is treated as a cloud provider, even on `localhost`.** A local address does not mean your code stays local: depending on the model, the gateway may forward your diffs to OpenAI or Anthropic, and PR This cannot see its routing config. So the panel shows a cloud badge, background pre-warming is off unless `prThis.backgroundPrewarm` is `always`, and the larger cloud diff budget applies. Choose a model your gateway routes to a self-hosted backend if your code must not leave your network.
 
 > [!WARNING]
-> Use `https://` for a gateway on another host. Over plain `http://`, your diffs and gateway key cross the network unencrypted; PR This asks you to confirm before using such an address.
+> Use `https://` for a gateway on another host. PR This refuses unencrypted `http://` requests to non-loopback hosts unless you explicitly enable `prThis.allowInsecureHttp` in user settings (which the setup wizard sets if you confirm **Use Anyway**).
 
 ---
 
@@ -346,6 +346,7 @@ See [`ci/README.md`](ci/README.md) for setup, commands, container usage, and sel
 | `prThis.provider` | `"ollama"` | User (`machine`) | AI provider (`ollama`, `lmstudio`, `openaiCompatible`, `llmGateway`, `openai`, `anthropic`, `gemini`). Can only be set in user settings. |
 | `prThis.model` | `""` | User (`machine`) | Model name. Leave empty to use the provider default. Can only be set in user settings. |
 | `prThis.baseUrl` | `""` | User (`machine`) | Override the provider base URL. Can only be set in user settings. |
+| `prThis.allowInsecureHttp` | `false` | User (`machine`) | Allow unencrypted `http://` requests to non-loopback servers (loopback addresses are always allowed). Can only be set in user settings. |
 | `prThis.temperature` | `0.2` | Workspace | Sampling temperature (`0`–`2`). |
 | `prThis.reasoningEffort` | `"medium"` | Workspace | Reasoning effort (`default`, `low`, `medium`, `high`) for Claude, OpenAI reasoning models, and Ollama thinking models. |
 | `prThis.maxDiffChars` | `60000` | User (`machine`) | Maximum characters of diff sent for the overview (local providers default to `24000` unless explicitly set). Can only be set in user settings. |
@@ -398,8 +399,8 @@ if (api?.version === 1) await api.reviewRange(clonePath, lastSeenSha, 'origin/ma
 - **What is sent to your configured AI provider**:
   - The repository name, change scope, commit metadata (short SHA and commit message), the list of changed file paths and line counts, and the unified diff (bounded by `prThis.maxDiffChars`).
   - When another extension opens a review through the [Extension API](#extension-api), the same is sent for that repository, which may not be in your workspace, along with any background text the extension supplies.
-  - Binary files, files matching `prThis.excludeFromAI`, and files matching built-in secret path patterns (`.env*`, private keys, certificates, `.npmrc`, `.netrc`, `.aws/credentials`, `.kube/config`, `*.tfvars`, `*.tfstate`, `secrets.*`, `service-account*.json`, …) are **never sent** unless `prThis.sendSecretFiles` is explicitly enabled in user settings.
-  - Credential-shaped strings (AWS access keys, OpenAI/Anthropic/GitHub/Slack/Google API tokens, JWTs, and PEM private key blocks) in added or context lines are automatically replaced with `[REDACTED]` before prompts are built unless `prThis.sendSecretFiles` is enabled.
+  - Binary files, files matching `prThis.excludeFromAI`, and files matching built-in secret path patterns (`.env*`, private keys, certificates, `.npmrc`, `.netrc`, `.aws/credentials`, `.kube/config`, `*.tfvars`, `*.tfstate`, `secrets.*`, `service-account*.json`, `*.ziti.json`, `*.jwt`, `llm-gateway.yaml`, …) are **never sent** unless `prThis.sendSecretFiles` is explicitly enabled in user settings.
+  - Credential-shaped strings (AWS access keys, OpenAI/Anthropic/GitHub/Slack/Google API tokens, `llm-gateway` virtual keys, JWTs, unquoted YAML secret tokens, and PEM private key blocks) in added or context lines are automatically replaced with `[REDACTED]` before prompts are built unless `prThis.sendSecretFiles` is enabled.
 - **Local explanation cache**:
   - Generated overviews and file explanations (which paraphrase your code changes) are cached as plain-text JSON files in VS Code's extension global storage directory (`globalStorageUri/cache`), keyed by a SHA-256 hash of the prompt and provider configuration.
   - The cache keeps at most **2,000 entries** and automatically prunes entries unused for more than **30 days**.
@@ -420,4 +421,4 @@ if (api?.version === 1) await api.reviewRange(clonePath, lastSeenSha, 'origin/ma
   - Turn it off from the card, for one repository only, or with **PR This: Manage Vulnerability Check…**. Results are cached for 24 hours in `globalStorageUri/dependencies` and deleted when the check is turned off.
 - **Credentials & Workspace Isolation**:
   - API keys are stored in OS-backed VS Code `SecretStorage` (scoped per origin for `openaiCompatible` and `llmGateway` servers).
-  - Security-sensitive settings (`prThis.provider`, `prThis.model`, `prThis.baseUrl`, `prThis.maxDiffChars`, `prThis.sendSecretFiles`, `prThis.backgroundPrewarm`, `prThis.logicDistillery.languages` and every `prThis.vulnerabilityCheck` setting) are `machine`-scoped and cannot be overridden by a repository's `.vscode/settings.json`.
+  - Security-sensitive settings (`prThis.provider`, `prThis.model`, `prThis.baseUrl`, `prThis.allowInsecureHttp`, `prThis.maxDiffChars`, `prThis.sendSecretFiles`, `prThis.backgroundPrewarm`, `prThis.logicDistillery.languages` and every `prThis.vulnerabilityCheck` setting) are `machine`-scoped and cannot be overridden by a repository's `.vscode/settings.json`.

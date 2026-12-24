@@ -204,6 +204,11 @@ export const SECRET_GLOBS = [
   '**/service-account*.json',
   '**/.docker/config.json',
   '**/.pgpass',
+  '**/*.ziti.json',
+  '**/*.jwt',
+  '**/.zrok/environment.json',
+  '**/zrok.{yml,yaml,json}',
+  '**/llm-gateway.{yml,yaml}',
 ];
 /** Templates and public keys match the secret globs but hold no secrets. */
 const NOT_SECRET = /\.(example|sample|template|tmpl|dist|pub)$/i;
@@ -215,10 +220,12 @@ export function isSecretPath(p: string): boolean {
 
 const SECRET_VALUE_PATTERNS: RegExp[] = [
   /-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----/g,
-  /-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----/g,
+  /-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----(?:(?:\\r|\\n|\s)+[A-Za-z0-9+/=]{16,})*/g,
   /\bAKIA[0-9A-Z]{16}\b/g,
   /\bsk-ant-[A-Za-z0-9_-]{20,}\b/g,
   /\bsk-[A-Za-z0-9_-]{20,}\b/g,
+  // A digit sets a key apart from names such as `vk-mini-apps-bridge`.
+  /\bvk-(?=[A-Za-z0-9_-]{0,64}\d)[A-Za-z0-9_-]{16,}\b/g,
   /\b[sr]k_(?:live|test)_[A-Za-z0-9]{16,}\b/g,
   /\bghp_[A-Za-z0-9]{36}\b/g,
   /\bgithub_pat_[A-Za-z0-9_]{20,}\b/g,
@@ -229,7 +236,15 @@ const SECRET_VALUE_PATTERNS: RegExp[] = [
   /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g,
 ];
 
-const GENERIC_ASSIGNMENT_RE = /(\b(?:password|passwd|secret|api_?key|token)\s*[:=]\s*["'])([^"'\s]{8,})(["'])/gi;
+// The name's prefix is bounded: unbounded, a long hyphenated line takes time quadratic in its length.
+const GENERIC_ASSIGNMENT_RE = /(\b[A-Za-z0-9_-]{0,64}(?:password|passwd|secret|api_?key|token)\s*[:=]\s*["'])([^"'\s]{8,})(["'])/gi;
+// Unquoted YAML and .env assignments filling a whole line. An upper-case name (`DB_PASSWORD=`) is configuration, so one
+// digit in the value is enough. Any other name may be code (`password = user_password_v2`), so the value needs two
+// separate runs of digits, or the gateway's `vk-` prefix.
+const UNQUOTED_SECRET_ASSIGNMENT_RES = [
+  /^([ \t]*(?:export[ \t]+)?[A-Z0-9_]{0,64}(?:PASSWORD|PASSWD|SECRET|API_?KEY|TOKEN)[ \t]*[:=][ \t]*)((?=[^\s"'#]*\d)[A-Za-z0-9_/+=-]{12,})([ \t]*(?:#.*)?)$/gm,
+  /^([ \t]*(?:export[ \t]+)?[A-Za-z0-9_-]{0,64}(?:password|passwd|secret|api_?key|token)[ \t]*[:=][ \t]*)((?=[^\s"'#]*\d[^\s"'#\d]+\d)[A-Za-z0-9_/+=-]{12,}|vk-[A-Za-z0-9_-]{8,})([ \t]*(?:#.*)?)$/gim,
+];
 
 /** Replace credential-shaped substrings in `text` with `[REDACTED]`, returning the updated text and match count. */
 export function redactSecrets(text: string): { text: string; count: number } {
@@ -246,6 +261,12 @@ export function redactSecrets(text: string): { text: string; count: number } {
     count++;
     return `${prefix}[REDACTED]${suffix}`;
   });
+  for (const re of UNQUOTED_SECRET_ASSIGNMENT_RES) {
+    out = out.replace(re, (_m, prefix: string, _val: string, suffix: string) => {
+      count++;
+      return `${prefix}[REDACTED]${suffix}`;
+    });
+  }
   return { text: out, count };
 }
 

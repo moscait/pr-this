@@ -349,3 +349,61 @@ test('provider setup: a rejected API key is not saved and no model is offered wi
     globalThis.fetch = realFetch;
   }
 });
+
+test('provider setup: remote llmGateway warns when no API key is set and persists allowInsecureHttp on HTTP opt-in', async () => {
+  const stored = new Map<string, string>();
+  const secrets = { get: async (k: string) => stored.get(k), store: async (k: string, v: string) => void stored.set(k, v), delete: async (k: string) => void stored.delete(k) };
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async () => new Response(JSON.stringify({ data: [{ id: 'auto' }] }))) as typeof fetch;
+  try {
+    // Remote HTTPS without API key: cancelling saves nothing.
+    config.reset();
+    ui.reset();
+    ui.answers = [
+      (items: { id: string }[]) => items.find((i) => i.id === 'llmGateway'),
+      () => 'Continue',
+      () => 'https://gateway.example/v1',
+      () => '',
+      () => undefined,
+    ] as never;
+    assert.equal(await configureProvider(secrets as never), false);
+    assert.equal(ui.shown.at(-1)?.args[0], 'No API key set for remote OpenZiti LLM Gateway.');
+    assert.equal(config.global.provider, undefined);
+    assert.equal(config.global.allowInsecureHttp, undefined);
+
+    // Remote HTTPS without API key: confirming proceeds without enabling allowInsecureHttp.
+    config.reset();
+    ui.reset();
+    ui.answers = [
+      (items: { id: string }[]) => items.find((i) => i.id === 'llmGateway'),
+      () => 'Continue',
+      () => 'https://gateway.example/v1',
+      () => '',
+      () => 'Use Without Key',
+      (items: { label: string }[]) => items.find((i) => i.label === 'auto'),
+    ] as never;
+    assert.equal(await configureProvider(secrets as never), true);
+    assert.equal(config.global.provider, 'llmGateway');
+    assert.equal(config.global.baseUrl, 'https://gateway.example/v1');
+    assert.equal(config.global.allowInsecureHttp, undefined);
+
+    // Remote HTTP without API key: confirming both warnings persists allowInsecureHttp: true.
+    config.reset();
+    ui.reset();
+    ui.answers = [
+      (items: { id: string }[]) => items.find((i) => i.id === 'llmGateway'),
+      () => 'Continue',
+      () => 'http://gateway.example:8080/v1',
+      () => '',
+      () => 'Use Without Key',
+      () => 'Use Anyway',
+      (items: { label: string }[]) => items.find((i) => i.label === 'auto'),
+    ] as never;
+    assert.equal(await configureProvider(secrets as never), true);
+    assert.equal(config.global.provider, 'llmGateway');
+    assert.equal(config.global.baseUrl, 'http://gateway.example:8080/v1');
+    assert.equal(config.global.allowInsecureHttp, true);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

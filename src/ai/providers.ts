@@ -11,6 +11,8 @@ export interface ProviderConfig {
   ollamaContextLength: number;
   /** How much reasoning models think before answering; undefined leaves the provider default. */
   reasoningEffort?: ReasoningEffort;
+  /** When true, allow unencrypted HTTP requests to non-loopback hosts (off by default). */
+  allowInsecureHttp?: boolean;
 }
 
 export type ReasoningEffort = 'low' | 'medium' | 'high';
@@ -266,6 +268,12 @@ async function postAdapting(
 const trimSlash = (s: string) => s.replace(/\/+$/, '');
 
 async function request(url: string, init: RequestInit, cfg: ProviderConfig): Promise<Response> {
+  if (isInsecureRemoteUrl(url) && !cfg.allowInsecureHttp) {
+    throw new ProviderError(
+      `Refusing to send requests over unencrypted HTTP to ${cfg.baseUrl || url}. Use https://, a loopback address, or enable prThis.allowInsecureHttp in user settings.`,
+      true,
+    );
+  }
   let res: Response;
   try {
     res = await fetch(url, { ...init, redirect: 'error' });

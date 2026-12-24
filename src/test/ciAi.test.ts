@@ -100,6 +100,34 @@ test('CI AI provider resolution: requires API key for cloud providers and blocks
     /insecure HTTP/,
   );
 
+  // Remote HTTP must be rejected even without an API key (e.g., llmGateway with needsKey: false).
+  assert.throws(
+    () =>
+      resolveCiAiProvider(
+        { enabled: true, provider: 'llmGateway', model: 'auto', baseUrl: 'http://remote.example:8080/v1', language: 'English', maxChars: 40000, files: 0 },
+        {},
+      ),
+    /insecure HTTP/,
+  );
+
+  // A container reaches its own machine's Ollama this way (ci/README.md); a key still never goes over plain HTTP.
+  const dockerHost = { enabled: true, provider: 'ollama', model: 'qwen3', baseUrl: 'http://host.docker.internal:11434', language: 'English', maxChars: 40000, files: 0 } as const;
+  assert.equal(resolveCiAiProvider(dockerHost, {}).cfg.allowInsecureHttp, true);
+  assert.throws(() => resolveCiAiProvider(dockerHost, { PR_THIS_CI_AI_API_KEY: 'k' }), /insecure HTTP/);
+  assert.throws(() => resolveCiAiProvider({ ...dockerHost, baseUrl: 'http://host.docker.internal.evil.example/v1' }, {}), /insecure HTTP/);
+
+  const gwLoopback = resolveCiAiProvider(
+    { enabled: true, provider: 'llmGateway', model: 'auto', baseUrl: 'http://localhost:8080/v1', language: 'English', maxChars: 40000, files: 0 },
+    {},
+  );
+  assert.equal(gwLoopback.cfg.baseUrl, 'http://localhost:8080/v1');
+
+  const gwHttps = resolveCiAiProvider(
+    { enabled: true, provider: 'llmGateway', model: 'auto', baseUrl: 'https://gateway.example/v1', language: 'English', maxChars: 40000, files: 0 },
+    {},
+  );
+  assert.equal(gwHttps.cfg.baseUrl, 'https://gateway.example/v1');
+
   const ok = resolveCiAiProvider(
     { enabled: true, provider: 'anthropic', model: 'claude-sonnet-5-5', language: 'English', maxChars: 40000, files: 2 },
     { PR_THIS_CI_AI_API_KEY: 'sk-ant-test' },

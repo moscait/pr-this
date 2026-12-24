@@ -24,6 +24,15 @@ export interface CiAiComputeOptions {
   signal?: AbortSignal;
 }
 
+/** Whether `baseUrl` names the machine a Docker or Podman container runs on. */
+function isContainerHostUrl(baseUrl: string): boolean {
+  try {
+    return ['host.docker.internal', 'host.containers.internal'].includes(new URL(baseUrl).hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Resolves the AI provider config for a CI run. API keys come strictly from `PR_THIS_CI_AI_API_KEY` (never from
  * repository files or CLI flags), and custom base URLs come strictly from runner config or `PR_THIS_CI_AI_BASE_URL`.
@@ -49,8 +58,14 @@ export function resolveCiAiProvider(
   if (meta.needsKey && !apiKey) {
     throw new Error(`CI AI provider "${id}" requires PR_THIS_CI_AI_API_KEY in the environment.`);
   }
-  if (apiKey && isInsecureRemoteUrl(baseUrl)) {
-    throw new Error(`Refusing to send PR_THIS_CI_AI_API_KEY over insecure HTTP to ${baseUrl}. Use HTTPS.`);
+  // From a container, the machine running it (a local Ollama, say) is reachable only by these names, over plain HTTP.
+  const containerHost = !apiKey && isContainerHostUrl(baseUrl);
+  if (isInsecureRemoteUrl(baseUrl) && !containerHost) {
+    throw new Error(
+      apiKey
+        ? `Refusing to send repository diffs and PR_THIS_CI_AI_API_KEY over insecure HTTP to ${baseUrl}. Use HTTPS (or a loopback address).`
+        : `Refusing to send repository diffs over insecure HTTP to ${baseUrl}. Use HTTPS (or a loopback address).`,
+    );
   }
   const cfg: ProviderConfig = {
     id,
@@ -59,6 +74,7 @@ export function resolveCiAiProvider(
     ...(apiKey ? { apiKey } : {}),
     temperature: 0.2,
     ollamaContextLength: 32_768,
+    ...(containerHost ? { allowInsecureHttp: true } : {}),
   };
   return { cfg, label: `${meta.label} · ${model}` };
 }
