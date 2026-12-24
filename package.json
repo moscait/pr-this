@@ -770,11 +770,11 @@
             "skip"
           ],
           "enumDescriptions": [
-            "Send packages that come from the public registry (npmjs.org, PyPI, proxy.golang.org, crates.io, nuget.org)",
+            "Send packages that come from the public registry (npmjs.org, PyPI, proxy.golang.org, crates.io, nuget.org, Maven Central)",
             "Check no public packages"
           ],
           "scope": "machine",
-          "markdownDescription": "Whether public packages are checked when `#prThis.vulnerabilityCheck#` is on. A package counts as public only when its lock file shows it came from the public registry. Can only be set in user settings."
+          "markdownDescription": "Whether public packages are checked when `#prThis.vulnerabilityCheck#` is on. A package counts as public only when its lock file, or the registry settings where the lock file doesn't say, show it came from the public registry. Can only be set in user settings."
         },
         "prThis.vulnerabilityCheck.privatePackages": {
           "type": "string",
@@ -798,7 +798,7 @@
           },
           "maxItems": 200,
           "scope": "machine",
-          "markdownDescription": "Package names that are always treated as private and never sent, whatever their lock file shows. `*` matches anything; case is ignored. For example `@acme/*`, `com.acme.*`, `github.com/acme/*`. Can only be set in user settings."
+          "markdownDescription": "Package names that are always treated as private and never sent, whatever their lock file shows. `*` matches anything; case is ignored. A Maven package also matches by its group alone. For example `@acme/*`, `com.acme.*`, `github.com/acme/*`. Can only be set in user settings."
         },
         "prThis.vulnerabilityCheck.ecosystems": {
           "type": "array",
@@ -807,7 +807,8 @@
             "PyPI",
             "Go",
             "crates.io",
-            "NuGet"
+            "NuGet",
+            "Maven"
           ],
           "uniqueItems": true,
           "items": {
@@ -817,14 +818,16 @@
               "PyPI",
               "Go",
               "crates.io",
-              "NuGet"
+              "NuGet",
+              "Maven"
             ],
             "enumDescriptions": [
-              "npm (package-lock.json, npm-shrinkwrap.json)",
+              "npm (package-lock.json, npm-shrinkwrap.json, yarn.lock, pnpm-lock.yaml)",
               "Python (poetry.lock, uv.lock, requirements*.txt)",
               "Go (go.mod)",
               "Rust (Cargo.lock)",
-              "NuGet (packages.lock.json, project files, Directory.Packages.props)"
+              "NuGet (packages.lock.json, project files, Directory.Packages.props)",
+              "Maven and Gradle (pom.xml, gradle.lockfile)"
             ]
           },
           "scope": "machine",

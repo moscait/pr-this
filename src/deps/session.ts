@@ -12,7 +12,20 @@ import { diffPackages, mergeChanges, newUnpinned } from './diff';
 import { sourceContext } from './context';
 
 /** Lock files before project files, so a package listed in both is reported from its lock file. */
-const KIND_ORDER: Record<DepFileKind, number> = { 'npm-lock': 0, 'poetry-lock': 0, 'uv-lock': 0, 'cargo-lock': 0, 'nuget-lock': 0, 'go-mod': 1, requirements: 1, 'nuget-project': 2 };
+const KIND_ORDER: Record<DepFileKind, number> = {
+  'npm-lock': 0,
+  'yarn-lock': 0,
+  'pnpm-lock': 0,
+  'poetry-lock': 0,
+  'uv-lock': 0,
+  'cargo-lock': 0,
+  'nuget-lock': 0,
+  'gradle-lock': 0,
+  'go-mod': 1,
+  requirements: 1,
+  'maven-pom': 1,
+  'nuget-project': 2,
+};
 
 export function dependencyFiles(files: readonly DiffFile[]): { file: DiffFile; kind: DepFileKind }[] {
   return files
@@ -35,7 +48,7 @@ async function readText(side: Side): Promise<string | undefined> {
 }
 
 export interface ReportOptions {
-  /** Defaults to reading this computer's pip, Go and NuGet configuration. */
+  /** Defaults to reading this computer's package manager configuration. */
   context?: (needs: Parameters<typeof sourceContext>[1]) => Promise<SourceContext>;
 }
 
@@ -44,11 +57,15 @@ export async function dependencyReport(session: ChangeSession, opts: ReportOptio
   const report: DependencyReport = { files: [], changes: [], unpinned: [] };
   if (!deps.length) return report;
   const ecosystems = new Set(deps.map((d) => DEP_FILE_ECOSYSTEM[d.kind]));
+  const dirsOf = (...kinds: DepFileKind[]) => deps.filter((d) => kinds.includes(d.kind)).map((d) => path.dirname(d.file.path));
   const needs = {
     pip: deps.some((d) => d.kind === 'requirements'),
     go: ecosystems.has('Go'),
     nuget: ecosystems.has('NuGet'),
-    nugetDirs: deps.filter((d) => DEP_FILE_ECOSYSTEM[d.kind] === 'NuGet').map((d) => path.dirname(d.file.path)),
+    nugetDirs: dirsOf('nuget-lock', 'nuget-project'),
+    npmDirs: dirsOf('yarn-lock', 'pnpm-lock'),
+    mavenDirs: dirsOf('maven-pom'),
+    gradleDirs: dirsOf('gradle-lock'),
   };
   const ctx = await (opts.context ?? ((n) => sourceContext(session.repoRoot, n)))(needs);
   const sides = await sessionSides(session, deps.map((d) => d.file), MAX_DEP_FILE_BYTES);
@@ -68,7 +85,9 @@ export async function dependencyReport(session: ChangeSession, opts: ReportOptio
       continue;
     }
     const changes = diffPackages(file.path, ecosystem, before, after);
-    report.files.push({ path: file.path, ecosystem, ...(!changes.length && (before || after) && !before?.packages.length && !after?.packages.length ? { note: 'no exact versions in it' } : {}) });
+    const nothing = !changes.length && (before || after) && !before?.packages.length && !after?.packages.length;
+    const note = after?.note ?? before?.note ?? (nothing ? 'no exact versions in it' : undefined);
+    report.files.push({ path: file.path, ecosystem, ...(note ? { note } : {}) });
     lists.push(changes);
     report.unpinned.push(...newUnpinned(file.path, ecosystem, before, after));
     parsedAfter.set(file.path, { kind });

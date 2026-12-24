@@ -87,7 +87,9 @@ See [dependency-vulnerabilities.md](design/dependency-vulnerabilities.md).
 - [x] Step 1: dependency changes, no network (npm, PyPI, Go, Cargo, NuGet) (1.11.0)
 - [x] Step 2: vulnerability check on OSV.dev, with consent, granular settings and easy turn-off (1.11.0)
 - [ ] Give the AI the dependency list and findings without changing the overview cache key
-- [ ] Step 3: more lock files (Maven, Gradle, yarn, pnpm)
+- [x] Step 3: more lock files (Maven, Gradle, yarn, pnpm) (unreleased)
+- [ ] pnpm lockfile format 13, once pnpm settles it (opt-in in pnpm 12; the card says it isn't read)
+- [ ] Gradle version catalogs (`libs.versions.toml`), for builds without dependency locking
 - [ ] Step 4: local vulnerability database, so no package names leave the machine
 
 ## Other IDEs

@@ -10,7 +10,7 @@ user's consent, whether any of those versions has a known vulnerability.
 | Design (this page) | Done | Waiting on review |
 | Step 1: dependency changes, on this machine only | Released (1.11.0) | No network; npm, PyPI, Go, Cargo, NuGet. Not given to the AI yet (see Results) |
 | Step 2: vulnerability check on OSV.dev, with consent | Released (1.11.0) | Off by default; public packages only until the user widens it; `localDatabase` values wait for step 4 |
-| Step 3: more lock files | Not started | Maven `pom.xml`, Gradle lockfile, `yarn.lock`, `pnpm-lock.yaml` |
+| Step 3: more lock files | Built (unreleased) | Maven `pom.xml`, Gradle lock files, `yarn.lock`, `pnpm-lock.yaml` (formats 5 to 9; the opt-in format 13 is named as not read) |
 | Step 4: local vulnerability database | Not started | Checks packages without sending their names anywhere |
 
 ## Problem
@@ -112,7 +112,8 @@ in doubt nothing is sent.
 | PyPI | `poetry.lock` / `uv.lock` source is PyPI. Requirements files: only when no `--index-url`/`--extra-index-url` is present, and none is set in pip's configuration |
 | Go | the module doesn't match `GOPRIVATE`, `GONOPROXY` or `GONOSUMDB` (from `go env` when Go is installed, else the environment); with no way to tell, private |
 | crates.io | `source` is the crates.io index (git or sparse) |
-| NuGet | the repository's `nuget.config` lists only `nuget.org`, or none is present |
+| NuGet | every `NuGet.Config` in the project folder and those above it, and the user's, lists only `nuget.org`, or none is present |
+| Yarn, pnpm, Maven, Gradle | see [step 3](#step-3-more-lock-files) |
 
 `privatePatterns` overrides all of these. A package that matches is private wherever it came from.
 
@@ -174,7 +175,16 @@ Turning it off also removes the cached results, so nothing about earlier lookups
 - Maven `pom.xml`: literal versions and properties defined in the same file. Parent POMs and BOMs are not resolved, so
   those versions are listed as "version not pinned".
 - Gradle `gradle.lockfile`, `yarn.lock` (v1 and Berry), `pnpm-lock.yaml`.
-- Public or private: Maven repositories in the POM and `settings.xml`; Gradle as Maven; yarn and pnpm by resolved URL.
+- Public or private:
+  - **Yarn 1** by resolved URL. **Yarn 2+ and pnpm** leave the configured registry out of the lock file, so the settings
+    decide: `.npmrc`, `.yarnrc.yml` and `pnpm-workspace.yaml` in and above the lock file's folder, the user's own, and
+    the environment. Any other registry named anywhere counts, not only the one that would win.
+  - **Maven:** any repository or mirror other than the public ones in the POM, a POM above it in the repository, or
+    `settings.xml` (every profile, active or not) makes all packages private. So does an option in `.mvn/maven.config`
+    that names another settings file. Packages sharing the first two parts of the project's own group stay private too,
+    because modules of one build look like any other dependency.
+  - **Gradle** build files are programs. Packages are public only when the build and settings files plainly name public
+    repositories and nothing else; `buildSrc`, included builds, applied scripts and init scripts count as unclear.
 
 ### Step 4: local vulnerability database
 
