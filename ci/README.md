@@ -231,6 +231,6 @@ pr-this-ci run --commit HEAD --push origin --ai --ai-provider anthropic --ai-mod
 pr-this-ci run --commit HEAD --note --ai --ai-provider ollama --ai-model qwen2.5-coder:7b --ai-files 5
 ```
 
-- Local providers (`ollama`, `lmstudio`) require no `PR_THIS_CI_AI_API_KEY`; specify `--ai-model` (or `PR_THIS_CI_AI_MODEL`) and optionally `--ai-base-url` / `PR_THIS_CI_AI_BASE_URL` (for example `http://host.docker.internal:11434` from a container).
+- Local providers (`ollama`, `lmstudio`) require no `PR_THIS_CI_AI_API_KEY`; specify `--ai-model` (or `PR_THIS_CI_AI_MODEL`) and optionally `--ai-base-url` / `PR_THIS_CI_AI_BASE_URL` (for example `http://host.docker.internal:11434` from a container). Any other server that isn't on the same machine needs `https://`.
 - API keys for cloud providers are read strictly from `PR_THIS_CI_AI_API_KEY` (never stored in `.pr-this-ci.json` or passed as a CLI argument), and custom base URLs (`aiBaseUrl` / `--ai-base-url` / `PR_THIS_CI_AI_BASE_URL`) are runner-only so a repository commit can never redirect CI credentials.
 - In VS Code, precomputed AI text is labelled with the model and date (`Precomputed in CI by …`), counted as AI in the determinism index, and can always be regenerated locally (or disabled via `"prThis.ci.ai": "off"`).

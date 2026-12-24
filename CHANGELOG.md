@@ -4,6 +4,18 @@ All notable changes to PR This are listed here. The format follows [Keep a Chang
 
 <!-- Add `## [Unreleased]` (and its compare link at the bottom) with the first change after a release; the release renames it, so no empty section ships in the extension's Changelog tab. -->
 
+## [Unreleased]
+
+### Changed
+
+- **Unencrypted servers on other machines are refused**: PR This no longer sends diffs or API keys over plain `http://` to a server that isn't on this computer. **If you use one, such as Ollama on another machine, turn on the new user setting `prThis.allowInsecureHttp`** or switch to `https://`. The setup wizard turns it on when you confirm **Use Anyway**. The setting covers every server you use, and a workspace can't change it.
+- **`pr-this-ci` refuses them too**, with or without an API key, and has no override. `localhost`, and `host.docker.internal` or `host.containers.internal` without an API key, still work.
+
+### Security
+
+- **More secrets kept from the AI**: OpenZiti, zrok and `llm-gateway` configuration files and `*.jwt` files are never sent, and `llm-gateway` keys, unquoted secrets in `.env` and YAML lines (`DB_PASSWORD=…`) and truncated private keys are replaced with `[REDACTED]`. As before, `prThis.sendSecretFiles` turns this off.
+- **OpenZiti gateway without a key**: setup now warns when a gateway on another machine has no API key.
+
 ## [1.11.0] - 2026-12-22
 
 ### Added
@@ -300,6 +312,7 @@ All notable changes to PR This are listed here. The format follows [Keep a Chang
 
 - First release: explain uncommitted changes, a commit, or a branch comparison at four zoom levels (intent, architecture, files, lines), with review Q&A and Markdown export, using Ollama, LM Studio, OpenAI-compatible servers, OpenAI, Anthropic, or Gemini.
 
+[Unreleased]: https://github.com/moscait/pr-this/compare/v1.11.0...HEAD
 [1.11.0]: https://github.com/moscait/pr-this/compare/v1.10.1...v1.11.0
 [1.10.1]: https://github.com/moscait/pr-this/compare/v1.10.0...v1.10.1
 [1.10.0]: https://github.com/moscait/pr-this/compare/v1.9.0...v1.10.0
