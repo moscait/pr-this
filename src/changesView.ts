@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import type { CommitInfo } from './shared/types';
-import { countWorkingChanges, hasCommitFilter, hasLogicFilter, hasRiskFilter, listCommits, type CommitFilter } from './core/git';
+import { branchName, branchRefs, countWorkingChanges, hasCommitFilter, hasLogicFilter, hasRiskFilter, listCommits, type CommitFilter } from './core/git';
 import { settings } from './ai/config';
 import { isRiskLevel, isStaleRating, modelLabel, riskMatches, riskSide, type RiskLevel, type RiskRecord } from './risk/index';
 import type { ScanProgress, ScanState } from './risk/scan';
@@ -84,6 +84,9 @@ export function relTime(iso: string): string {
 /** One-line summary of an active filter, e.g. `author: "alice" · include: "*.ts" · files: 2–5`. */
 export function describeFilter(f: CommitFilter): string {
   const parts: string[] = [];
+  const branches = (refs?: string[]) => branchRefs(refs).map(branchName).join(', ');
+  if (branches(f.branches)) parts.push(`branch: ${branches(f.branches)}`);
+  if (branches(f.excludeBranches)) parts.push(`not in branch: ${branches(f.excludeBranches)}`);
   if (f.hash?.trim()) parts.push(`hash: "${f.hash.trim()}"`);
   if (f.message?.trim()) parts.push(`message: "${f.message.trim()}"`);
   if (f.author?.trim()) parts.push(`author: "${f.author.trim()}"`);
@@ -141,7 +144,10 @@ export class ChangesView implements vscode.TreeDataProvider<Node> {
   setFilter(filter: CommitFilter): void {
     const clean = (s?: string) => s?.trim() || undefined;
     const bound = (n?: number) => (typeof n === 'number' && Number.isFinite(n) && n >= 0 ? Math.floor(n) : undefined);
+    const branches = (refs?: string[]) => (branchRefs(refs).length ? branchRefs(refs) : undefined);
     this.commitFilter = {
+      branches: branches(filter.branches),
+      excludeBranches: branches(filter.excludeBranches),
       hash: clean(filter.hash),
       message: clean(filter.message),
       author: clean(filter.author),

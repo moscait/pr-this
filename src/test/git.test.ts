@@ -323,6 +323,51 @@ test('listCommits: filters by author, date range, and lines changed', async () =
   assert.deepEqual(await subjects({ author: 'alice', since: '2026-01-01', until: '2026-01-31' }), ['jan small']);
 });
 
+test('listCommits: filters by branches to include and to leave out', async () => {
+  const { dir, git, write } = repo('branches');
+  const commit = (name: string) => {
+    write(`${name}.txt`, `${name}\n`);
+    git('add', '-A');
+    git('commit', '-qm', name);
+  };
+  commit('base');
+  git('branch', '-M', 'main');
+  git('switch', '-qc', 'feat/x');
+  commit('x1');
+  commit('x2');
+  git('switch', '-q', 'main');
+  commit('m1');
+  git('switch', '-qc', 'feat/y', 'main');
+  commit('y1');
+  git('update-ref', 'refs/remotes/origin/main', 'main');
+  const [main, x, y, origin] = ['refs/heads/main', 'refs/heads/feat/x', 'refs/heads/feat/y', 'refs/remotes/origin/main'];
+  const subjects = async (filter: Parameters<typeof listCommits>[3], count = 50, order?: 'oldest') =>
+    (await listCommits(dir, count, undefined, filter, order)).map((c) => c.subject).sort();
+
+  assert.deepEqual(await subjects({}), ['base', 'm1', 'y1'], 'HEAD by default');
+  assert.deepEqual(await subjects({ branches: [x] }), ['base', 'x1', 'x2']);
+  assert.deepEqual(await subjects({ branches: [x, y] }), ['base', 'm1', 'x1', 'x2', 'y1']);
+  assert.deepEqual(await subjects({ excludeBranches: [main] }), ['y1'], 'what the current branch adds');
+  assert.deepEqual(await subjects({ excludeBranches: [origin] }), ['y1']);
+  assert.deepEqual(await subjects({ branches: [x, y], excludeBranches: [main] }), ['x1', 'x2', 'y1']);
+  assert.deepEqual(await subjects({ branches: [x], excludeBranches: [x] }), []);
+
+  // With the other filters: git's own, those checked here, a hash, and oldest first.
+  assert.deepEqual(await subjects({ branches: [x], path: 'x1' }), ['x1']);
+  assert.deepEqual(await subjects({ branches: [x], excludeBranches: [main], maxFiles: 1 }), ['x1', 'x2']);
+  assert.deepEqual(await subjects({ branches: [x], excludeBranches: [main] }, 1, 'oldest'), ['x1']);
+  const x1 = git('rev-parse', 'feat/x~1').trim();
+  assert.deepEqual(await subjects({ hash: x1 }), []);
+  assert.deepEqual(await subjects({ hash: x1, branches: [x] }), ['x1']);
+
+  // Deleted branches: ignored while another is left, an error when none is; never read as options.
+  assert.deepEqual(await subjects({ branches: [x, 'refs/heads/gone'], excludeBranches: [main, 'refs/heads/gone'] }), ['x1', 'x2']);
+  await assert.rejects(subjects({ branches: ['refs/heads/gone'] }), /no such branch: gone/);
+  assert.deepEqual(await subjects({ branches: ['--all', 'refs/heads/a..b'] }), ['base', 'm1', 'y1']);
+  assert.equal(hasCommitFilter({ branches: [], excludeBranches: ['--all'] }), false);
+  assert.equal(hasCommitFilter({ excludeBranches: [main] }), true);
+});
+
 test('listCommits: a hash is found anywhere in the history, past the newest commits other filters scan', async () => {
   const { dir, git } = repo('filter-hash-deep');
   // 1,500 commits in one go (each continues the branch); the size and author filters read only the newest 1,000 for

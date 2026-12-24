@@ -174,6 +174,8 @@ test('Changes view: setFilter cleans the logic fields', () => {
   assert.equal(describeFilter({ minRisk: 'high', rule: '*Fee*', hideCosmetic: true }), 'risk: ≥high · rule: "*Fee*" · no cosmetic-only');
 });
 
+const BRANCHES = ['refs/heads/feat/x', 'refs/heads/main', 'refs/remotes/origin/main'].map((ref, i) => ({ ref, current: i === 0 }));
+
 /** Opens the picker on `current`, answering with `answers`; returns what was applied and whether logic was checked. */
 async function pick(current: CommitFilter, answers: ((...a: never[]) => unknown)[], ready = true) {
   ui.answers = answers as never;
@@ -184,6 +186,7 @@ async function pick(current: CommitFilter, answers: ((...a: never[]) => unknown)
     filtered: Object.keys(current).length > 0,
     apply: async (f) => void applied.push(f),
     logicReady: async () => (checked++, ready),
+    branches: async () => BRANCHES,
   });
   return { applied, checked };
 }
@@ -224,6 +227,28 @@ test('filter picker: Author does NOT contain asks for authors to leave out', asy
   assert.equal(input.title, 'Author does NOT contain');
   assert.match(input.prompt, /Comma-separated/);
   assert.equal(describeFilter({ author: 'ann', excludeAuthor: 'dependabot, renovate' }), 'author: "ann" · not author: "dependabot, renovate"');
+});
+
+test('filter picker: branches are picked from a list, to include or to leave out', async () => {
+  type B = { ref: string; picked: boolean };
+  const refs = () => (ui.shown.at(-1)!.args[0] as B[]).map((b) => b.ref);
+  const main = (items: B[]) => items.filter((b) => b.ref === 'refs/heads/main');
+  const inc = await pick({ author: 'ann' }, [choose(/ In branches/), main as never]);
+  assert.deepEqual(inc.applied, [{ author: 'ann', branches: ['refs/heads/main'] }]);
+  assert.equal(ui.shown.at(-1)!.args[1].canPickMany, true);
+
+  // Chosen ones come first and ticked, the other side's aren't offered, and choosing none clears.
+  const both = { branches: ['refs/heads/main'], excludeBranches: ['refs/remotes/origin/main'] };
+  const none = await pick(both, [choose(/NOT in branches/), () => []]);
+  assert.deepEqual(none.applied, [{ branches: ['refs/heads/main'], excludeBranches: undefined }]);
+  assert.deepEqual(refs(), ['refs/remotes/origin/main', 'refs/heads/feat/x']);
+  assert.deepEqual((ui.shown.at(-1)!.args[0] as B[]).map((b) => b.picked), [true, false]);
+  assert.deepEqual((await pick(both, [choose(/ In branches/), () => undefined])).applied, [], 'dismissing changes nothing');
+
+  assert.equal(describeFilter(both), 'branch: main · not in branch: origin/main');
+  const view = new ChangesView(async () => undefined);
+  view.setFilter({ branches: ['--all', 'refs/tags/v1', 'refs/heads/main'], excludeBranches: [] });
+  assert.deepEqual([view.filter.branches, view.filter.excludeBranches], [['refs/heads/main'], undefined]);
 });
 
 test('filter picker: a logic filter needs a language turned on', async () => {

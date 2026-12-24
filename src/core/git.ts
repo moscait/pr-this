@@ -280,6 +280,10 @@ function parseLog(out: string): CommitInfo[] {
 
 /** Narrows a commit listing. Set fields must all match. */
 export interface CommitFilter {
+  /** Full branch refs (`refs/heads/main`, `refs/remotes/origin/main`): commits any of them contains, instead of HEAD's. */
+  branches?: string[];
+  /** Full branch refs whose commits are left out, as in `git log HEAD ^main`. */
+  excludeBranches?: string[];
   /**
    * Comma-separated commit hashes or parts of them (at least 4 hex digits each, case-insensitive), such as `26f6cff`;
    * a commit whose full hash contains any of them matches. Searched across the whole history, not only recent commits.
@@ -333,6 +337,26 @@ export function hasScanFilter(filter?: CommitFilter): boolean {
 /** True when the filter bounds the AI risk rating. */
 export function hasRiskFilter(filter?: CommitFilter): boolean {
   return !!(filter?.minRisk || filter?.maxRisk);
+}
+
+/** The usable branch refs in a filter list. Anything else (a tag, an option such as `--all`) is dropped. */
+export function branchRefs(refs?: readonly string[]): string[] {
+  return [...new Set((refs ?? []).filter((r) => typeof r === 'string' && /^refs\/(heads|remotes)\/[^\s~^:?*[\\]+$/.test(r) && !r.includes('..')))];
+}
+
+/** `refs/remotes/origin/main` as `origin/main`. */
+export const branchName = (ref: string) => ref.replace(/^refs\/(heads|remotes)\//, '');
+
+/** The revisions `git log` walks for a filter: its branches, or HEAD, without those its excluded branches contain. */
+async function filterRevisions(root: string, filter?: CommitFilter): Promise<string[]> {
+  const include = branchRefs(filter?.branches);
+  const exclude = branchRefs(filter?.excludeBranches);
+  if (!include.length && !exclude.length) return ['HEAD'];
+  // A branch may have been deleted since it was picked, or the window may show another repository now.
+  const existing = new Set((await git(root, ['for-each-ref', '--format=%(refname)', ...include, ...exclude])).split('\n'));
+  const found = include.filter((r) => existing.has(r));
+  if (include.length && !found.length) throw new Error(`no such branch: ${include.map(branchName).join(', ')}`);
+  return [...(include.length ? found : ['HEAD']), ...exclude.filter((r) => existing.has(r)).map((r) => `^${r}`)];
 }
 
 /** Split a comma-separated pattern list without splitting inside `{a,b}` brace groups. */
@@ -467,6 +491,8 @@ const MAX_HASH_CANDIDATES = 2000;
 export function hasCommitFilter(filter?: CommitFilter): boolean {
   if (!filter) return false;
   return !!(
+    branchRefs(filter.branches).length ||
+    branchRefs(filter.excludeBranches).length ||
     splitHashParts(filter.hash).length ||
     filter.message?.trim() ||
     filter.author?.trim() ||
@@ -497,6 +523,7 @@ export async function listCommits(
   order: 'newest' | 'oldest' = 'newest',
 ): Promise<CommitInfo[]> {
   try {
+    const revs = range ? [range] : await filterRevisions(root, filter);
     const minFiles = validFileBound(filter?.minFiles);
     const maxFiles = validFileBound(filter?.maxFiles);
     const minLines = validFileBound(filter?.minLines);
@@ -520,11 +547,10 @@ export async function listCommits(
       const args = ['log', LOG_FORMAT, `-n${count}`];
       if (order === 'oldest') {
         // Skip all but the last `count` matches. rev-list takes the same filter arguments as log.
-        const total = parseInt((await git(root, ['rev-list', '--count', range ?? 'HEAD', ...commitFilterArgs(filter)])).trim(), 10);
+        const total = parseInt((await git(root, ['rev-list', '--count', ...revs, ...commitFilterArgs(filter)])).trim(), 10);
         if (Number.isFinite(total) && total > count) args.push(`--skip=${total - count}`);
       }
-      if (range) args.push(range);
-      args.push(...commitFilterArgs(filter));
+      args.push(...revs, ...commitFilterArgs(filter));
       return parseLog(await git(root, args));
     }
 
@@ -532,7 +558,7 @@ export async function listCommits(
     if (hashParts.length) {
       // A hash can be anywhere in the history, so list every commit's hash (fast: no diffs), keep those containing a
       // part, and read only those. Message, author and date filters are applied by git here; the rest below.
-      const all = (await git(root, ['rev-list', range ?? 'HEAD', ...commitMetaFilterArgs(filter)])).split('\n');
+      const all = (await git(root, ['rev-list', ...revs, ...commitMetaFilterArgs(filter)])).split('\n');
       const candidates = all.filter((sha) => sha && hashParts.some((p) => sha.includes(p))).slice(0, MAX_HASH_CANDIDATES);
       if (!candidates.length) return [];
       args = ['log', LOG_WITH_FILES_FORMAT, '--numstat', '--no-walk=sorted', ...(order === 'oldest' ? ['--reverse'] : []), ...candidates];
@@ -540,8 +566,7 @@ export async function listCommits(
       // Oldest first walks the whole history (git applies -n before --reverse), stopping at `count` matches.
       const scanLimit = Math.max(count * 20, 1000);
       args = ['log', LOG_WITH_FILES_FORMAT, '--numstat', ...(order === 'oldest' ? ['--reverse'] : [`-n${scanLimit}`])];
-      if (range) args.push(range);
-      args.push(...commitMetaFilterArgs(filter));
+      args.push(...revs, ...commitMetaFilterArgs(filter));
     }
 
     const out = await git(root, args);
