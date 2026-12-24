@@ -3,7 +3,7 @@
 
 import * as vscode from 'vscode';
 import { settings } from './ai/config';
-import { isHashPart, MIN_HASH_PART, type CommitFilter } from './core/git';
+import { branchName, branchRefs, isHashPart, MIN_HASH_PART, type CommitFilter } from './core/git';
 import { RISK_LEVELS, type RiskLevel } from './risk/index';
 
 export interface FilterPickerDeps {
@@ -14,6 +14,8 @@ export interface FilterPickerDeps {
   apply: (filter: CommitFilter) => Promise<void>;
   /** Whether a logic filter can be used now (some LogicDistillery language is on); says why not when it can't. */
   logicReady: () => Promise<boolean>;
+  /** The repository's local and remote branches, most recent first. */
+  branches: () => Promise<{ ref: string; current: boolean }[]>;
 }
 
 /** Let the user set or change what the commit list is filtered by. */
@@ -22,7 +24,10 @@ export async function editCommitFilter(deps: FilterPickerDeps): Promise<void> {
   type Item = vscode.QuickPickItem & { field?: keyof CommitFilter; clear?: boolean };
   const riskLabel = (min?: RiskLevel, max?: RiskLevel) =>
     min && max ? (min === max ? min : `${min}–${max}`) : min ? `≥ ${min}` : max ? `≤ ${max}` : '';
+  const names = (refs?: string[]) => branchRefs(refs).map(branchName).join(', ');
   const items: Item[] = [
+    { label: '$(git-branch) In branches…', description: names(current.branches), field: 'branches' },
+    { label: '$(git-branch) NOT in branches…', description: names(current.excludeBranches), field: 'excludeBranches' },
     { label: '$(git-commit) Commit hash contains…', description: current.hash ?? '', field: 'hash' },
     { label: '$(comment) Commit message contains…', description: current.message ?? '', field: 'message' },
     { label: '$(person) Author contains…', description: current.author ?? '', field: 'author' },
@@ -68,6 +73,38 @@ export async function editCommitFilter(deps: FilterPickerDeps): Promise<void> {
   if (field === 'hideCosmetic') {
     if (!current.hideCosmetic && !(await deps.logicReady())) return;
     await deps.apply({ ...current, hideCosmetic: !current.hideCosmetic });
+    return;
+  }
+  if (field === 'branches' || field === 'excludeBranches') {
+    const include = field === 'branches';
+    // A branch on both sides would always leave nothing, so the other side's aren't offered.
+    const other = new Set(include ? current.excludeBranches : current.branches);
+    const chosen = new Set(current[field]);
+    type BranchItem = vscode.QuickPickItem & { ref: string };
+    const branches = (await deps.branches()).filter((b) => !other.has(b.ref));
+    if (!branches.length) {
+      vscode.window.showInformationMessage('PR This: there are no other branches to choose from.');
+      return;
+    }
+    const choice = await vscode.window.showQuickPick<BranchItem>(
+      branches
+        .map((b) => ({
+          label: `${b.ref.startsWith('refs/heads/') ? '$(git-branch)' : '$(cloud)'} ${branchName(b.ref)}`,
+          description: b.current ? 'current' : '',
+          ref: b.ref,
+          picked: chosen.has(b.ref),
+        }))
+        .sort((a, b) => Number(b.picked) - Number(a.picked)),
+      {
+        canPickMany: true,
+        title: include ? 'Commits in any of these branches' : 'Commits NOT in any of these branches',
+        placeHolder: include
+          ? 'Shown instead of the current branch. Choose none to go back to it.'
+          : 'Hides every commit these branches contain, including history they share. Choose none to stop.',
+      },
+    );
+    if (!choice) return;
+    await deps.apply({ ...current, [field]: choice.length ? choice.map((c) => c.ref) : undefined });
     return;
   }
   if (field === 'rule' && !(await deps.logicReady())) return;

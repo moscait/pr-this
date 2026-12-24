@@ -6,6 +6,10 @@ All notable changes to PR This are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+
+- **Branch filters**: **Filter Commits… → In branches…** lists the commits of one or more local or remote branches instead of the current one's, without checking them out. **NOT in branches…** leaves out every commit the chosen branches contain: leave out `main` to see only what your branch adds. Both combine with every other filter, including the risk and logic filters.
+
 ### Changed
 
 - **Unencrypted servers on other machines are refused**: PR This no longer sends diffs or API keys over plain `http://` to a server that isn't on this computer. **If you use one, such as Ollama on another machine, turn on the new user setting `prThis.allowInsecureHttp`** or switch to `https://`. The setup wizard turns it on when you confirm **Use Anyway**. The setting covers every server you use, and a workspace can't change it.

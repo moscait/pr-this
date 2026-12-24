@@ -437,7 +437,17 @@ export function activate(ctx: vscode.ExtensionContext): PrThisApi {
   };
 
   const editCommitFilter = () =>
-    editCommitFilter_({ current: view.filter, filtered: view.filtered, apply: applyCommitFilter, logicReady: logicFilterReady });
+    editCommitFilter_({
+      current: view.filter,
+      filtered: view.filtered,
+      apply: applyCommitFilter,
+      logicReady: logicFilterReady,
+      branches: async () => {
+        const root = await currentRoot(false);
+        const refs = root ? await listRefs(root) : [];
+        return refs.filter((r) => r.kind !== 'tag').map((r) => ({ ref: `refs/${r.kind === 'local' ? 'heads' : 'remotes'}/${r.name}`, current: r.current }));
+      },
+    });
 
   const open = async (build: () => Promise<ChangeSession>, label: string, refresh = false) => {
     try {
