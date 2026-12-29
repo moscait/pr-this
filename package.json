@@ -851,7 +851,7 @@
   },
   "devDependencies": {
     "@emnapi/core": "^2.0.0-beta.6",
-    "@emnapi/runtime": "^2.0.0-beta.6",
+    "@emnapi/runtime": "^2.0.0-rc.1",
     "@eslint/js": "^10.0.1",
     "@types/node": "^22.20.8",
     "@types/react": "^19.3.4",
