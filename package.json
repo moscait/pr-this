@@ -850,7 +850,7 @@
     "package:ci": "npm run build:ext && node scripts/stage-ci-package.mjs"
   },
   "devDependencies": {
-    "@emnapi/core": "^2.0.0-beta.6",
+    "@emnapi/core": "^2.0.0-rc.1",
     "@emnapi/runtime": "^2.0.0-rc.1",
     "@eslint/js": "^10.0.1",
     "@types/node": "^22.20.8",
